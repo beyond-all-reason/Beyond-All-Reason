@@ -3759,6 +3759,10 @@
 				"name": "",
 				"description": ""
 			},
+			"Passengers": {
+				"name": "",
+				"description": ""
+			},
 			"Position": {
 				"name": "",
 				"description": ""
@@ -3896,6 +3900,16 @@
 				"description": ""
 			}
 		},
+		"passengerFields": {
+			"unitDefName": {
+				"name": "",
+				"description": ""
+			},
+			"unitName": {
+				"name": "",
+				"description": ""
+			}
+		},
 		"stageSettings": {
 			"objectives": {
 				"name": "",
@@ -3946,6 +3960,10 @@
 				"description": ""
 			},
 			"orientation": {
+				"name": "",
+				"description": ""
+			},
+			"passengers": {
 				"name": "",
 				"description": ""
 			},

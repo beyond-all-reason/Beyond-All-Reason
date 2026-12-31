@@ -261,12 +261,25 @@ end
 ---@field creatingActionTypes table<string, boolean>  the action types that can create the name. Any other
 ---												      action naming it is referencing it instead.
 
+--- Every name a loadout entry gives: its own, and its passengers'.
+local function collectEntryNames(nameKind, entry, source, createdNames)
+	if type(entry) ~= "table" then
+		return
+	end
+	if type(entry[nameKind.nameKey]) == "string" then
+		recordSource(createdNames, entry[nameKind.nameKey], source)
+	end
+	for _, passenger in ipairs(type(entry.passengers) == "table" and entry.passengers or {}) do
+		if type(passenger) == "table" and type(passenger[nameKind.nameKey]) == "string" then
+			recordSource(createdNames, passenger[nameKind.nameKey], source)
+		end
+	end
+end
+
 --- A top level loadout entry creates every name it gives.
 local function collectLoadoutNames(nameKind, createdNames)
 	for index, entry in ipairs(nameKind.loadout) do
-		if type(entry) == "table" and type(entry[nameKind.nameKey]) == "string" then
-			recordSource(createdNames, entry[nameKind.nameKey], nameKind.loadoutLabel .. "[" .. index .. "]")
-		end
+		collectEntryNames(nameKind, entry, nameKind.loadoutLabel .. "[" .. index .. "]", createdNames)
 	end
 end
 
@@ -275,13 +288,8 @@ local function collectInlineLoadoutNames(context, nameKind, actionID, parameters
 	for _, entries in ipairs(context.PossibleValues(parameters[nameKind.loadoutParameter])) do
 		if type(entries) == "table" then
 			for index, entry in ipairs(entries) do
-				if type(entry) == "table" and type(entry[nameKind.nameKey]) == "string" then
-					recordSource(
-						createdNames,
-						entry[nameKind.nameKey],
-						"action " .. actionID .. " (" .. nameKind.loadoutParameter .. "[" .. index .. "])"
-					)
-				end
+				local source = "action " .. actionID .. " (" .. nameKind.loadoutParameter .. "[" .. index .. "])"
+				collectEntryNames(nameKind, entry, source, createdNames)
 			end
 		end
 	end

@@ -115,6 +115,33 @@ describe("mission_api.validation.references", function()
 			})))
 	end)
 
+	it("counts a loadout entry's passengers as creating names", function()
+		local function transport(passengerName)
+			return {
+				unitDefName = "atlas",
+				position = { x = 0, z = 0 },
+				teamName = "player",
+				passengers = { { unitDefName = "armwar", unitName = passengerName } },
+			}
+		end
+		V.env.UnitDefNames.atlas =
+			{ id = 2, isTransport = true, transportCapacity = 1, transportSize = 3, transportMass = 750 }
+		V.env.UnitDefNames.armwar.xsize, V.env.UnitDefNames.armwar.mass = 4, 100
+
+		V.assertValid(V.validate(V.mission()
+			:WithTrigger("t", {
+				type = V.conditionTypes.MissionStarted,
+				actions = { "spawn", "destroyGuard", "destroyScout" },
+			})
+			:WithAction(
+				"spawn",
+				{ type = V.actionTypes.SpawnUnits, parameters = { unitLoadout = { transport("guard") } } }
+			)
+			:WithAction("destroyGuard", { type = V.actionTypes.DespawnUnits, parameters = { unitName = "guard" } })
+			:WithAction("destroyScout", { type = V.actionTypes.DespawnUnits, parameters = { unitName = "scout" } })
+			:WithUnitLoadout({ transport("scout") })))
+	end)
+
 	it("treats objective conditions as name references", function()
 		V.assertValid(V.validate(V.mission()
 			:WithObjective("watchBot", {

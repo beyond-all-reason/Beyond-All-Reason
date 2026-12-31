@@ -62,6 +62,7 @@ function helper.mockEngineGlobals()
 	-- No team is run by an AI.
 	env.Spring.GetAIInfo = function() end
 	env.Spring.GetTeamLuaAI = function() end
+	env.Game = { footprintScale = 2 }
 	env.UnitDefNames = { armwar = { id = 1 } }
 	env.FeatureDefNames = { rockdef = { id = 1 } }
 	env.WeaponDefNames = {}

@@ -1220,6 +1220,35 @@ local function registerLoadoutValidators(parameterValidators, context)
 		end
 	end
 
+	parameterValidators[Types.Passengers] = getListValidator(getEntryValidator(loadoutSchema.PassengerFields))
+
+	--- What the engine asks of a load, so a mission learns of a wrong passenger when it is checked.
+	local function validateFit(results, unitDef, passengers)
+		if not unitDef.isTransport then
+			addResult(results, "Only a transport can have passengers", ".passengers")
+			return
+		end
+		if #passengers > unitDef.transportCapacity then
+			local message = "Too many passengers, the transport takes " .. unitDef.transportCapacity
+			addResult(results, message, ".passengers")
+		end
+		local mass = 0 ---@type number
+		for index, passenger in ipairs(passengers) do
+			local passengerDef = type(passenger) == "table" and UnitDefNames[passenger.unitDefName] ---@type table?
+			if passengerDef then
+				mass = mass + passengerDef.mass
+				if
+					passengerDef.cantBeTransported
+					or passengerDef.xsize > unitDef.transportSize * Game.footprintScale
+					or mass > unitDef.transportMass
+				then
+					local message = "The transport cannot carry " .. passenger.unitDefName
+					addResult(results, message, ".passengers[" .. index .. "]")
+				end
+			end
+		end
+	end
+
 	-- Only loadout entries are checked, since only they specify unit defs.
 	local validateUnitEntryFields = getEntryValidator(loadoutSchema.UnitEntryFields)
 	local function validateUnitEntry(entry)
@@ -1237,6 +1266,9 @@ local function registerLoadoutValidators(parameterValidators, context)
 				".orders[1]",
 				true
 			)
+		end
+		if unitDef and type(entry.passengers) == "table" then
+			validateFit(results, unitDef, entry.passengers)
 		end
 		return results
 	end

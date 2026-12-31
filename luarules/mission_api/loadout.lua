@@ -4,6 +4,7 @@
 
 local tracking = GG["MissionAPI"].Modules.Tracking
 local missionOrders = GG["MissionAPI"].Modules.Orders
+local passengers = VFS.Include("luarules/mission_api/passengers.lua")
 
 --- Orientation of unit and feature entries
 
@@ -128,6 +129,31 @@ local function spawnPlacedUnit(unit, placement, pos)
 	return spawnUnit(unit, pos, placement.facing, placement.turnTo)
 end
 
+--- Spawns an entry's passengers aboard one of its transports.
+local function spawnPassengers(unit, transportID)
+	for _, passenger in ipairs(unit.passengers or {}) do
+		-- A trigger on an earlier spawn can remove the transport.
+		if not Spring.ValidUnitID(transportID) or Spring.GetUnitIsDead(transportID) then
+			return
+		end
+		if passengers.HasRoom(transportID, passenger.unitDefName) then
+			local x, y, z = Spring.GetUnitPosition(transportID)
+			y = math.max(y, 0) -- tractor beams lift nothing that is under water
+			local passengerID = spawnUnit({
+				unitDefName = passenger.unitDefName,
+				unitName = passenger.unitName,
+				teamName = unit.teamName,
+			}, { x = x, y = y, z = z }, 0)
+			if passengerID and not Spring.GetUnitIsDead(passengerID) then
+				passengers.Board(transportID, passengerID)
+			end
+		else
+			local message = "[Mission API] No room in the transport for " .. passenger.unitDefName
+			Spring.Log("loadout.lua", LOG.WARNING, message .. ": " .. tostring(unit.unitName or unit.unitDefName))
+		end
+	end
+end
+
 local function spawnUnitLoadout(unitLoadout)
 	local entryUnitIDs = {}
 	for index, unit in ipairs(unitLoadout or {}) do
@@ -137,7 +163,9 @@ local function spawnUnitLoadout(unitLoadout)
 			generateGridPositions(center.x, center.y, center.z, unit.quantity or 1, placement.xsize, placement.zsize)
 		local spawnedUnitIDs = {}
 		for _, pos in ipairs(positions) do
-			spawnedUnitIDs[spawnPlacedUnit(unit, placement, pos)] = true
+			local unitID = spawnPlacedUnit(unit, placement, pos)
+			spawnedUnitIDs[unitID] = true
+			spawnPassengers(unit, unitID)
 		end
 		entryUnitIDs[index] = spawnedUnitIDs
 	end

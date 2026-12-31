@@ -117,6 +117,7 @@ local function collateSchemas()
 		conditions = collateObjectSchemas(missionAPI.ConditionDefinitions, "conditions"),
 		actions = collateObjectSchemas(missionAPI.ActionDefinitions, "actions"),
 		unitEntryFields = collateRows(loadoutSchema.UnitEntryFields, "unitEntryFields"),
+		passengerFields = collateRows(loadoutSchema.PassengerFields, "passengerFields"),
 		featureEntryFields = collateRows(loadoutSchema.FeatureEntryFields, "featureEntryFields"),
 		unitFilterFields = collateRows(unitFilterSchema.UnitFilterFields, "unitFilterFields"),
 		unitFilterAtMostOneOf = table.copy(unitFilterSchema.AtMostOneOf),

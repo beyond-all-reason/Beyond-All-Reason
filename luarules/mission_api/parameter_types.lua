@@ -18,6 +18,7 @@ local types = {
 	Direction = "Direction",
 	UnitLoadout = "UnitLoadout",
 	FeatureLoadout = "FeatureLoadout",
+	Passengers = "Passengers",
 	UnitDefCounts = "UnitDefCounts",
 	ResourceIncomeSources = "ResourceIncomeSources",
 	SensorTypes = "SensorTypes",
