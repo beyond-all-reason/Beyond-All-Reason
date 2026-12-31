@@ -121,6 +121,7 @@ return {
 			evolution_power_threshold = 53000,
 			evolution_power_multiplier = 1,
 			combatradius = 0,
+			shield_absorbs_damage = true,
 			shield_color_mult = 0.8,
 			shield_power = 6270,
 			shield_radius = 100,

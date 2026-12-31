@@ -28,6 +28,7 @@ for i = 2, 10 do
 	unitsTable["cordecomlvl" .. i].corpse = nil
 	unitsTable["cordecomlvl" .. i].customparams.evolution_target = nil
 	unitsTable["cordecomlvl" .. i].customparams.iscommander = nil
+	unitsTable["cordecomlvl" .. i].customparams.shield_absorbs_damage = nil
 	unitsTable["cordecomlvl" .. i].customparams.effigy = nil
 	unitsTable["cordecomlvl" .. i].customparams.i18nfromunit = "corcomlvl" .. i
 	unitsTable["cordecomlvl" .. i].decoyfor = "corcomlvl" .. i

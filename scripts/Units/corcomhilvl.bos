@@ -899,22 +899,6 @@ ResumeBuilding()
 	}
 }
 
-HitByWeaponId(anglex, anglez, weaponid, dmg)	// angle[x|z] is always [-500;500],
-{
-	var shieldPower;
-	
-	shieldPower = get SHIELD_POWER;
-		
-	if (shieldPower > 40000000){
-		set SHIELD_POWER to (shieldPower - ( dmg * 635 )); //635x is the multiplier by which damage is scaled according to shields
-		return (0);
-	}
-	if (shieldPower <= 40000000){
-		return (100); //the return value is a percentage of the damage. 100 = 100%
-	}
-	return (0);
-}
-
 AimFromWeapon1(pieceIndex)
 {
 	pieceIndex = torso;
