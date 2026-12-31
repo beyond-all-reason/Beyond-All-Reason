@@ -672,25 +672,14 @@ function widget:UnitCommand()
 	queueScanFrame = nil
 end
 
-function widget:UnitCreated(unitID, unitDefID)
-	if mexConstructorsDef[unitDefID] then
-		mexConstructors[unitID] = mexConstructorsDef[unitDefID]
-	end
-	if geoConstructorsDef[unitDefID] then
-		geoConstructors[unitID] = geoConstructorsDef[unitDefID]
-	end
+function widget:MetaUnitAdded(unitID, unitDefID)
+	mexConstructors[unitID] = mexConstructorsDef[unitDefID]
+	geoConstructors[unitID] = geoConstructorsDef[unitDefID]
 end
 
-function widget:UnitTaken(unitID, unitDefID, _, newTeam)
-	if not mexConstructors[unitID] or geoConstructors[unitID] then
-		widget:UnitCreated(unitID, unitDefID, newTeam)
-	end
-end
-
-function widget:UnitGiven(unitID, unitDefID, newTeam)
-	if not mexConstructors[unitID] or geoConstructors[unitID] then
-		widget:UnitCreated(unitID, unitDefID, newTeam)
-	end
+function widget:MetaUnitRemoved(unitID)
+	mexConstructors[unitID] = nil
+	geoConstructors[unitID] = nil
 end
 
 function widget:GameStart()
@@ -701,7 +690,7 @@ function widget:Initialize()
 	local units = spGetTeamUnits(spGetMyTeamID())
 	for i = 1, #units do
 		local id = units[i]
-		widget:UnitCreated(id, spGetUnitDefID(id))
+		self:MetaUnitAdded(id, spGetUnitDefID(id))
 	end
 	setSelection(spGetSelectedUnits())
 
