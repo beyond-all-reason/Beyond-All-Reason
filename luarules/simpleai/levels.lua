@@ -17,7 +17,7 @@ return function(ai)
 		-- Metal per second that it needs for each factory it has, before it adds a third one.
 		factoryIncome = { easy = 25, normal = 12, hard = 8 },
 		-- Frames between two projects of a builder, give or take 30%, or half a turn of the team when that is longer.
-		pause = { easy = 450, normal = 360, hard = 0 },
+		pause = { easy = 300, normal = 120, hard = 0 },
 		-- Share of the metal spots per living team that it takes.
 		extractors = { easy = 0.25, normal = 1, hard = math.huge },
 		-- Metal per second for each construction turret.
@@ -36,7 +36,7 @@ return function(ai)
 		-- Frames until a lost scout is replaced, math.huge = no scout at all.
 		scout = { easy = math.huge, normal = 10800, hard = 5400 },
 		-- Constructors that reclaim wrecks at once, 0 = none, and how far from the base.
-		harvest = { easy = 0, normal = 1, hard = 3 },
+		harvest = { easy = 0, normal = 0, hard = 3 },
 		harvestRange = { easy = 0, normal = 1500, hard = 6000 },
 		-- Energy per second from which on it wants one energy storage, math.huge = never.
 		storeIncome = { easy = 600, normal = 400, hard = 250 },
@@ -44,23 +44,23 @@ return function(ai)
 		baseTurrets = { easy = 5, normal = 6, hard = 8 },
 		leastTurrets = { easy = 0, normal = 4, hard = 4 },
 		-- Metal in stock above half of the storage counts as income, spread over so many seconds, math.huge = none.
-		stockSeconds = { easy = 180, normal = 90, hard = 60 },
+		stockSeconds = { easy = math.huge, normal = math.huge, hard = 60 },
 		-- Resurrection bots at most, and how far from the base they go for wrecks, 0 = they only repair.
-		bots = { easy = 2, normal = 3, hard = 5 },
-		botRange = { easy = 3000, normal = 4000, hard = 6000 },
+		bots = { easy = 0, normal = 0, hard = 5 },
+		botRange = { easy = 0, normal = 0, hard = 6000 },
 		-- Share of the way to the enemy up to which builders go for wrecks without cover, 1 = no line.
 		front = { easy = 0.4, normal = 0.5, hard = 0.6 },
 		-- Constructors far from the base that get a guard, 0 = none.
 		escorts = { easy = 1, normal = 1, hard = 2 },
 		-- Share of its health below which an army unit goes away for its repair, 0 = never.
-		mend = { easy = 0.2, normal = 0.3, hard = 0.7 },
+		mend = { easy = 0, normal = 0, hard = 0.7 },
 		-- How many times all known enemies the armies of a side must be to attack its base first, math.huge = never.
 		finish = { easy = math.huge, normal = 4, hard = 3 },
 		-- Radars at most, for a team whose income pays for so many, and mobile ones.
 		radars = { easy = 2, normal = 5, hard = 8 },
 		mobileRadars = { easy = 0, normal = 0, hard = 1 },
 		-- Units or constructors that do nothing but repair, 0 = none.
-		menders = { easy = 0, normal = 1, hard = 2 },
+		menders = { easy = 0, normal = 0, hard = 2 },
 		-- Share of a wave that has to be at the place where it gathers.
 		gather = { easy = 0.6, normal = 0.6, hard = 0.8 },
 		-- Distance of a next target from which on a wave gathers once more on the way, math.huge = never.
@@ -84,7 +84,7 @@ return function(ai)
 		-- 1 = a wave that is beaten or has no target waits at the forward point of its team, 0 = it goes home.
 		fallback = { easy = 0, normal = 0, hard = 1 },
 		-- 1 = damaged units stay in a wave that fights enemies who are not stronger than it, 0 = they go to their repair.
-		holdMend = { easy = 0, normal = 0, hard = 1 },
+		holdMend = { easy = 0, normal = 0, hard = 0 },
 		-- Frames in which an army forgets the enemy units that it has seen, 0 = it knows only what the side sees or saw there.
 		memory = { easy = 0, normal = 0, hard = 7200 },
 		-- Strength that a wave needs for each strength of units and of buildings known at its target, 0 = any target.

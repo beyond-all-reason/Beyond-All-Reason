@@ -401,8 +401,8 @@ describe("SimpleAI's fields of wrecks", function()
 		assert.are.same({ 1 }, released)
 	end)
 
-	it("are read by nobody while a Defender plays alone", function()
-		for luaAI, harvests in pairs({ SimpleAIEasy = true, SimpleDefenderAI = false, SimpleAIHard = true }) do
+	it("are read by nobody while no team harvests", function()
+		for luaAI, harvests in pairs({ SimpleAIEasy = false, SimpleDefenderAI = false, SimpleAIHard = true }) do
 			local game = newGame({ teams = { [0] = luaAI } })
 			game.run(0, 59)
 			assert.are.equal(harvests, game.featureQueries > 0, luaAI)

@@ -428,12 +428,11 @@ describe("SimpleAI's unit mix", function()
 		["two for less than three times 1500 metal"] = { metal = 4499, bots = 2 },
 		["three for as much"] = { metal = 4500, bots = 3 },
 		["five at most on hard"] = { metal = 1e6, bots = 5 },
-		["three at most on normal"] = { metal = 1e6, bots = 3, level = "normal" },
-		["two at most on easy"] = { metal = 1e6, bots = 2, level = "easy" },
+		["as many as the dial says at most"] = { metal = 1e6, bots = 3, dials = { menders = 0, bots = 3 } },
 		["one for every 5 army units at most"] = { metal = 1e6, bots = 3, army = 19 },
 	}) do
 		it("has as many resurrectors as wrecks are worth: " .. name, function()
-			local world = armyWorld({ level = case.level })
+			local world = armyWorld({ dials = case.dials })
 			world.ai.FieldMetal = function(teamID)
 				assert.are.equal(0, teamID)
 				return case.metal
@@ -445,6 +444,17 @@ describe("SimpleAI's unit mix", function()
 			assert.are_not.equal(RECTOR, visitFactory(world)[1])
 		end)
 	end
+
+	it("has no resurrectors on normal and easy", function()
+		for _, level in ipairs({ "normal", "easy" }) do
+			local world = armyWorld({ level = level })
+			world.ai.FieldMetal = function()
+				return 1e6
+			end
+			add(world, HAMMER, 100)
+			assert.are_not.equal(RECTOR, visitFactory(world)[1])
+		end
+	end)
 
 	-- A HAMMER costs 130 metal, so 12 of them are an army of 1500.
 	it("has resurrectors that only repair on top of those, once the army holds 1500 metal", function()

@@ -246,12 +246,13 @@ describe("SimpleAI as a whole", function()
 		end
 
 		-- Ten tanks, of which one stays at home, a turret for construction at the base and what a case adds.
-		local function start(more, unitDefs)
+		local function start(more, unitDefs, dials)
 			local all = {
 				[4] = { NANO_TURRET, 1300 },
 				[50] = { MEX, 6900, { team = 1, seenBy = { [0] = "los" } } },
 			}
-			load(10, { unitDefs = unitDefs, dials = { firstWave = 0 }, units = table.merge(all, more) })
+			dials = table.merge({ firstWave = 0 }, dials or {})
+			load(10, { unitDefs = unitDefs, dials = dials, units = table.merge(all, more) })
 			turns(2)
 			wave = assert(ai.armies[0].waves[1])
 			assert.is_true(ai.groupOf[FIRST_TANK + 9] == wave)
@@ -346,7 +347,7 @@ describe("SimpleAI as a whole", function()
 		end
 
 		it("fights on with its damaged units, leaves a lost fight whole and goes again from the point", function()
-			start({ [HELPER] = { BOT, BASE } })
+			start({ [HELPER] = { BOT, BASE } }, nil, { holdMend = 1 })
 			play(250, function()
 				return wave.centre and wave.centre.x > 4300
 			end)

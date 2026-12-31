@@ -53,25 +53,25 @@ describe("SimpleAI's levels", function()
 		overflowBuilders = { 0, 2, 2 },
 		overflow = { 0.8, 0.3, 0.3 },
 		factoryIncome = { 25, 12, 8 },
-		pause = { 450, 360, 0 },
+		pause = { 300, 120, 0 },
 		extractors = { 0.25, 1, HUGE },
 		nano = { HUGE, 12, 12 },
 		defence = { 0.6, 0.35, 0.25 },
-		harvest = { 0, 1, 3 },
+		harvest = { 0, 0, 3 },
 		harvestRange = { 0, 1500, 6000 },
 		storeIncome = { 600, 400, 250 },
 		baseTurrets = { 5, 6, 8 },
 		leastTurrets = { 0, 4, 4 },
-		stockSeconds = { 180, 90, 60 },
-		bots = { 2, 3, 5 },
-		botRange = { 3000, 4000, 6000 },
+		stockSeconds = { HUGE, HUGE, 60 },
+		bots = { 0, 0, 5 },
+		botRange = { 0, 0, 6000 },
 		front = { 0.4, 0.5, 0.6 },
 		escorts = { 1, 1, 2 },
-		mend = { 0.2, 0.3, 0.7 },
+		mend = { 0, 0, 0.7 },
 		finish = { HUGE, 4, 3 },
 		radars = { 2, 5, 8 },
 		mobileRadars = { 0, 0, 1 },
-		menders = { 0, 1, 2 },
+		menders = { 0, 0, 2 },
 		gather = { 0.6, 0.6, 0.8 },
 		regather = { HUGE, 1800, 1800 },
 		lines = { 0, 0, 1 },
@@ -83,7 +83,7 @@ describe("SimpleAI's levels", function()
 		leave = { 0, 0, 0.7 },
 		route = { 0, 0, 1 },
 		fallback = { 0, 0, 1 },
-		holdMend = { 0, 0, 1 },
+		holdMend = { 0, 0, 0 },
 		memory = { 0, 0, 7200 },
 		marginMobile = { 0, 0.9, 1.3 },
 		marginFixed = { 0, 0.9, 1.5 },
@@ -155,7 +155,7 @@ describe("SimpleAI's levels", function()
 	end)
 
 	it("give a SimpleDefenderAI more turrets, no wrecks and no units that only repair or see", function()
-		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
+		for name, harvest in pairs({ easy = 0, normal = 0, hard = 3 }) do
 			local ai = loadTeam("SimpleDefenderAI", name)
 			local mend = name == "hard" and 0.7 or 0.35
 			local own = { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend, menders = 0, mobileRadars = 0 }
@@ -178,10 +178,10 @@ describe("SimpleAI's levels", function()
 	end)
 
 	it("let a SimpleConstructorAI harvest like any other team of its level", function()
-		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
+		for name, harvest in pairs({ easy = 0, normal = 0, hard = 3 }) do
 			local ai = loadTeam("SimpleConstructorAI", name)
 			assert.are.equal(harvest, ai.levelOf[1].harvest)
-			assert.is_true(ai.harvesting) -- the resurrection bots of every level
+			assert.are.equal(harvest > 0, ai.harvesting)
 		end
 	end)
 

@@ -1091,8 +1091,8 @@ describe("SimpleAI's harvest of wrecks", function()
 		["with the metal storage half full"] = { { metalStock = 500 } },
 		["with as many harvesters as the level has: hard"] = { { harvesters = 3 } },
 		["with one less than that"] = { { harvesters = 2 }, isOpen = true },
-		["with as many harvesters as the level has: normal"] = { { level = "normal", harvesters = 1 } },
-		["with none on normal"] = { { level = "normal" }, isOpen = true },
+		["with as many harvesters as the dial says: one"] = { { dials = { harvest = 1 }, harvesters = 1 } },
+		["with none of one"] = { { dials = { harvest = 1 } }, isOpen = true },
 	}) do
 		it((case.isOpen and "goes on " or "does not happen, nor ask for a field, ") .. name, function()
 			local setup = case[1]
@@ -1113,10 +1113,11 @@ describe("SimpleAI's harvest of wrecks", function()
 
 	it("reaches as far as the level says, for a commander 1000", function()
 		for level, range in pairs({ normal = 1500, hard = 6000 }) do
-			local world = newHarvestWorld({ level = level })
+			local dials = { harvest = 1 }
+			local world = newHarvestWorld({ level = level, dials = dials })
 			projectOf(world)
 			assert.are.same({ range }, world.ranges)
-			world = newHarvestWorld({ level = level, builders = { COMMANDER } })
+			world = newHarvestWorld({ level = level, dials = dials, builders = { COMMANDER } })
 			projectOf(world)
 			assert.are.same({ 1000 }, world.ranges)
 		end
@@ -1164,10 +1165,10 @@ describe("SimpleAI's harvest of wrecks", function()
 		assert.are.equal(1, world.team.planned.wreck)
 	end)
 
-	it("is the work of as many builders as the level says, the others go on", function()
-		for level, harvesters in pairs({ normal = 1, hard = 3 }) do
+	it("is the work of as many builders as the dial says, the others go on", function()
+		for _, harvesters in ipairs({ 1, 3 }) do
 			local builders = { CONSTRUCTOR, CONSTRUCTOR, CONSTRUCTOR, CONSTRUCTOR }
-			local world = newHarvestWorld({ level = level, builders = builders, spots = 9 })
+			local world = newHarvestWorld({ dials = { harvest = harvesters }, builders = builders, spots = 9 })
 			runTurns(world, 1)
 			local orders = { [RECLAIM] = 0, [-MEX] = 0 }
 			for builderID = 1, 4 do
@@ -1543,11 +1544,11 @@ describe("SimpleAI's metal in stock", function()
 
 	-- Two construction turrets need 24 metal per second, so 4 more, which 60 seconds bring from 240 metal.
 	it("counts as income for construction turrets above half of the storage, with a metal storage too", function()
-		for level, enough in pairs({ hard = 740, normal = 860 }) do
+		for seconds, enough in pairs({ [60] = 740, [90] = 860 }) do
 			for _, hasStorage in ipairs({ true, false }) do
 				for offset, expected in pairs({ [-1] = -GUARD, [1] = NANO_TURRET }) do
-					local setup = { level = level, metalStock = enough + offset, hasStorage = hasStorage }
-					setup.team = { nanoTurrets = 1 }
+					local setup = { metalStock = enough + offset, hasStorage = hasStorage }
+					setup.team, setup.dials = { nanoTurrets = 1 }, { stockSeconds = seconds }
 					assert.are.equal(expected, projectOf(stockWorld(setup)))
 				end
 			end
