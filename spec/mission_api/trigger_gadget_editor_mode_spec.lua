@@ -61,6 +61,7 @@ local function loadMission(editorMode, reloadedParams)
 				editorModeAction = action
 			end,
 			RemoveChatAction = function() end,
+			RegisterLuaMsg = function() end,
 		},
 		includes = {
 			["luarules/mission_api/action_invoker.lua"] = {
@@ -96,6 +97,7 @@ local function loadMission(editorMode, reloadedParams)
 	}
 	modules.Stages = { GetCurrentStageID = function() end, StageChanged = function() end }
 	modules.Tracking = {}
+	modules.AiSignals = {}
 	modules.Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end }
 	modules.Cutscenes = MissionSpecEnv.include(env, "luarules/mission_api/cutscenes.lua")
 	modules.AreaTracking = MissionSpecEnv.include(env, "luarules/mission_api/area_tracking.lua")
