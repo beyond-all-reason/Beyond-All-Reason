@@ -295,9 +295,11 @@ local function loadGadget(world)
 		return true
 	end
 
-	local function unitsByDef(teamID, defID)
+	-- Of one type or of a list of them, as in the engine.
+	local function unitsByDef(teamID, defIDs)
+		defIDs = type(defIDs) == "table" and defIDs or { defIDs }
 		return unitIDsWhere(function(unit)
-			return unit.team == teamID and unit.defID == defID
+			return unit.team == teamID and table.contains(defIDs, unit.defID)
 		end)
 	end
 
@@ -1087,11 +1089,12 @@ describe("SimpleAI builders", function()
 		for turn = 1, 43 do
 			world.orders = {}
 			runTurn(gadget, turn)
-			local order = buildOrders(world, MEX)[1] or buildOrders(world, RADAR)[1]
-			ordered[#ordered + 1] = order and { turn, order.cmdID, order.params[1], #ordersOf(world, CMD.STOP) }
+			local extractor = buildOrders(world, MEX)[1]
+			local order, place = extractor or buildOrders(world, RADAR)[1], extractor and extractor.params[1] or "any"
+			ordered[#ordered + 1] = order and { turn, order.cmdID, place, #ordersOf(world, CMD.STOP) }
 		end
 		-- The wait of 300 frames starts in the turn after the order.
-		assert.are.same({ { 1, -MEX, 4200, 0 }, { 22, -MEX, 4500, 1 }, { 43, -RADAR, 4080, 1 } }, ordered)
+		assert.are.same({ { 1, -MEX, 4200, 0 }, { 22, -MEX, 4500, 1 }, { 43, -RADAR, "any", 1 } }, ordered)
 
 		gadget:MetaUnitRemoved(2, CONSTRUCTOR, 0) -- the next builder has the same ID
 		world.orders, world.units[2].commands = {}, 0
@@ -1500,7 +1503,32 @@ describe("SimpleAI orders", function()
 		assert.are.same({}, world.orders)
 	end)
 
+	-- A builder that does not roam would not help an ally to build, and aircraft are left as they were.
+	it("tell army units what their dial says, those that stay behind to manoeuvre, and all others to roam", function()
+		local MOBILE_ANTI_AIR = 99
+		world.unitDefs = table.shallowCopy(UNIT_DEFS)
+		world.unitDefs[MOBILE_ANTI_AIR] =
+			unitDef("aak", { canMove = true, weapons = { { weaponDef = 1 } }, customParams = { unitgroup = "aa" } })
+		for dial = 1, 2 do
+			world.dials = { moveState = dial }
+			local gadget = loadGadget(world)
+			local expected = { [TANK] = dial, [ARTILLERY] = dial, [MOBILE_ANTI_AIR] = 1 }
+			for _, defID in ipairs({ COMMANDER, CONSTRUCTOR, RESURRECTOR, NANO_TURRET, ANTINUKE_TRUCK, PLANE, SOLAR }) do
+				expected[defID] = 2
+			end
+			for defID, moveState in pairs(expected) do
+				addUnit(world, 2, defID, 0)
+				for _, callIn in ipairs({ "UnitFinished", "UnitGiven" }) do
+					world.orders = {}
+					gadget[callIn](gadget, 2, defID, 0)
+					assert.are.same({ moveState }, assert(ordersOf(world, CMD.MOVE_STATE)[1]).params, defID)
+				end
+			end
+		end
+	end)
+
 	it("set the states of new and received units, and end the orders of received ones", function()
+		world.dials = { moveState = 2 }
 		local gadget = loadGadget(world)
 		addUnit(world, 2, TANK, 0)
 		gadget:UnitFinished(2, TANK, 0)
@@ -2483,6 +2511,7 @@ describe("SimpleAI teams that join during the game", function()
 	-- Team 0 belongs to a native AI. The other one, if there is one, is a real SimpleAI team.
 	before_each(function()
 		world = newWorld({ nativeAIs = { [0] = true }, ordersKeepBusy = true, random = lowestDraw })
+		world.dials = { moveState = 2 }
 	end)
 
 	local function load()

@@ -7,8 +7,21 @@ return function(ai)
 	local RALLY_DISTANCE, HOME_MOVED = 600, 600 -- the rally point is chosen again when home has moved this far
 	local DEFENDER_RALLY_DISTANCE = 300 -- out of the way of a player's first expansions
 	local MARCH_STOP, MARCH_STEP = 1200, 600 -- a wave gathers once more before its target, unless that is near
-	local MARCH_ARRIVED = 0.6 -- share of a wave that has to be there
+	-- So long after the first ones arrived the wave goes on without the others, only with the dial `regather`. math.huge = it
+	-- waits until it counts as stuck.
+	local GATHER_FRAMES = 2700
 	local ARRIVED_RANGE, NEXT_PLACE_RANGE = 500, 3000
+	-- A member FAR from the centre of its wave does not count and is sent there until it is NEAR. One that is LOST goes home
+	-- when the base is nearer.
+	local AWAY = { FAR = 1200, NEAR = 600, LOST = 3000 }
+	-- Units further than BASE from home join a wave this near. A smaller wave joins one this near when it has less than UNITS
+	-- armed units or than SHARE of its strength. RANGE = -1: neither.
+	local JOIN = { RANGE = 1000, BASE = 1500, UNITS = 5, SHARE = 0.4 }
+	local LEAST_PACE = 45 -- elmos per second, of a march with the dial `pace`
+	-- Anti-air units and unarmed ones with a sensor stay so far BEHIND the centre of their wave, on the side of home. What
+	-- follows the centre gets a new goal when that has moved by STEP. Such a unit walks from an armed enemy for up to
+	-- FLEE_FRAMES before it looks again, 0 = it never does.
+	local FOLLOW = { BEHIND = 500, STEP = 300, FLEE_FRAMES = 300 }
 	local STUCK_FRAMES = 1800 -- in which nobody came closer to the goal or reached it
 	local SPARED_SHARE = 0.2 -- of a wave or of those at home: what they can do without
 	local REPEAT_FRAMES = 600 -- between two equal orders for a member that stands idle too far away
@@ -32,6 +45,7 @@ return function(ai)
 	local random, min, max, clamp, distance2d = math.random, math.min, math.max, math.clamp, math.distance2d
 	local math_ceil, math_huge = math.ceil, math.huge
 	local CMD_MANUALFIRE, CMD_ATTACK, CMD_FIGHT, CMD_MOVE = CMD.MANUALFIRE, CMD.ATTACK, CMD.FIGHT, CMD.MOVE
+	local CMD_WANTED_SPEED = GameCMD.WANTED_SPEED
 	local mapsizeX = Game.mapSizeX --[[@as number]]
 	local mapsizeZ = Game.mapSizeZ --[[@as number]]
 
@@ -51,10 +65,10 @@ return function(ai)
 	local isBuilding, isCommander, canFly = ai.isBuilding, ai.isCommander, ai.canFly
 	local isSupport, isScout, isFixed = ai.isSupport, ai.isScout, ai.isFixed
 	local standsOnLand, standsOnWater = ai.standsOnLand, ai.standsOnWater
-	local threat = ai.threat
+	local threat, staysBehind, standBack, speedOf = ai.threat, ai.staysBehind, ai.standBack, ai.speedOf
 	local SimpleAITeamIDs, levelOf, viewOf, armies = ai.SimpleAITeamIDs, ai.levelOf, ai.viewOf, ai.armies
 	local groupOf, orderOf, orderedAt, arrivedAt = ai.groupOf, ai.orderOf, ai.orderedAt, ai.arrivedAt
-	local guardOf, inRepair = ai.guardOf, ai.inRepair
+	local guardOf, inRepair, fleesUntil = ai.guardOf, ai.inRepair, ai.fleesUntil
 	local commanderHome, firstOrders, teams = ai.commanderHome, ai.firstOrders, ai.teams
 	local RandomOwnBuilding, FightTowards, GiveOrderAt = ai.RandomOwnBuilding, ai.FightTowards, ai.GiveOrderAt
 	local ThreatAt, IsReachable, BestTarget, NextPlace = ai.ThreatAt, ai.IsReachable, ai.BestTarget, ai.NextPlace
@@ -132,12 +146,31 @@ return function(ai)
 	---@field threat number of all members
 	---@field odds number strength it needs for each strength at its target when it has marched there
 	---@field since integer frame in which it got the goal
-	---@field arrived number threat of the members that reached the goal
+	---@field gatherFrom integer? frame in which the first members were there, on the march
+	---@field from SimpleAIPlace? where it comes from, when its members stand in lines
+	---@field lines table<number, SimpleAIPlace> their goals by the distance behind the first line, filled as they are needed
+	---@field pace number? elmos per second that no member in front goes beyond
 	---@field nearest number least distance from the goal so far, of the members that have not reached it
 	---@field progressAt integer frame in which one of them last came closer or reached it
 	---@field place SimpleAIPlace of a wave, where that one was, at first where it gathered
-	---@field launched number threat of all that ever joined
+	---@field launched number threat of all that ever joined, without those that come back from their repair
 	---@field centre SimpleAIPlace? the mean of its members' places, until the first one use `place`
+	---@field follow SimpleAIPlace? the centre as those that follow it last heard of it
+	---@field rear SimpleAIPlace? behind that place, for the units that stay behind
+	---@field followOrder integer? number of these two
+	---@field joined SimpleAIGroup? the larger wave that took its members in
+	--- Counted at the start of each turn:
+	---@field fighters integer members that do not stay behind
+	---@field present number threat of the members near its centre
+	---@field expected number threat of those of them that have to gather
+	---@field arrived number threat of those of them that are where it gathers
+
+	---@class SimpleAIMember
+	---@field x number? where it was at its last visit
+	---@field z number?
+	---@field isAway boolean? too far from the centre of its wave
+	---@field isBack boolean? it comes from a forward point and was not near its wave yet, so it is not lost
+	---@field lateFor integer? number of the goal of a march that it joined on the way, for which nobody waits for it
 
 	---@class SimpleAIAlarm
 	---@field x number
@@ -147,9 +180,16 @@ return function(ai)
 	---@field last integer frame in which the danger was last seen
 	---@field isFar boolean? only a building far from the base was lost
 
+	local memberOf = {} ---@type table<integer, SimpleAIMember?> by unitID, of the units that have a group
+	local paceOf = {} ---@type table<integer, number?> by unitID, elmos per second to which it is limited
+
 	---@return SimpleAIGroup
 	local function NewGroup(teamID)
 		return { teamID = teamID, count = 0, threat = 0, arrived = 0, launched = 0 } --[[@as SimpleAIGroup]]
+	end
+
+	local function IsOnMap(x, z)
+		return x == clamp(x, 0, mapsizeX - 1) and z == clamp(z, 0, mapsizeZ - 1)
 	end
 
 	local KINDS = { "land", "water", "both", "air" } ---@type SimpleAIGround[] the first one goes in a tie
@@ -185,6 +225,9 @@ return function(ai)
 		CountMember(group, unitDefID, 1)
 		group.launched = group.launched + threat[unitDefID]
 		groupOf[unitID], orderOf[unitID], arrivedAt[unitID] = group, nil, nil
+		local member = memberOf[unitID] or {}
+		member.isAway, member.isBack, member.lateFor = nil, nil, group.state == "march" and group.order or nil
+		memberOf[unitID] = member
 	end
 
 	-- The same members, or all without a kind, change to another group, except for those that fit into `staying`.
@@ -208,6 +251,7 @@ return function(ai)
 		group.goal, group.waterGoal = goal, waterGoal or goal
 		group.since, group.arrived = ai.slotFrame, 0
 		group.nearest, group.progressAt = math_huge, ai.slotFrame
+		group.gatherFrom, group.from, group.pace = nil, nil, nil
 	end
 
 	-- Straight towards the enemy, or up to a right angle away from there: cosine and sine.
@@ -223,8 +267,7 @@ return function(ai)
 			for _, share in ipairs(SHARES) do
 				local x = base.x + (dirX * turn[1] - dirZ * turn[2]) * share
 				local z = base.z + (dirX * turn[2] + dirZ * turn[1]) * share
-				local isOnMap = x == clamp(x, 0, mapsizeX - 1) and z == clamp(z, 0, mapsizeZ - 1)
-				if isOnMap and IsReachable(kind, base.x, base.z, x, z) then
+				if IsOnMap(x, z) and IsReachable(kind, base.x, base.z, x, z) then
 					return { x = x, z = z }
 				end
 			end
@@ -254,12 +297,61 @@ return function(ai)
 		end
 	end
 
+	-- With the dial `lines` its members stand in lines, seen from where it comes from.
+	local function SendWave(wave, state, goal, from)
+		SetGoal(wave, state, CMD_FIGHT, goal)
+		if levelOf[wave.teamID].lines > 0 then
+			wave.from, wave.lines = from, {}
+		end
+	end
+
 	-- Aircraft wait at home until now, as they would arrive long before the others.
-	local function Attack(army, wave)
-		SetGoal(wave, "attack", CMD_FIGHT, wave.target)
+	local function Attack(army, wave, from)
+		SendWave(wave, "attack", wave.target, from)
 		if wave.kind ~= "air" then
 			MoveMembers(army.home, wave, "air", 0)
 		end
+	end
+
+	-- Aircraft do not count, as the game does not limit them.
+	local function PaceOf(wave)
+		local slowest = math_huge
+		for _, unitID in ipairs(ai.slotUnits) do
+			local unitDefID = groupOf[unitID] == wave and spGetUnitDefID(unitID)
+			if unitDefID and not canFly[unitDefID] then
+				slowest = min(slowest, speedOf[unitDefID])
+			end
+		end
+		return max(slowest, LEAST_PACE)
+	end
+
+	-- To a place before its target where the wave gathers, or right to the target when none will do. Further back when it
+	-- cannot stand there, or the enemy is stronger, as units arrive one by one. With the dial `flank` where the fewest
+	-- enemies are known around the target, straight on in a tie.
+	local function March(army, wave, from, odds)
+		local teamID, target = wave.teamID, wave.target
+		local level = levelOf[teamID]
+		local way = max(distance2d(from.x, from.z, target.x, target.z), 1)
+		local dirX, dirZ = (from.x - target.x) / way, (from.z - target.z) / way
+		for stop = MARCH_STOP, way - MARCH_STEP, MARCH_STEP do
+			local goal, least = nil, math_huge ---@type SimpleAIPlace?, number
+			for i = 1, level.flank > 0 and #TURNS or 1 do
+				local turn = TURNS[i] ---@type any
+				local x = target.x + (dirX * turn[1] - dirZ * turn[2]) * stop
+				local z = target.z + (dirX * turn[2] + dirZ * turn[1]) * stop
+				local known = (ThreatAt(teamID, x, z))
+				local isBetter = known < least and odds * known <= wave.present
+				if isBetter and IsOnMap(x, z) and IsReachable(wave.kind, from.x, from.z, x, z) then
+					goal, least = { x = x, z = z }, known
+				end
+			end
+			if goal then
+				SendWave(wave, "march", goal, from)
+				wave.pace = level.pace > 0 and not ai.isAdopted[teamID] and PaceOf(wave) or nil -- the game refuses it to those
+				return
+			end
+		end
+		Attack(army, wave, from)
 	end
 
 	-- The strongest kind that has a target goes.
@@ -299,18 +391,124 @@ return function(ai)
 		MoveMembers(home, wave, wave.kind, SPARED_SHARE * force)
 		army.waves[#army.waves + 1] = wave
 		wave.place, wave.odds, army.nextWaveAt = from, 0.7 * odds, ai.slotFrame + level.firstWave / 3
-		-- Further back when it cannot stand there, or the enemy is stronger, as units arrive one by one.
-		local target = wave.target --[[@as SimpleAIPlace]]
-		local way = distance2d(from.x, from.z, target.x, target.z)
-		for stop = MARCH_STOP, way - MARCH_STEP, MARCH_STEP do
-			local share = 1 - stop / way
-			local x, z = from.x + (target.x - from.x) * share, from.z + (target.z - from.z) * share
-			if IsReachable(wave.kind, from.x, from.z, x, z) and odds * ThreatAt(teamID, x, z) <= wave.threat then
-				SetGoal(wave, "march", CMD_FIGHT, { x = x, z = z })
-				return
+		wave.present = wave.threat
+		March(army, wave, from, odds)
+	end
+
+	local function IsLost(army, wave, x, z)
+		local centre = wave.centre
+		local distance = centre and distance2d(x, z, centre.x, centre.z) or 0
+		return distance > AWAY.LOST and distance2d(x, z, army.base.x, army.base.z) < distance
+	end
+
+	-- The middle of the members that go in front and are not away, else the first of them that has a place.
+	local function CentreOf(wave, members)
+		local sumX, sumZ, count, first = 0, 0, 0, nil ---@type number, number, integer, any
+		for _, unitID in ipairs(members) do
+			local unitDefID, member = spGetUnitDefID(unitID), memberOf[unitID] ---@type any, any
+			local leads = not (staysBehind[unitDefID] or (canFly[unitDefID] and wave.kind ~= "air"))
+			if leads and member.x then
+				first = first or { x = member.x, z = member.z }
+				if not member.isAway then
+					sumX, sumZ, count = sumX + member.x, sumZ + member.z, count + 1
+				end
 			end
 		end
-		Attack(army, wave)
+		return count > 0 and { x = sumX / count, z = sumZ / count } or first, first
+	end
+
+	-- With the dial `regroup` those that are away do not count. One that died or left counts nowhere.
+	local function CountPresent(army, wave, members)
+		local centre, regroups = wave.centre, levelOf[wave.teamID].regroup > 0
+		wave.fighters, wave.present, wave.expected, wave.arrived = 0, 0, 0, 0
+		for _, unitID in ipairs(members) do
+			local unitDefID, member = spGetUnitDefID(unitID), memberOf[unitID] ---@type any, any
+			local value, isGrounded = threat[unitDefID] or 0, not canFly[unitDefID]
+			if groupOf[unitID] == wave and not staysBehind[unitDefID] then
+				if regroups and centre and member.x and isGrounded then
+					local distance = distance2d(member.x, member.z, centre.x, centre.z)
+					member.isAway = distance > (member.isAway and AWAY.NEAR or AWAY.FAR) or nil
+					member.isBack = member.isAway and member.isBack
+				end
+				if member.isAway and not member.isBack and member.x and IsLost(army, wave, member.x, member.z) then
+					JoinGroup(unitID, unitDefID, army.home)
+				else
+					wave.fighters = wave.fighters + 1
+					wave.present = wave.present + (member.isAway and 0 or value)
+					if not member.isAway and member.lateFor ~= wave.order and (isGrounded or wave.kind == "air") then
+						wave.expected = wave.expected + value
+						wave.arrived = wave.arrived + (arrivedAt[unitID] == wave.order and value or 0)
+					end
+				end
+			end
+		end
+	end
+
+	-- For those that walk to the centre and those that stay behind it.
+	local function MoveFollowers(army, wave)
+		local centre, last = wave.centre, wave.follow
+		if not centre or (last and distance2d(centre.x, centre.z, last.x, last.z) <= FOLLOW.STEP) then
+			return
+		end
+		ai.lastGroupOrder = ai.lastGroupOrder + 1
+		wave.followOrder, wave.follow = ai.lastGroupOrder, centre
+		local base = army.base
+		local share = min(FOLLOW.BEHIND / max(distance2d(centre.x, centre.z, base.x, base.z), 1), 1)
+		local x, z = centre.x + (base.x - centre.x) * share, centre.z + (base.z - centre.z) * share
+		wave.rear = IsReachable(wave.kind, centre.x, centre.z, x, z) and { x = x, z = z } or centre
+	end
+
+	-- At the start of each turn: where the waves are and what of them is there, without a query besides the types.
+	local function CountWaves(army)
+		local membersOf = {} ---@type table<SimpleAIGroup, integer[]>
+		for _, wave in ipairs(army.waves) do
+			membersOf[wave] = {}
+		end
+		for _, unitID in ipairs(ai.slotUnits) do
+			local members = membersOf[groupOf[unitID]]
+			if members then
+				members[#members + 1] = unitID
+			end
+		end
+		for _, wave in ipairs(army.waves) do
+			local first ---@type SimpleAIPlace?
+			wave.centre, first = CentreOf(wave, membersOf[wave])
+			CountPresent(army, wave, membersOf[wave])
+			if wave.present == 0 and first then -- in two halves, nobody is near the middle
+				wave.centre = first
+				CountPresent(army, wave, membersOf[wave])
+			end
+			if wave.arrived > 0 then
+				wave.gatherFrom = wave.gatherFrom or ai.slotFrame
+			end
+			MoveFollowers(army, wave)
+		end
+	end
+
+	local function AreNear(one, other)
+		local a, b = one.centre, other.centre
+		return a and b and one.kind == other.kind and distance2d(a.x, a.z, b.x, b.z) <= JOIN.RANGE
+	end
+
+	-- A small wave joins a larger one near it and goes for its target.
+	local function MergeWaves(army)
+		local waves = army.waves
+		for i = #waves, 2, -1 do
+			for k = 1, i - 1 do
+				local small, large = waves[i], waves[k] ---@type any, any
+				if small.present > large.present then
+					small, large = large, small
+				end
+				local isSmall = small.fighters < JOIN.UNITS or small.present < JOIN.SHARE * large.present
+				if isSmall and AreNear(small, large) then
+					MoveMembers(small, large, nil, 0)
+					large.present, large.fighters = large.present + small.present, large.fighters + small.fighters
+					table.removeFirst(waves, small)
+					small.joined = large
+					break
+				end
+			end
+		end
 	end
 
 	-- A wave that is beaten, stuck, needed at home or without a target ends: its members go home and join the others.
@@ -322,11 +520,16 @@ return function(ai)
 			and alarm.strength > max(army.home.threat, SPARED_SHARE * wave.threat)
 		-- Most of the enemies that beat it meet it on the way.
 		local strongest = max(strength, (ThreatAt(teamID, wave.place.x, wave.place.z)))
-		local isBeaten = wave.count == 0 or (wave.threat < level.retreat * wave.launched and strongest > wave.threat)
-		local isStuck = now - wave.progressAt >= STUCK_FRAMES
+		local isWeak = wave.present < level.retreat * wave.launched and strongest > wave.present
+		local isBeaten = wave.fighters == 0 or isWeak -- anti-air alone wins nothing
+		-- While it gathers, that ends by itself.
+		local endsBySelf = level.regather < math_huge and GATHER_FRAMES < math_huge
+		local gatherFrom = endsBySelf and isMarching and wave.gatherFrom or nil
+		local isStuck = not gatherFrom and now - wave.progressAt >= STUCK_FRAMES
 		local isEmpty = view.lookedAt[cell] >= wave.since
 			and view.mobile[cell] + view.mobileWorth[cell] + view.fixed[cell] + view.worth[cell] == 0
-		local isGathered = isMarching and wave.arrived >= MARCH_ARRIVED * wave.threat
+		local isLate = gatherFrom and now - gatherFrom >= GATHER_FRAMES
+		local isGathered = isMarching and (isLate or wave.arrived >= level.gather * wave.expected)
 		if isEmpty or isStuck then
 			army.skip[cell] = now + (isEmpty and EMPTY_LEFT_OUT or LEFT_OUT)
 		end
@@ -334,15 +537,21 @@ return function(ai)
 			if not (isEmpty or isGathered) then
 				return
 			end
-			if isEmpty or wave.odds * strength > wave.threat then
-				local x, z, nextCell = BestTarget(teamID, wave.kind, wave.goal.x, wave.goal.z, wave.threat, wave.odds)
+			local goal, way = wave.goal, 0 ---@type SimpleAIPlace, number
+			if isEmpty or wave.odds * strength > wave.present then
+				local x, z, nextCell ---@type any, any, any the results of either search
+				x, z, nextCell = BestTarget(teamID, wave.kind, goal.x, goal.z, wave.present, wave.odds)
 				if not (x or isMarching) then
-					x, z, nextCell = NextPlace(teamID, wave.kind, wave.goal.x, wave.goal.z, NEXT_PLACE_RANGE)
+					x, z, nextCell = NextPlace(teamID, wave.kind, goal.x, goal.z, NEXT_PLACE_RANGE)
 				end
 				wave.target, wave.cell = x and { x = x, z = z }, nextCell
+				way = x and distance2d(goal.x, goal.z, x, z --[[@as number]]) or 0
 			end
-			if wave.target then
-				Attack(army, wave)
+			if wave.target and way > level.regather then
+				March(army, wave, goal, wave.odds)
+				return
+			elseif wave.target then
+				Attack(army, wave, goal)
 				return
 			end
 		end
@@ -428,6 +637,12 @@ return function(ai)
 			end
 		end
 		PlanHome(teamID, army, alarm)
+		if army.waves[1] then
+			CountWaves(army)
+			if levelOf[teamID].regroup > 0 then
+				MergeWaves(army)
+			end
+		end
 		for i = #army.waves, 1, -1 do -- it takes those that end off the list
 			PlanWave(teamID, army, army.waves[i], alarm)
 		end
@@ -496,10 +711,83 @@ return function(ai)
 		end
 	end
 
+	local function LimitSpeed(unitID, pace)
+		if paceOf[unitID] ~= pace then
+			paceOf[unitID] = pace
+			ai.armyOrdersLeft = ai.armyOrdersLeft - 1
+			Spring.GiveOrderToUnit(unitID, CMD_WANTED_SPEED, pace or 0, 0)
+		end
+	end
+
+	-- Whether a unit that stays behind walks from an enemy now. Its orders do not tell, as it always has one to move.
+	local function Flees(unitID, teamID)
+		local now = ai.slotFrame
+		if now < (fleesUntil[unitID] or 0) and spGetUnitCommandCount(unitID) > 0 then
+			return true
+		end
+		local enemy = FOLLOW.FLEE_FRAMES > 0 and ai.ThreatNear(unitID, teamID) or nil
+		fleesUntil[unitID] = enemy and now + FOLLOW.FLEE_FRAMES or nil
+		if enemy then
+			ai.armyOrdersLeft = ai.armyOrdersLeft - 1
+			ai.FleeFrom(unitID, teamID, enemy)
+			orderOf[unitID] = nil
+		end
+		return enemy ~= nil
+	end
+
+	-- The first wave of its kind near a unit that is out without one, as after its repair or the end of its wave.
+	local function WaveNear(army, unitDefID, x, z)
+		local isOut = army.home.state ~= "alarm" and distance2d(x, z, army.base.x, army.base.z) > JOIN.BASE
+		for _, wave in ipairs(isOut and army.waves or {}) do
+			local centre = wave.centre
+			local isNear = centre and distance2d(x, z, centre.x, centre.z) <= JOIN.RANGE
+			if isNear and IsOfKind(unitDefID, wave.kind) then
+				return wave
+			end
+		end
+	end
+
+	-- Units of a longer range stay behind the others, as far as their range allows and the ground too.
+	local function LineGoal(wave, unitDefID)
+		local goal, from, back = wave.goal, wave.from, standBack[unitDefID]
+		if not from or back == 0 or canFly[unitDefID] then
+			return goal
+		end
+		local place = wave.lines[back]
+		if not place then
+			local share = min(back / max(distance2d(goal.x, goal.z, from.x, from.z), 1), 1) ---@type number
+			local x, z = goal.x + (from.x - goal.x) * share, goal.z + (from.z - goal.z) * share
+			place = IsReachable(wave.kind, goal.x, goal.z, x, z) and { x = x, z = z } or goal
+			wave.lines[back] = place
+		end
+		return place
+	end
+
+	-- Where a member should go, the number of that goal and the order. Nothing before a new wave knows its centre.
+	---@return SimpleAIPlace?, any, any
+	local function DutyOf(unitDefID, army, group, member)
+		local isBehind, flies = staysBehind[unitDefID], canFly[unitDefID]
+		if group.target and isBehind then
+			return group.rear, group.followOrder, CMD_MOVE
+		elseif group.target then
+			local isEarly = flies and group.kind ~= "air" and group.state == "march"
+			if group.follow and (member.isAway or isEarly) then
+				return group.follow, group.followOrder, CMD_MOVE
+			end
+			return LineGoal(group, unitDefID), group.order, group.cmdID
+		elseif isBehind and group.state == "alarm" then
+			return standsOnLand[unitDefID] and army.rally or army.waterRally, group.order, CMD_MOVE
+		end
+		return (standsOnLand[unitDefID] or flies) and group.goal or group.waterGoal, group.order, group.cmdID
+	end
+
 	function ai.VisitArmyUnit(unitID, unitDefID, teamID)
+		local pace, isBehind = paceOf[unitID], staysBehind[unitDefID]
 		if ai.SendToRepair(unitID, unitDefID, teamID) then
+			paceOf[unitID] = pace -- LeaveGroup forgot it
+			LimitSpeed(unitID, nil)
 			return
-		elseif isSupport[unitDefID] then
+		elseif isSupport[unitDefID] and not isBehind then
 			if ai.canResurrect[unitDefID] then
 				ai.VisitResurrector(unitID, unitDefID, teamID)
 				return
@@ -518,7 +806,7 @@ return function(ai)
 				return
 			end
 			group = army.home
-			if isScout[unitDefID] and not army.scout and now >= army.scoutFrom then
+			if isScout[unitDefID] and not (isBehind or army.scout) and now >= army.scoutFrom then
 				group = NewGroup(teamID)
 				group.kind = canFly[unitDefID] and "air" or standsOnLand[unitDefID] and "land" or "water"
 				SetGoal(group, "scout", CMD_MOVE, army.base) -- until the next turn
@@ -526,32 +814,58 @@ return function(ai)
 			end
 			JoinGroup(unitID, unitDefID, group)
 		elseif group == army.guards then
+			LimitSpeed(unitID, nil)
 			return
 		end
 
-		local goal = (standsOnLand[unitDefID] or canFly[unitDefID]) and group.goal or group.waterGoal
 		local unitX, _, unitZ = spGetUnitPosition(unitID)
 		---@cast unitX number
+		---@cast unitZ number
+		if group == army.home and army.waves[1] and levelOf[teamID].regroup > 0 then
+			local wave = WaveNear(army, unitDefID, unitX, unitZ)
+			if wave then
+				JoinGroup(unitID, unitDefID, wave)
+				group = wave
+			end
+		end
+		local member = memberOf[unitID] --[[@as SimpleAIMember]]
+		member.x, member.z = unitX, unitZ
+		if isBehind and Flees(unitID, teamID) then
+			return
+		end
+		local goal, order, cmdID = DutyOf(unitDefID, army, group, member)
+		if not goal then
+			return
+		end
 		local distance = distance2d(unitX, unitZ, goal.x, goal.z)
 		local isThere = distance <= ARRIVED_RANGE
-		if isThere and arrivedAt[unitID] ~= group.order then
-			arrivedAt[unitID] = group.order
-			group.arrived = group.arrived + threat[unitDefID]
-			group.nearest, group.progressAt = math_huge, now
-		elseif not isThere and distance <= group.nearest - 100 then
-			group.nearest, group.progressAt = distance, now
-			group.place = { x = unitX, z = unitZ }
+		if order == group.order then -- the others do not tell how far the group is
+			if isThere and arrivedAt[unitID] ~= order then
+				arrivedAt[unitID] = order
+				group.nearest, group.progressAt = math_huge, now
+			elseif not isThere and distance <= group.nearest - 100 then
+				group.nearest, group.progressAt = distance, now
+				group.place = { x = unitX, z = unitZ }
+			end
 		end
 		local isRecent = now - (orderedAt[unitID] or 0) <= REPEAT_FRAMES
-		local hasOrder = orderOf[unitID] == group.order and (isThere or isRecent or spGetUnitCommandCount(unitID) > 0)
-		if hasOrder or ai.armyOrdersLeft <= 0 then
-			return -- when none is left, its next visit gives it the order
+		local hasOrder = orderOf[unitID] == order and (isThere or isRecent or spGetUnitCommandCount(unitID) > 0)
+		if not hasOrder and ai.armyOrdersLeft > 0 then -- when none is left, its next visit gives it the order
+			ai.armyOrdersLeft = ai.armyOrdersLeft - 1
+			orderOf[unitID], orderedAt[unitID] = order, now
+			local x = clamp(goal.x + random(-100, 100), 0, mapsizeX - 1)
+			local z = clamp(goal.z + random(-100, 100), 0, mapsizeZ - 1)
+			GiveOrderAt(unitID, cmdID, x, spGetGroundHeight(x, z), z, nil, 0)
 		end
-		ai.armyOrdersLeft = ai.armyOrdersLeft - 1
-		orderOf[unitID], orderedAt[unitID] = group.order, now
-		local x = clamp(goal.x + random(-100, 100), 0, mapsizeX - 1)
-		local z = clamp(goal.z + random(-100, 100), 0, mapsizeZ - 1)
-		GiveOrderAt(unitID, group.cmdID, x, spGetGroundHeight(x, z), z, nil, 0)
+		if ai.armyOrdersLeft > 0 then
+			local limit = group.pace ---@type number?
+			-- Those behind the wave have to catch up when they started later.
+			local isFree = member.isAway or isBehind or canFly[unitDefID]
+			if limit and (isFree or speedOf[unitDefID] <= limit) then
+				limit = nil
+			end
+			LimitSpeed(unitID, limit)
+		end
 	end
 
 	-- For units that are gone, change team or go away for their repair.
@@ -570,12 +884,31 @@ return function(ai)
 			end
 		end
 		groupOf[unitID], orderOf[unitID], orderedAt[unitID], arrivedAt[unitID] = nil, nil, nil, nil
-		inRepair[unitID] = nil
+		inRepair[unitID], memberOf[unitID] = nil, nil
+		paceOf[unitID] = nil -- the game lifts the limit of a unit that is dead or given away
 	end
 
-	-- Round 4, open: a unit that comes back from its repair joins the group that it left. Returns whether it did.
-	function ai.RejoinGroup(_unitID, _unitDefID, _group)
-		return false
+	-- A unit that comes back from its repair joins the wave that it left, unless that is over or the unit was at home and
+	-- would be lost on the way. The wave launched it already, so it does not count again, but it does for a larger one that
+	-- took in its wave.
+	function ai.RejoinGroup(unitID, unitDefID, group, wasAhead)
+		local army, regroups = armies[group.teamID], levelOf[group.teamID].regroup > 0
+		local hasLaunched = not group.joined
+		while group.joined do
+			group = group.joined
+		end
+		local x, _, z = spGetUnitPosition(unitID)
+		local isOver = not table.contains(army.waves, group)
+		if isOver or (regroups and not wasAhead and IsLost(army, group, x, z)) then
+			return false
+		end
+		local launched = group.launched
+		JoinGroup(unitID, unitDefID, group)
+		group.launched = hasLaunched and launched or group.launched
+		local member = memberOf[unitID] --[[@as SimpleAIMember]]
+		member.isAway = regroups or nil -- until it is seen to be near its wave
+		member.isBack = wasAhead or nil
+		return true
 	end
 
 	-- Of an own team or an ally. Allies know each other's start.

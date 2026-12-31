@@ -57,6 +57,9 @@ local BUDGET = {
 	ARMY_ORDERS = 8, -- counted apart from the queries
 }
 
+-- Of units that stay behind an army: manoeuvre, so that idle ones do not run after aircraft. 2 = roam.
+local BEHIND_MOVE_STATE = 1
+
 local CMD_STOP = CMD.STOP
 local CMD_FIRE_STATE = CMD.FIRE_STATE
 local CMD_MOVE_STATE = CMD.MOVE_STATE
@@ -233,9 +236,7 @@ local function VisitUnit(unitID)
 		return -- its plan would keep the other builders from that need long before it can start
 	elseif SimpleCommanderDefs[unitDefID] or SimpleConstructorDefs[unitDefID] then
 		ReleaseStuckBuilder(unitID)
-		if SimpleCommanderDefs[unitDefID] then
-			CloakCommander(unitID, slotTeamID)
-		else
+		if not SimpleCommanderDefs[unitDefID] then
 			DefendConstructor(unitID)
 		end
 		local plan = ai.plans[unitID]
@@ -290,6 +291,7 @@ local function CareForCommanders(slotFrame)
 	for unitID, teamID in pairs(aiCommanders) do
 		if careFrame[unitID] == slotFrame then
 			GiveFirstOrders(unitID, teamID) -- a later stop would end its defence
+			CloakCommander(unitID, teamID)
 			CareForCommander(unitID, teamID)
 			-- Without a factory hardly anything else builds, so the commander does not wait for the turn of its team.
 			if teams[teamID].factories < 1 and spGetUnitCommandCount(unitID) == 0 then
@@ -299,9 +301,18 @@ local function CareForCommanders(slotFrame)
 	end
 end
 
-local function SetStates(unitID)
+-- 1 = manoeuvre, 2 = roam. Builders have to roam, or they do not help an ally to build.
+local function MoveStateOf(unitDefID, teamID)
+	if ai.staysBehind[unitDefID] then
+		return BEHIND_MOVE_STATE
+	end
+	local isArmy = SimpleUndefinedUnitDefs[unitDefID] and not (ai.isSupport[unitDefID] or canFly[unitDefID])
+	return isArmy and ai.levelOf[teamID].moveState or 2
+end
+
+local function SetStates(unitID, unitDefID, teamID)
 	spGiveOrderToUnit(unitID, CMD_FIRE_STATE, 2, 0)
-	spGiveOrderToUnit(unitID, CMD_MOVE_STATE, 2, 0)
+	spGiveOrderToUnit(unitID, CMD_MOVE_STATE, MoveStateOf(unitDefID, teamID), 0)
 end
 
 -- GG.SimpleAI, for teams whose own AI is gone
@@ -398,7 +409,7 @@ end
 function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 	if SimpleFactories[unitTeam] then
 		GiveFirstOrders(unitID, unitTeam) -- a later stop could leave it standing in its factory
-		SetStates(unitID)
+		SetStates(unitID, unitDefID, unitTeam)
 		if cloaksWhenFinished[unitDefID] then
 			spGiveOrderToUnit(unitID, CMD_WANT_CLOAK, 1, 0)
 		end
@@ -408,7 +419,7 @@ end
 function gadget:UnitGiven(unitID, unitDefID, unitTeam)
 	if SimpleFactories[unitTeam] then
 		spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
-		SetStates(unitID)
+		SetStates(unitID, unitDefID, unitTeam)
 		spGiveOrderToUnit(unitID, CMD_REPEAT, 0, 0)
 	end
 end

@@ -18,6 +18,10 @@ return function(ai)
 	local RADAR_RANGE = 1000 -- at least, as silos have a little of it, too
 	local MOBILE_RADAR_RANGE = 2000 -- at least, for the one that a team builds
 
+	-- Anti-air units and unarmed ones with a sensor follow an army behind it and flee. false = the first ones fight in it,
+	-- and the others stay at home.
+	local STAYS_BEHIND = true ---@type boolean
+
 	-- A unit stays behind the goal of its group by its range less FRONT_RANGE, up to MOST.
 	local STAND_BACK = { FRONT_RANGE = 350, MOST = 400 }
 
@@ -312,7 +316,7 @@ return function(ai)
 				local isPlain = #unitDef.weapons == 0 and not unitDef.canFly
 				local isSensor = isPlain and (unitDef.radarDistance >= RADAR_RANGE or unitDef.radarDistanceJam > 0)
 				local isAntiAir = unitGroup == "aa" and not unitDef.canFly
-				ai.staysBehind[unitDefID] = isSensor or isAntiAir or nil
+				ai.staysBehind[unitDefID] = STAYS_BEHIND and (isSensor or isAntiAir) or nil
 				ai.isMobileRadar[unitDefID] = isPlain and unitDef.radarDistance >= MOBILE_RADAR_RANGE or nil
 				local class = ClassOf(unitDef, canDamage, isHarmful and not intercepts)
 				if class then

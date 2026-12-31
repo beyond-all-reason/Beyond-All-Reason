@@ -13,9 +13,10 @@ local TURN = 15
 ---@return any cares commanderID -> frames in which it is cared for
 ---@return any visits unitID -> frames of its visits
 ---@return SimpleAIContext
+---@return any cloaks commanderID -> frames in which its cloak is looked at
 local function newGame(unitDefIDs, teamOf, luaAI)
 	local game ---@type SimpleAISpecGame
-	local cares, visits, teams, units = {}, {}, {}, {}
+	local cares, cloaks, visits, teams, units = {}, {}, {}, {}, {}
 	for unitID, unitDefID in ipairs(unitDefIDs) do
 		local teamID = teamOf(unitID)
 		teams[teamID] = luaAI == nil and "SimpleAI" or luaAI
@@ -35,7 +36,10 @@ local function newGame(unitDefIDs, teamOf, luaAI)
 		unitDefs = SimpleAISupport.BUILDER_DEFS,
 		units = units,
 		afterFile = {
-			["commander.lua"] = noting("CareForCommander", cares),
+			["commander.lua"] = function(ai)
+				noting("CareForCommander", cares)(ai)
+				noting("CloakCommander", cloaks)(ai)
+			end,
 			["builders.lua"] = noting("ReleaseStuckBuilder", visits), -- of commanders and constructors
 			["economy.lua"] = noting("SimpleFactoryProjectSelection", visits),
 			["army.lua"] = noting("VisitArmyUnit", visits),
@@ -43,7 +47,7 @@ local function newGame(unitDefIDs, teamOf, luaAI)
 	})
 	game.gadget:Initialize()
 	local ai = assert(game.ai)
-	return game, cares, visits, ai
+	return game, cares, visits, ai, cloaks
 end
 
 local function manyOf(unitDefID, count)
@@ -86,10 +90,11 @@ end
 
 describe("SimpleAI's care for commanders", function()
 	it("comes to each of 16 teams once in 15 frames, to two in a frame at most, and not in the dear frames", function()
-		local game, cares = newGame(manyOf(COMMANDER, 16), function(unitID)
+		local game, cares, _, _, cloaks = newGame(manyOf(COMMANDER, 16), function(unitID)
 			return unitID < 10 and unitID - 1 or unitID -- 9 is Gaia
 		end)
 		game.run(0, 4 * TURN - 1)
+		assert.are.same(cares, cloaks)
 		for unitID = 1, 16 do
 			assert.are.equal(4, #cares[unitID])
 			assertEvery15Frames(cares, unitID)
