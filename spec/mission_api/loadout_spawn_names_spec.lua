@@ -72,6 +72,18 @@ describe("mission_api.loadout spawned unit names", function()
 		assert.is_nil(GG["MissionAPI"].spawnedUnitIsBeingBuilt)
 	end)
 
+	it("marks its units as spawned, not built, while they are created", function()
+		local isSpawning
+		nestedSpawn = function()
+			loadout.SpawnUnitLoadout({ bot({}) })
+			isSpawning = GG["MissionAPI"].spawningUnit
+		end
+		loadout.SpawnUnitLoadout({ bot({}) })
+
+		assert.is_true(isSpawning)
+		assert.is_nil(GG["MissionAPI"].spawningUnit)
+	end)
+
 	it("keeps them for the outer unit when units spawn inside its CreateUnit", function()
 		nestedSpawn = function()
 			loadout.SpawnUnitLoadout({ bot({ unitName = "Wave" }) })

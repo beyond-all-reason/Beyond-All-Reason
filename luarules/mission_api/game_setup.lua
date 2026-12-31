@@ -91,6 +91,7 @@ end
 ---@class MissionGameSetup
 ---@field entryPoint string
 ---@field difficulty string?
+---@field editorMode boolean the mission loads, but starts only on /luarules editormode off
 ---@field options table
 ---@field savedVariables table the persistent variables in the campaign's save
 ---@field teams table<integer|string, string|integer> team ID to name, and name to team ID, Gaia's team as "gaia"
@@ -109,6 +110,7 @@ local allyTeamNames = readAllyTeamNames(errors)
 return {
 	entryPoint = missionOptions.entryPoint,
 	difficulty = missionOptions.difficulty,
+	editorMode = missionOptions.editorMode == true,
 	options = missionOptions.options or {},
 	savedVariables = missionOptions.variables or {},
 	teams = toReversibleMap(teamNames),

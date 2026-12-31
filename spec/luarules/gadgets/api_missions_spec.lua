@@ -15,6 +15,7 @@ local function noop() end
 
 -- Runs the gadget file against stand-ins for its includes. options.crash names the code that raises,
 -- options.refuse makes validation fail, options.missionSource replaces the mission file with Lua source,
+-- options.editorMode sets the mission in editor mode,
 -- and options.noDebug empties the debug library, as synced Lua does outside dev mode.
 local function loadGadget(options, world)
 	local function crashes(name)
@@ -26,7 +27,11 @@ local function loadGadget(options, world)
 	local includes = {
 		-- The real report, so the logged line is the one a game writes.
 		[REPORT_PATH] = readFile(REPORT_PATH),
-		["luarules/mission_api/game_setup.lua"] = { entryPoint = ENTRY_POINT, difficulty = "Normal" },
+		["luarules/mission_api/game_setup.lua"] = {
+			entryPoint = ENTRY_POINT,
+			difficulty = "Normal",
+			editorMode = options.editorMode,
+		},
 		[ENTRY_POINT] = options.missionSource or function()
 			crashes("mission")
 			return { InitialStage = "s1", Stages = { s1 = {} } }
@@ -215,6 +220,14 @@ describe("api_missions load guard", function()
 		assert.is_true(world.spawned)
 		assert.is_nil(world.gameOver)
 		assert.is_nil(world.removed)
+	end)
+
+	it("spawns nothing in editor mode until the mission is started", function()
+		local env = start({ editorMode = true })
+		assert.is_nil(world.spawned)
+
+		env.GG["MissionAPI"].StartMission()
+		assert.is_true(world.spawned)
 	end)
 
 	it("blames the mission file when it raises while loading", function()
