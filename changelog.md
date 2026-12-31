@@ -1,3 +1,6 @@
+# January
+- [Ruins] The Pawn Launcher no longer appears in ruins.
+
 # December
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
@@ -195,7 +198,6 @@
   - Each boss is a single unit and its stats follow the lobby difficulty. Health scales with player count and map size.
   - Endless mode spawns one more boss each round.
   - The Devourer's wreck can no longer be resurrected.
-- [Ruins] The Pawn Launcher no longer appears in ruins.
 - [Fixed] 
   - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
   - Extra units no longer go missing from air factories when Tractor beams are on.
