@@ -410,8 +410,9 @@ function M.compute(opts)
 		dOff = dBot - capB / tanOrig -- new bottom lip lands on the original bottom lip
 	end
 
-	local shoulderT = max(cellSize, capT * (0.15 + 0.85 * falloffK)) -- soft-clamp knee (height units)
-	local shoulderB = max(cellSize, capB * (0.15 + 0.85 * falloffK))
+	-- soft-clamp knee (height units); never above the cap, or softCap jumps at 0
+	local shoulderT = min(capT, max(cellSize, capT * (0.15 + 0.85 * falloffK)))
+	local shoulderB = min(capB, max(cellSize, capB * (0.15 + 0.85 * falloffK)))
 	local dFaceT = dTop + shoulderT / tanA
 	local dFaceB = dBot + shoulderB / tanA
 	local blendLen = max(cellSize * 2, falloffK * radius * 0.35)

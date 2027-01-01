@@ -158,8 +158,7 @@ describe("mission test files", function()
 	end)
 
 	it("only passes parameters its condition type declares", function()
-		-- Catches parameters left behind by a rename, such as the TimeElapsed
-		-- `gameFrame` that became `seconds`. In-engine these are load-time
+		-- Catches parameters left behind by a rename. In-engine these are load-time
 		-- validation errors; this finds them without starting the game.
 		local problems = {}
 		for _, condition in ipairs(allConditions()) do

@@ -7,56 +7,98 @@ local unitLoadout = {
 }
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'markScoutCountdown',
+			'markTwiceCountdown',
+			'markTeamCountdown',
+			'removeOneTypeCountdown',
+			'removeAllCountdown',
+			'killBrawlerCountdown',
+		},
+	},
+
 	markScout = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'markScout',
 		},
 		actions = { 'markScout', 'messageMarkScout' },
 	},
 
 	markTwice = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'markTwice',
 		},
 		actions = { 'markScoutAgain', 'messageMarkTwice' },
 	},
 
 	markTeam = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 8,
+			countdownID = 'markTeam',
 		},
 		actions = { 'markTeam', 'messageMarkTeam' },
 	},
 
 	removeOneType = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 11,
+			countdownID = 'removeOneType',
 		},
 		actions = { 'removeObjectiveMarkers', 'messageRemoveOneType' },
 	},
 
 	removeAll = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 14,
+			countdownID = 'removeAll',
 		},
 		actions = { 'removeEveryMarker', 'messageRemoveAll' },
 	},
 
 	killBrawler = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 17,
+			countdownID = 'killBrawler',
 		},
 		actions = { 'markBrawler', 'killBrawler', 'messageKillBrawler' },
 	},
 }
 
 local actions = {
+	markScoutCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'markScout', seconds = 2, displayed = false },
+	},
+
+	markTwiceCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'markTwice', seconds = 5, displayed = false },
+	},
+
+	markTeamCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'markTeam', seconds = 8, displayed = false },
+	},
+
+	removeOneTypeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'removeOneType', seconds = 11, displayed = false },
+	},
+
+	removeAllCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'removeAll', seconds = 14, displayed = false },
+	},
+
+	killBrawlerCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'killBrawler', seconds = 17, displayed = false },
+	},
+
 	markScout = {
 		type = actionTypes.AddUnitMarker,
 		parameters = {

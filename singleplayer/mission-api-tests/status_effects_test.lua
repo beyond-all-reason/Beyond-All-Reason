@@ -14,64 +14,112 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'setupCountdown',
+			'applyDisableRadarCountdown',
+			'clearDisableRadarCountdown',
+			'applyTimedDisableRadarCountdown',
+			'spawnJammerCountdown',
+			'applyBlockJammingCountdown',
+			'removeEastTowerCountdown',
+		},
+	},
+
 	setup = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'setup',
 		},
 		actions = { 'spawnTowers', 'spawnContacts', 'patrolWest', 'patrolEast', 'messageIntro' },
 	},
 
 	applyDisableRadar = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'applyDisableRadar',
 		},
 		actions = { 'applyDisableRadar', 'messageApplyDisableRadar' },
 	},
 
 	clearDisableRadar = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 10,
+			countdownID = 'clearDisableRadar',
 		},
 		actions = { 'clearDisableRadar', 'messageClearDisableRadar' },
 	},
 
 	applyTimedDisableRadar = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 15,
+			countdownID = 'applyTimedDisableRadar',
 		},
 		actions = { 'applyTimedDisableRadar', 'messageApplyTimedDisableRadar' },
 	},
 
 	spawnJammer = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 22,
+			countdownID = 'spawnJammer',
 		},
 		actions = { 'fundJammer', 'spawnJammer', 'messageSpawnJammer' },
 	},
 
 	applyBlockJamming = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 27,
+			countdownID = 'applyBlockJamming',
 		},
 		actions = { 'applyBlockJamming', 'messageApplyBlockJamming' },
 	},
 
 	removeEastTower = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 32,
+			countdownID = 'removeEastTower',
 		},
 		actions = { 'removeEastTower', 'messageRemoveEastTower' },
 	},
 }
 
 local actions = {
+
+	setupCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'setup', seconds = 1, displayed = false },
+	},
+
+	applyDisableRadarCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'applyDisableRadar', seconds = 5, displayed = false },
+	},
+
+	clearDisableRadarCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'clearDisableRadar', seconds = 10, displayed = false },
+	},
+
+	applyTimedDisableRadarCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'applyTimedDisableRadar', seconds = 15, displayed = false },
+	},
+
+	spawnJammerCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnJammer', seconds = 22, displayed = false },
+	},
+
+	applyBlockJammingCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'applyBlockJamming', seconds = 27, displayed = false },
+	},
+
+	removeEastTowerCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'removeEastTower', seconds = 32, displayed = false },
+	},
 
 	spawnTowers = {
 		type = actionTypes.SpawnUnits,

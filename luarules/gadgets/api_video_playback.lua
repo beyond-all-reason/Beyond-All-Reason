@@ -22,8 +22,8 @@ end
 
 local SYNC_ACTION = "VideoPlayback"
 local SYNC_ACTION_STOP = SYNC_ACTION .. "Stop"
-local MESSAGE_FINISHED = SYNC_ACTION .. "Finished:"
-local MESSAGE_TRY_SKIP = SYNC_ACTION .. "Skip:"
+local MESSAGE_FINISHED = SYNC_ACTION .. "Finished"
+local MESSAGE_TRY_SKIP = SYNC_ACTION .. "Skip"
 
 if gadgetHandler:IsSyncedCode() then
 	local playbackCount = 0
@@ -91,21 +91,15 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	function gadget:RecvLuaMsg(message, playerID)
-		if message:sub(1, #SYNC_ACTION) ~= SYNC_ACTION then
-			return
+	local function onFinishedMessage(payload, playerID)
+		if not isSpectator(playerID) then
+			finishPlayback(tonumber(payload))
 		end
+	end
 
-		if message:sub(1, #MESSAGE_FINISHED) == MESSAGE_FINISHED then
-			if not isSpectator(playerID) then
-				finishPlayback(tonumber(message:sub(#MESSAGE_FINISHED + 1)))
-			end
-			return true
-		elseif message:sub(1, #MESSAGE_TRY_SKIP) == MESSAGE_TRY_SKIP then
-			if playbackSkippable and not isSpectator(playerID) then
-				finishPlayback(tonumber(message:sub(#MESSAGE_TRY_SKIP + 1)))
-			end
-			return true
+	local function onSkipMessage(payload, playerID)
+		if playbackSkippable and not isSpectator(playerID) then
+			finishPlayback(tonumber(payload))
 		end
 	end
 
@@ -114,6 +108,8 @@ if gadgetHandler:IsSyncedCode() then
 			gadgetHandler:RemoveGadget()
 			return
 		end
+		gadgetHandler:RegisterLuaMsg(MESSAGE_FINISHED, onFinishedMessage)
+		gadgetHandler:RegisterLuaMsg(MESSAGE_TRY_SKIP, onSkipMessage)
 	end
 
 	function gadget:Shutdown()
@@ -125,7 +121,7 @@ else
 			Script.LuaUI[SYNC_ACTION](playbackID, videoFile, skippable)
 		else
 			Spring.Log("Video playback", LOG.WARNING, "No widget plays videos, skipping: " .. videoFile)
-			Spring.SendLuaRulesMsg(MESSAGE_FINISHED .. playbackID)
+			Spring.SendLuaRulesMsg(MESSAGE_FINISHED .. ":" .. playbackID)
 		end
 	end
 

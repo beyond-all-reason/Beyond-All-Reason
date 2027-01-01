@@ -32,7 +32,7 @@ describe("mission_api.schema_utils", function()
 		it("does not include condition types that lack a UnitName parameter", function()
 			local result =
 				schemaUtils.GetTypesWithParameterType(conditionDefinitions.Parameters, parameterTypes.Types.UnitName)
-			assert.is_nil(result[conditionTypes.TimeElapsed])
+			assert.is_nil(result[conditionTypes.CountdownFinished])
 			assert.is_nil(result[conditionTypes.ResourceStored])
 		end)
 
@@ -66,7 +66,7 @@ describe("mission_api.schema_utils", function()
 			local result =
 				schemaUtils.GetParameterNamesWithType(conditionDefinitions.Parameters, parameterTypes.Types.UnitName)
 
-			assert.is_nil(result[conditionTypes.TimeElapsed])
+			assert.is_nil(result[conditionTypes.CountdownFinished])
 		end)
 
 		it("returns an empty table when no types have the given parameter type", function()
@@ -112,6 +112,19 @@ describe("mission_api.schema_utils", function()
 				}
 			end
 			assert.are.same(expectedFields, schemas.unitFilterFields)
+		end)
+
+		it("includes the fields of a cutscene script, with I18N keys", function()
+			GG["MissionAPI"].ConditionDefinitions = conditionDefinitions
+			GG["MissionAPI"].ActionDefinitions = { Types = {}, Parameters = {} }
+
+			local schemas = schemaUtils.CollateSchemas()
+
+			assert.are.same({
+				type = MissionSpecEnv.include(env, "luarules/mission_api/parameter_types.lua").Types.PositiveQuantity,
+				i18nNameKey = "missionEditor.cutsceneScriptSettings.duration.name",
+				i18nDescriptionKey = "missionEditor.cutsceneScriptSettings.duration.description",
+			}, schemas.cutsceneScriptSettings.duration)
 		end)
 	end)
 end)

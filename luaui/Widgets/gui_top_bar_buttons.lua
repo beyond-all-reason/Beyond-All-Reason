@@ -225,9 +225,6 @@ local function updateButtons()
 	if WG.options then
 		addButton("options", BAR.I18N("ui.topbar.button.settings"))
 	end
-	if WG.keybinds then
-		addButton("keybinds", BAR.I18N("ui.topbar.button.keys"))
-	end
 	if WG.changelog and not isScenario then
 		addButton("changelog", BAR.I18N("ui.topbar.button.changes"))
 	end
@@ -307,7 +304,7 @@ local function applyGuishader()
 		return
 	end
 	if wanted then
-		WG.guishader.InsertDlist(dlist.background, "topbar_buttons", nil, widget)
+		WG.guishader.InsertDlist(dlist.background, "topbar_buttons", nil, "Top Bar Buttons")
 	else
 		WG.guishader.RemoveDlist("topbar_buttons")
 	end
@@ -1025,8 +1022,6 @@ local function applyButtonAction(button)
 		toggleWindow("scavengerinfo")
 	elseif button == "mission" then
 		toggleWindow("missioninfo")
-	elseif button == "keybinds" then
-		toggleWindow("keybinds")
 	elseif button == "changelog" then
 		toggleWindow("changelog")
 	elseif button == "stats" then
@@ -1169,6 +1164,9 @@ function widget:DrawScreen()
 end
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
 	if saveDialog then
 		if button == 1 then
 			pressOnSaveDialog(x, y)
@@ -1431,7 +1429,6 @@ local function currentButtonSignature()
 	end
 	return table.concat({
 		WG.options and 1 or 0,
-		WG.keybinds and 1 or 0,
 		WG.changelog and 1 or 0,
 		WG.teamstats and 1 or 0,
 		WG.scavengerinfo and 1 or 0,

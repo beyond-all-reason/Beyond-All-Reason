@@ -10,6 +10,9 @@ local function setup()
 		gadget = {},
 		BAR = {
 			Utilities = {
+				IsPvETeam = function(id)
+					return teams[id].luaAI == "ScavengersAI"
+				end,
 				CanTeamReceiveUnits = function(id, amount)
 					return teams[id].count + amount <= teams[id].cap
 				end,
@@ -272,8 +275,9 @@ describe("Team death capacity after a take", function()
 		end
 		env.Spring.SetTeamRulesParam(2, "unitCapRestorePending", 1)
 		dynamic:TeamDied(1)
-		assert.equal(2, teams[2].cap)
+		-- A surviving teammate inherits even the slots above the per-team limit.
+		assert.equal(4, teams[2].cap)
 		assert.equal(0, teams[3].cap)
-		assert.equal(2, teams[1].cap)
+		assert.equal(0, teams[1].cap)
 	end)
 end)

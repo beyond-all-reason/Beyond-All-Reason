@@ -111,14 +111,6 @@ local function getActionHotkey(action)
 end
 
 ----------------------------------------------------------------------------------------------------
--- Todo
-----------------------------------------------------------------------------------------------------
--- Add rendering building on cursor when active command is a building (incl. indicator of valid build location)
--- Add rendering of buildings that are in queues
--- Fix unit y positioning (Requires fixed perspective)
--- Icons don't get under construction outline
-
-----------------------------------------------------------------------------------------------------
 -- Config
 ----------------------------------------------------------------------------------------------------
 config = {
@@ -135,15 +127,17 @@ config = {
 	zoomSmoothness = 10,
 	centerSmoothness = 15,
 	trackingSmoothness = 8,
-	playerTrackingSmoothness = 4.5,
-	playerTrackingZoomStopThreshold = 0.00005, -- Preserve the ease-out tail at overview-scale zooms
+	playerTrackingSpeed = 4.0, -- Following a player's camera (a move takes about 3 / speed seconds, easing in and out)
+	playerTrackingEdgeKnee = 0.35, -- Start adjusting to a map edge when it is this fraction of the view away
+	playerTrackingEdgeGlide = 0.6, -- Softness of map edges when following or zooming out (above 0.6: slower out than in)
+	mapEdgeGlideTime = 0.6, -- Same for TV mode: edges slow down over this time (seconds)
+	minimizeOnGameOver = true, -- Minimize when the game is decided (not the minimap, nor while rewinding)
+	gameOverZoomSpeed = 3, -- Zooming out to the whole map when the game ends (takes about 3 / speed seconds)
 	switchSmoothness = 30,
 	zoomMin = 0.04,
 	zoomMax = 2,
 	zoomFeatures = 0.2,
 	zoomFeaturesFadeRange = 0.06, -- Zoom range over which features fade in/out
-	zoomProjectileDetail = 0.12,
-	zoomExplosionDetail = 0.12, -- Legacy, now using graduated visibility
 	drawExplosions = true, -- Separate from projectiles
 	drawPlasmaTrails = true, -- Show fading trails behind plasma/artillery projectiles
 	trailSkipThreshold = 100, -- Skip missile/plasma trails when drawn projectile count exceeds this (0 = never skip)
@@ -155,6 +149,7 @@ config = {
 	iconMobileBlockThreshold = 5000, -- Cache mobile VBO data above this count (rebuild every 2nd frame)
 	explosionOverlay = true, -- Re-render explosions on top of unit icons (additive glow)
 	explosionOverlayAlpha = 0.85, -- Strength of the above-icons explosion overlay (0-1)
+	unfinishedDarken = 0.65, -- How much the unbuilt part of an icon is darkened while the unit is under construction (0 = off)
 	healthDarkenMax = 0.2, -- Maximum darkening for damaged units on GL4 icons (0-1, 0.18 = 18%)
 	activityFocusIgnoreSpectators = true, -- Don't trigger camera focus for spectator map markers
 	activityFocusHideForSpectators = true, -- Hide the activity focus button when spectating (default: disabled for spectators)
@@ -171,8 +166,8 @@ config = {
 	activityFocusMuteDuration = 60, -- Seconds to mute a heavily spamming player
 	-- TV mode settings (spectator auto-camera)
 	tvModeSpectatorsOnly = true, -- Only allow TV mode for spectators
+	tvModeButton = false, -- Show TV mode's button; when false it only shows while TV mode is on, to turn it off
 	tvMaxZoom = 0.63, -- Maximum zoom level for TV mode (never close enough for unitpics)
-	tvMinZoom = 0.08, -- Minimum zoom level for TV overview shots
 	tvOverviewZoom = 0.07, -- Zoom level for periodic overview shots (wider view of the map)
 	tvCloseupZoom = 0.45, -- Zoom level for close-up action shots
 	tvFocusDuration = 6.0, -- Base seconds to hold focus on a hotspot before considering switch
@@ -183,8 +178,9 @@ config = {
 	tvHotspotRadius = 800, -- World units: events within this distance merge into one hotspot
 	tvMaxEvents = 200, -- Max tracked events (ring buffer)
 	tvVarietyBonus = 0.3, -- Weight bonus for unvisited areas (0-1)
-	tvPanSpeed = 3.0, -- Camera pan smoothness (higher = faster convergence)
-	tvZoomSpeed = 2.5, -- Camera zoom smoothness
+	tvPanSpeed = 2.5, -- Camera pan speed (a move takes about 3 / speed seconds, easing in and out)
+	tvZoomSpeed = 2.0, -- Camera zoom speed (same scale)
+	tvZoomOutSpeedFactor = 0.2, -- How much slower a zoom-out gets going than a zoom-in
 	tvUnitFinishedCostThreshold = 800, -- Minimum unit cost to trigger a "big unit finished" event
 
 	iconDensityScaling = true, -- Reduce icon sizes when unit count is high (prevents overlap at zoomed-out levels)
@@ -194,15 +190,16 @@ config = {
 	iconDensityZoomFadeEnd = 0.8, -- Zoom level above which density scaling is completely off
 
 	drawDecals = true, -- Show ground decals (explosion scars, footprints) from the decals GL4 widget
-	drawCommandFX = Spring.GetConfigInt("PipDrawCommandFX", 1) == 1, -- Show brief fading command lines when orders are given (like Commands FX widget)
-	drawNanoStreams = Spring.GetConfigInt("PipDrawNanoStreams", 1) == 1, -- Show lightweight animated streams for active builder tasks
-	nanoStreamReflectUsage = Spring.GetConfigInt("PipNanoStreamReflectUsage", 1) == 1, -- Scale stream width/opacity by current build-power usage
+	drawCommandFX = true, -- Show brief fading command lines when orders are given (like Commands FX widget)
+	drawNanoStreams = true, -- Show lightweight animated streams for active builder tasks
+	nanoStreamReflectUsage = true, -- Scale stream width/opacity by current build-power usage
 	nanoStreamDrawLimit = 512, -- Hard cap for the single instanced nano-stream draw
 	nanoStreamMinZoom = 0.18, -- Hide nanostreams when zoomed out below this level
+	commandLineWidth = 1.85, -- Width of order lines, grows with the screen (1.85 = 1 pixel at 1080p, 2 at 4K, 3 at 6K), never below 1 pixel
 	commandFXIgnoreNewUnits = true, -- Ignore commands given to newly finished units (rally point orders)
 	commandFXOpacity = 0.2, -- Initial opacity of command FX lines
 	commandFXDuration = 0.66, -- Seconds for command FX lines to fully fade out
-	commandQueueRefreshBatchSize = 12, -- Units whose command queues are refreshed per PIP content render
+	commandQueueRefreshBatchSize = 12, -- Units whose command queues are refreshed in turns per PIP content render, at least
 	queuedBuildDrawLimit = 100, -- Max queued building icons drawn per PIP refresh
 	queuedBuildDenseDrawLimit = 24, -- Max queued building icons drawn in dense visible-unit views
 	queuedBuildMinZoom = 0.18, -- Hide queued build icons when zoomed out below this
@@ -220,6 +217,8 @@ config = {
 	showUnitpics = true, -- Show unitpics instead of icons when zoomed in
 	unitpicZoomThreshold = 0.75, -- Zoom level at which to switch to unitpics (higher = more zoomed in)
 	unitpicTexInset = 0.1, -- Crop a fixed percentage from each unitpic texture edge
+	unitpicDarken = 0.15, -- How much unselected unitpics are darkened at most: fully for a black team colour, not at all for white
+	unitpicSelectedOutline = 0.2, -- Width of the white outline around selected unitpics, as a share of the base icon size (at least 2 px)
 	unitpicMaxUnits = 300, -- Maximum visible units when entering unitpic mode; active unitpics stay until zoomed out
 	unitpicWarmupRange = 0.12, -- Start warming buildpic textures shortly before the unitpic threshold
 	unitpicWarmupPerFrame = 6, -- Hard cap in addition to the time budget below
@@ -240,12 +239,19 @@ config = {
 	showMapRuler = false,
 	cancelPlayerTrackingOnPan = true, -- Cancel player camera tracking when trying to pan or ALT+drag
 	showTrackedPlayerCursor = true, -- Show tracked player's ally cursor overlay while tracking player camera
+	trackedNameDuration = 4, -- Seconds the name of a newly tracked player shows, in place of the resources (0 = on hover only)
 	playerCursorScale = 1.0, -- Scale multiplier for tracked player cursor size
 	trackedPlayerCursorGroundGlow = true, -- Draw tracked cursor as a simple radial ground glow under units
 	showTrackedPlayerAllyTeamCursors = false, -- Also draw ally cursors in the tracked player's allyteam
 	pipMinimapCorner = 3, -- Corner for pip minimap: 1=bottom-left, 2=bottom-right, 3=top-left, 4=top-right
-	minimapHeightPercent = 0.12, -- Minimap height as percent of PIP height (maintains aspect ratio)
+	minimapHeightPercent = 0.13, -- Minimap height as percent of PIP height (maintains aspect ratio)
 	minimapHoverHeightPercent = 0.15, -- Minimap height when hovering over PIP
+	minimapOutsideDarken = 0.12, -- How much darker the pip minimap is outside the area in view (0 = off)
+	minimapShowUnits = Spring.GetConfigInt("PipMinimapUnits", 1) == 1, -- Unit icons on the pip minimap, drawn by the engine (setting)
+	minimapUnitIconScale = 0.55, -- Their size, 1 = as the PIP draws icons at that scale
+	minimapUnitsUpdateRate = 8, -- Their redraws per second
+	minimapUnitsHeightPercent = 0.22, -- The pip minimap's height while it shows units
+	minimapUnitsHoverHeightPercent = 0.25, -- Same, hovering over the PIP
 
 	-- Performance settings
 	showPipFps = false,
@@ -257,14 +263,13 @@ config = {
 	pipMinUpdateRate = 30, -- Minimum update rate for PIP content when zoomed out
 	minimapModeMinUpdateRate = 15, -- Same for the minimap replacement, as the engine minimap refreshed small minimaps
 	pipMaxUpdateRate = 60, -- Maximum update rate for PIP content when zoomed in
+	groundMaxUpdateRate = 30, -- Maximum update rate of the ground layer: water and lava move once per game frame
+	pausedUpdateInterval = 0.25, -- Seconds between updates while the game is paused and nothing is done (0 = keep the normal rate)
 	pipZoomThresholdMin = 0.15,
 	pipZoomThresholdMax = 0.4,
 	pipTargetDrawTime = 0.0025,
 	pipPerformanceAdjustSpeed = 0.1, -- Exponential smoothing factor (0-1) for the performance rate-limiter. Each frame, contentPerformanceFactor lerps toward its target by this fraction: higher = faster reaction to GPU load spikes, lower = smoother but slower adaptation.
-	pipFrameTimeThreshold = 0.007, -- threshold before starting to lower FPS
 	pipFrameTimeHistorySize = 10, -- Number of frames to average
-
-	CMD_AREA_MEX = GameCMD and GameCMD.AREA_MEX or 10000,
 
 	-- Middle-click teleport settings (click without drag moves world camera to clicked position)
 	middleClickTeleport = true, -- Enable middle-click to teleport world camera
@@ -273,6 +278,7 @@ config = {
 	middleClickZoomOffset = -0.18, -- Teleport slightly more zoomed out than PIP (0 = same as PIP)
 	minimapMiddleClickZoomMin = 0.2, -- auto zoom in to this zoom level
 	minimapMiddleClickZoomMax = 0.95, -- auto zoom out to this zoom level
+	middleDragMovesCamera = true, -- Middle-drag moves the world camera while the minimap is fully zoomed out (zoomed in it always pans the view)
 
 	-- Minimap mode settings (when pipNumber == 0)
 	minimapModeMaxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32), -- Shared with gui_minimap.lua via ConfigFloat
@@ -280,15 +286,50 @@ config = {
 	minimapModeScreenMargin = 0, -- No margin in minimap mode (edge-to-edge)
 	minimapModeShowButtons = false, -- Hide buttons in minimap mode
 	minimapModeShowMinimizeButton = false, -- Show the minimize/maximize button on the pip-as-minimap (default off)
-	minimapModeStartMinimized = false, -- Don't start minimized in minimap mode
 	minimapModeHideMoveResize = true, -- Hide move and resize buttons in minimap mode
 	autoMaximizeOnGameStart = false, -- Automatically maximize PIP when the game starts (players only, not spectators)
 	hideAICommands = true, -- Hide command queues from AI players (default: enabled)
 	showSpectatorPings = true, -- Show map pings from spectators on PIPs
-	showMapDrawings = Spring.GetConfigInt("PipShowMapDrawings", 1) == 1, -- Show non-spectator map drawing lines on PIPs
-	mapDrawingDuration = math.max(0.1, Spring.GetConfigFloat("PipMapDrawingDuration", 15)), -- Seconds before map drawing lines disappear
-	iconScale = Spring.GetConfigFloat("PipIconScale", 1), -- Icon size multiplier on top of the minimap and UI icon scales
-	iconScaleUIShare = 0.5, -- How much of the UI icon scale (UnitIconScaleUI) PIP icons follow: 0.5 = slider 2 gives 1.5x
+	mapMarker = { -- The map ping marker: corner brackets that burst in, dip, bounce until they settle, turn upright, then beat until they fade out
+		lifetime = 6.5, -- Seconds a marker lives
+		fadeTime = 1.5, -- Its last seconds, fading out
+		shrinkTime = 1.5, -- Its last seconds, shrinking to endSize
+		replacedFadeTime = 0.4, -- Seconds to fade once the same player marks nearby again
+		-- half sizes in px at 1080p, each on its own
+		startSize = 600, -- Where it bursts in from
+		dipSize = 36, -- Bottom of the dip that follows the burst, where the bounces start (the same as size = no dip, no bounces)
+		size = 64, -- At rest
+		endSize = 52, -- What it shrinks to by the end (the same as size = no shrink)
+		startFit = 0.6, -- When startSize reaches past what the PIP shows: how much of that excess is taken off (0 = none, 1 = starts at its edge)
+		sizeAtMinZoom = 0.45, -- Size multiplier fully zoomed out...
+		sizePerZoom = 0.66, -- ...plus this per unit of zoom
+		thickness = 4, -- Line thickness in px at 1080p
+		backing = 1.3, -- Dark backing around the lines, in px
+		armLength = 0.34, -- Share of a side each bracket arm covers (0.5 closes the square)
+		burstTime = 0.56, -- Seconds from startSize down to size
+		bounceRate = 10, -- Radians per second of the bounces out of the dip (11: out and back in 0.57 s; 0 = no overshoot)
+		bounceSettle = 2.5, -- How fast the bounces die down (1.1: they halve every 0.63 s)
+		bounceLight = 0.66, -- How far the colour goes toward white at the widest of the first bounce (0 = none)
+		beatTime = 1, -- Seconds per beat once the bounces are over: it swells, lights up and sends out a fading wave (0 = none)
+		beatSwell = 0.05, -- How much it grows at a beat, as a share of its size
+		beatLight = 0.6, -- How far the colour goes toward white at a beat
+		beatReach = 0.3, -- How far the wave runs out, as a share of the size
+		beatAlpha = 0.75, -- Opacity the wave starts with
+		beatTrail = 1, -- Opacity of the glow between the marker and the wave, fading outward, as a share of the wave's (0 = none)
+		turn = 180, -- Degrees it turns in total (a multiple of 90 ends upright)
+		turnSettle = 3, -- How soon the turn comes to rest (higher = sooner)
+		brighten = 1.15, -- Team colour multiplier
+		flashTime = 0.3, -- Seconds it goes from white to the team colour (0 = no flash)
+		coreWidth = 0.5, -- Light stripe along the arms, as a share of the thickness (0 = none)
+		coreLight = 0.6, -- How far that stripe goes from the team colour to white
+		echoes = 15, -- Fainter copies trailing the motion (0 = none; drawn in the shader, so cheap)
+		echoLag = 0.014, -- Seconds each copy trails the one before it
+		echoAlpha = 0.4, -- Opacity of the first copy (the n-th has 1/n of it)
+		arrowSize = 40, -- Length of the arrow at the PIP's edge towards a marker outside its view (0 = none)
+	},
+	showMapDrawings = true, -- Show non-spectator map drawing lines on PIPs
+	mapDrawingDuration = 15, -- Seconds before map drawing lines disappear
+	iconScaleUIShare = 0.25, -- How much of the UI icon scale (UnitIconScaleUI) PIP icons follow: 0.25 = slider 2 gives 1.25x
 	showViewRectangleOnMinimap = false, -- Show the PIP view rectangle on the engine minimap
 	showViewRectangleInWorld = false, -- Show the PIP view rectangle as an outline in the 3D world
 	engineMinimapFallback = true, -- Use engine minimap when fully zoomed out (performance fallback)
@@ -356,8 +397,6 @@ local render = {
 	world = { l = 0, r = 0, b = 0, t = 0 }, -- World coordinate boundaries
 	ground = { view = { l = 0, r = 0, b = 0, t = 0 }, coord = { l = 0, r = 1, b = 1, t = 0 } }, -- Ground texture view and texture coordinates
 	minModeDlist = nil, -- Display list for minimized mode button
-	mapRulerDlist = nil, -- Display list for map ruler marks
-	mapRulerCacheKey = nil, -- Cache key to detect when ruler needs regeneration
 	mapRulerMarkDlists = {}, -- Reusable mark pattern display lists
 	mapRulerLastMarkSize = nil, -- Track mark size changes
 	minimapRotation = 0, -- Current minimap rotation in radians
@@ -383,6 +422,15 @@ local cameraState = {
 	targetWcz = 1000,
 	mySpecState = Spring.GetSpectatingState(),
 	lastTrackedCameraState = nil,
+	trackedZoom = nil, -- Zoom matching the tracked player's view, before fitting it to the map
+	easeX = {}, -- Easing stages per axis, see EaseCameraTo
+	easeZ = {},
+	easeZoom = {}, -- In log(zoom)
+	easedX = nil, -- View as EaseCameraTo last set it, nil = start from rest
+	easedZ = nil,
+	easedZoom = nil,
+	easeRate = 1, -- Current speed fraction, lowered while braking for a map edge
+	zoomOutSpeed = nil, -- Set while a zoom-out without player tracking eases to its target
 	zoomToCursorActive = false,
 	zoomToCursorWorldX = 0,
 	zoomToCursorWorldZ = 0,
@@ -440,6 +488,8 @@ local pipR2T = {
 	featuresZoom = 0, -- Zoom when featuresTex was rendered
 	featuresRotation = nil, -- Rotation baked into featuresTex
 	featuresFingerprint = nil, -- Feature-set fingerprint at last render
+	featuresListFingerprint = nil, -- The same of the current miscState.pipFeatures
+	featuresListSeed = nil, -- What featuresListFingerprint was summed on top of
 	featuresLastUpdateTime = 0,
 	featuresStaggerDeferred = false, -- Non-urgent features render pushed to next frame (units rendered this frame)
 	frameBackgroundTex = nil,
@@ -494,8 +544,11 @@ local pipR2T = {
 	unitsNextUpdateTime = 0, -- Rolling deadline prevents refreshes aliasing onto one render-only frame
 	-- Decal overlay texture state (render-to-texture)
 	decalTex = nil,
-	decalLastCheckFrame = 0, -- last frame we ran the dirty check
-	decalCheckInterval = 150, -- game frames between dirty checks (~5 seconds)
+	decalNextTime = 0, -- os.clock() from which the next redraw may run
+	decalMinInterval = 0.2, -- seconds between redraws while decals keep coming (walking units leave footprints all the time)
+	decalLastFrame = -1000, -- game frame of the last redraw
+	decalFadeInterval = 150, -- game frames between redraws when there is nothing new: the decals fade
+	decalVersion = nil, -- the decals widget's version at the last redraw: goes up with every decal added or removed
 	decalTexScale = 16, -- X:1 ratio of map size to decal texture size
 	-- Grace period: after ViewResize or GL state disruption, force re-render for several
 	-- frames so cached textures aren't stale (engine textures like $minimap may need a
@@ -540,6 +593,13 @@ local interactionState = {
 	formationDragStartX = 0,
 	formationDragStartY = 0,
 	formationDragShouldQueue = false,
+	formationDragged = false, -- The mouse has left the click distance since the press
+	formationPathDrawn = false, -- A single unit may have orders from the drag already
+	formationStartWX = 0, -- Where the press was in the world (the view may move meanwhile)
+	formationStartWZ = 0,
+	formationActiveCmd = nil, -- The command that was active at the press
+	formationDefaultCmd = nil, -- Without one: what a click there orders, and its target
+	formationDefaultTarget = nil,
 	areBuildDragging = false,
 	buildDragStartX = 0,
 	buildDragStartY = 0,
@@ -547,6 +607,8 @@ local interactionState = {
 	areAreaDragging = false,
 	areaCommandStartX = 0,
 	areaCommandStartY = 0,
+	areaDefaultTarget = nil, -- The unit a right click found to load
+	areaCommandIsTemporary = false, -- Load units is only active for a right button drag
 	clickHandledInPanMode = false,
 	isMouseOverPip = false,
 	lastHoverCheckTime = 0,
@@ -557,10 +619,10 @@ local interactionState = {
 	minimizeButtonClickStartY = 0, -- Screen Y when we started clicking minimize button
 	pipMinimapBounds = nil, -- {l, r, b, t} bounds of pip-minimap when visible, nil otherwise
 	pipMinimapDragging = false, -- Whether we're dragging the pip-minimap to move camera
-	worldCameraDragging = false, -- Whether we're left-click dragging to move the world camera (leftButtonPansCamera mode)
+	worldCameraDragging = false, -- Whether a left (leftButtonPansCamera mode) or middle drag moves the world camera
+	worldCameraEaseEnd = 0, -- os.clock() until which a middle drag eases the world camera towards the cursor
 	lastHoverCursorCheckTime = 0, -- Throttle timer for GetUnitAtPoint hover checks
-	lastHoveredUnitID = nil, -- Last unit found under cursor (for cursor icon updates)
-	lastHoveredFeatureID = nil, -- Last feature found under cursor (for info widget)
+	hoverDefaultCmd = nil, -- What a right click under the cursor would order (for its cursor icon)
 	commandIssuedWithShift = false, -- Tracks if a command was issued with shift held (cleared on shift release)
 }
 
@@ -579,13 +641,13 @@ local miscState = {
 	hadSavedConfig = false,
 	savedGameID = nil, -- GameID from saved config for new game detection
 	hasOpenedPIPThisGame = false, -- Whether PIP has been opened/maximized at least once this game
+	cameraPointed = false, -- Whether the camera spot comes from this game (its config, the API, a first open)
+	defTables = nil, -- The per-def tables Initialize filled, for a PIP that starts later
 	pipUnits = {},
 	pipFeatures = {},
 	pipViewAllyTeamID = nil, -- Allyteam whose LOS is represented by the current PIP render
-	allUnitsCache = {}, -- Cached all-units list for tracking/spec mode (avoids per-update GetAllUnits alloc)
-	allUnitsIndex = {}, -- [unitID] = index in allUnitsCache for O(1) swap-remove updates
-	allUnitsDirty = true,
 	mapMarkers = {}, -- Table to store active map markers
+	shownMarkers = {}, -- Those, or the ones of the moment shown while rewinding
 	mapLines = {}, -- Non-spectator map drawing segments
 	mapLinePool = {},
 	mapLineOverwriteIndex = 1,
@@ -609,6 +671,8 @@ local miscState = {
 	baseMinimapIconScale = nil, -- Saved MinimapIconScale before engine fallback density scaling modifies it
 	crashingUnits = {}, -- Units that are crashing (no icon should be drawn)
 	gameOverZoomingOut = false, -- True while GameOver zoom-out animation is in progress
+	minimizePending = false, -- Minimize as soon as no mouse button is down
+	gameEndMinimized = false, -- Has been minimized for the end of the game: opened again, it stays open
 	isGameOver = false, -- True after GameOver callin fires (disables takeable blink etc.)
 	-- Activity focus: briefly pan camera to map markers then restore
 	activityFocusEnabled = false, -- Toggle state for the button (default off)
@@ -621,9 +685,14 @@ local miscState = {
 	activityFocusTargetZ = nil, -- World Z of the marker being focused on
 	activityFocusPlayerHistory = {}, -- Per-player spam tracking: [playerID] = { timestamps={}, mutedUntil=0, throttledUntil=0 }
 	lastFullview = nil, -- Previous fullview state, used to detect fullview ON→OFF transitions
-	specGhostScanDone = false, -- Whether we've done a full ghost scan while fullview is ON
-	specGhostScanTime = 0, -- Last time we ran the ghost scan (to throttle periodic rescans)
+	specGhostScanTime = 0, -- Last turn of the ghost scan (0 = scan every team at once)
+	pausedIdle = false, -- The last draw was idle, see miscState.PausedIdle
+	pausedChange = false, -- The selection or the orders shown changed since the last look
+	pausedHover = nil, -- Hovered unit at the last look
+	pausedShowAllOrders = false, -- All orders shown at the last look
 	tvEnabled = false, -- TV mode toggle state
+	unfinishedUnits = {}, -- [unitID] = unitDefID of the units under construction we know of
+	unfinishedView = nil, -- whose view unfinishedUnits was collected for
 	transportedUnits = {}, -- Units currently inside a transport (pseudo-buildings become mobile while transported)
 	featureRectLastL = nil, -- Last queried feature-rect left (world)
 	featureRectLastT = nil, -- Last queried feature-rect top (world)
@@ -650,7 +719,6 @@ local miscState = {
 ---@field renderedMode boolean
 ---@field layout table<string, any>
 ---@field explosions table[]
----@field shatters table[]
 ---@field store PipHistoryStore?
 ---@field view PipHistoryView?
 ---@field [string] any
@@ -667,7 +735,6 @@ miscState.hist = {
 	renderedMode = false,
 	layout = {},
 	explosions = {},
-	shatters = {},
 	markList = {},
 	lineList = {},
 	featureEntries = {},
@@ -676,6 +743,179 @@ miscState.hist = {
 
 -- Registered Script.LuaUI globals for this PIP instance (cleaned up on shutdown)
 miscState.registeredPipGlobals = {}
+
+-- Get PIP dimensions for world coordinate calculations, accounting for rotation
+-- When rotated 90°/270°, width and height are swapped for world calculations
+local function GetEffectivePipDimensions()
+	local pipWidth = render.dim.r - render.dim.l
+	local pipHeight = render.dim.t - render.dim.b
+	if render.minimapRotation then
+		local rotDeg = math.abs(render.minimapRotation * 180 / math.pi) % 180
+		if rotDeg > 45 and rotDeg < 135 then
+			return pipHeight, pipWidth -- Swapped
+		end
+	end
+	return pipWidth, pipHeight
+end
+
+-- Clamp a camera position along one axis, centering when view exceeds the map
+-- marginFraction: fraction of visibleSize allowed past map edge (e.g. 0.15)
+local function ClampCameraAxis(pos, visibleSize, mapSize, marginFraction)
+	local margin = visibleSize * marginFraction
+	local minPos = visibleSize / 2 - margin
+	local maxPos = mapSize - (visibleSize / 2 - margin)
+	if minPos >= maxPos then
+		return mapSize / 2
+	end
+	return math.min(math.max(pos, minPos), maxPos)
+end
+
+-- The smaller of two values, rounded off where they are within knee of each other (never above either)
+local function SoftMin(a, b, knee)
+	local overlap = knee - math.abs(a - b)
+	if overlap <= 0 then
+		return math.min(a, b)
+	end
+	return math.min(a, b) - overlap * overlap / (4 * knee)
+end
+
+-- The part of one axis of a view that lies on the map (plus the edge margin): its center and size
+-- Gives way gradually as the view nears an edge, and never reaches further than the view does
+function ClipViewAxis(pos, visibleSize, mapSize, marginFraction)
+	local half = visibleSize / 2
+	pos = math.min(math.max(pos, -0.2 * half), mapSize + 0.2 * half) -- Keep a usable part on the map
+	local low, high = pos - half, pos + half
+
+	-- Map edges plus the margin the clipped size allows
+	local margin = marginFraction / (1 - marginFraction)
+	local minLow = -math.min(high, mapSize) * margin
+	local maxHigh = mapSize + math.min(mapSize - low, mapSize) * margin
+
+	-- No knee without room to move, so a view of the whole map stays whole
+	local knee = math.min(visibleSize * config.playerTrackingEdgeKnee, math.max(mapSize - visibleSize, 0))
+	low = -SoftMin(-low, -minLow, knee)
+	high = SoftMin(high, maxHigh, knee)
+	return (low + high) / 2, high - low
+end
+
+-- Advance one axis toward its goal through three low-pass stages in a row
+-- Speed builds up and fades out gradually, and a goal changing mid-move bends the motion without a jolt
+local function EaseAxis(stages, goal, firstFactor, factor)
+	stages[1] = stages[1] + (goal - stages[1]) * firstFactor
+	stages[2] = stages[2] + (stages[1] - stages[2]) * factor
+	stages[3] = stages[3] + (stages[2] - stages[3]) * factor
+	return stages[3]
+end
+
+-- The fraction of its speed an eased move can keep while the two map edges of one axis come closer
+-- Brakes for the map edge itself, not for the goal: the next goal can be nearer to the edge, which is too late to
+-- start braking then. Distances are in view sizes from the view's center, so 0.5 is the border of the view
+-- moveSpeed: center, in view sizes per second. zoomSpeed: log(zoom) per second
+local function MapEdgeBrake(pos, size, mapSize, moveSpeed, zoomSpeed, glideTime)
+	local rate = 1
+	for side = 1, 2 do
+		local distance = pos / size
+		local closing = -moveSpeed - distance * zoomSpeed
+		if closing > 0 then
+			local room = math.max(distance - 0.5 + config.mapEdgeMargin, 0) + 0.02
+			-- Even braking from far away, rolling out gradually over the last 0.3 view sizes
+			local allowed = 0.3 / glideTime * (math.sqrt(1 + 2 * room / 0.3) - 1)
+			rate = math.min(rate, allowed / closing)
+		end
+		pos, moveSpeed = mapSize - pos, -moveSpeed
+	end
+	return rate
+end
+
+-- Ease the view toward a goal (TV mode, player tracking), returns whether it moved
+-- Speeds: a move takes about 3 / speed seconds. zoomOutFactor: how much slower a zoom-out gets going
+-- byBorder: ease the borders of the view, all at panSpeed. Takes a goal that lies on the map
+function EaseCameraTo(goalX, goalZ, goalZoom, dt, panSpeed, zoomSpeed, zoomOutFactor, byBorder)
+	local glideTime = byBorder and config.playerTrackingEdgeGlide / panSpeed or config.mapEdgeGlideTime
+	local cs = cameraState
+	local easeX, easeZ, easeZoom = cs.easeX, cs.easeZ, cs.easeZoom
+	local oldX, oldZ, oldZoom = cs.wcx, cs.wcz, cs.zoom
+
+	-- Start from rest where the view is now when something else moved it
+	if cs.easedX ~= oldX or cs.easedZ ~= oldZ then
+		for i = 1, 3 do
+			easeX[i], easeZ[i] = oldX, oldZ
+		end
+	end
+	if cs.easedZoom ~= oldZoom then
+		local logZoom = math.log(oldZoom)
+		for i = 1, 3 do
+			easeZoom[i] = logZoom
+		end
+	end
+
+	local pipWidth, pipHeight = GetEffectivePipDimensions()
+	local mapSizeX, mapSizeZ, margin = Game.mapSizeX, Game.mapSizeZ, config.mapEdgeMargin
+	local zoomMin = GetEffectiveZoomMin()
+	goalZoom = math.max(goalZoom, zoomMin)
+
+	-- Aim only where the view can end up, so it eases to a stop at a map edge too
+	if IsAtMinimumZoom(goalZoom) then
+		goalX, goalZ = mapSizeX / 2, mapSizeZ / 2
+	else
+		goalX = ClampCameraAxis(goalX, pipWidth / goalZoom, mapSizeX, margin)
+		goalZ = ClampCameraAxis(goalZ, pipHeight / goalZoom, mapSizeZ, margin)
+	end
+
+	-- 2.1: three stages then arrive in the same time as a single one at the given speed
+	panSpeed, zoomSpeed = panSpeed * 2.1, zoomSpeed * 2.1
+
+	-- Let map edges glide into view, however fast the goal got there. Pan and zoom slow down together, which
+	-- keeps the view on the same path
+	local sizeX, sizeZ = pipWidth / oldZoom, pipHeight / oldZoom
+	local speedX, speedZ = panSpeed * (easeX[2] - easeX[3]) / sizeX, panSpeed * (easeZ[2] - easeZ[3]) / sizeZ
+	local speedZoom = zoomSpeed * (easeZoom[2] - easeZoom[3])
+	if byBorder then
+		speedZoom = zoomSpeed * (1 - math.exp(easeZoom[3] - easeZoom[2]))
+	end
+	local rate = math.min(
+		MapEdgeBrake(oldX, sizeX, mapSizeX, speedX, speedZoom, glideTime),
+		MapEdgeBrake(oldZ, sizeZ, mapSizeZ, speedZ, speedZoom, glideTime)
+	)
+	cs.easeRate = cs.easeRate + (math.max(rate, 0.1) - cs.easeRate) * (1 - math.exp(-dt * 20))
+	dt = dt * cs.easeRate
+
+	local panFactor = 1 - math.exp(-dt * panSpeed)
+	local wcx = EaseAxis(easeX, goalX, panFactor, panFactor)
+	local wcz = EaseAxis(easeZ, goalZ, panFactor, panFactor)
+
+	local zoomFactor = 1 - math.exp(-dt * zoomSpeed)
+	local zoom
+	if byBorder then
+		-- The view's size (1 / zoom) eases along with its center, which takes each border straight to its goal: one
+		-- that is at a map edge stays there, and the rest of the view doesn't wait for it
+		for i = 1, 3 do
+			easeZoom[i] = math.exp(-easeZoom[i])
+		end
+		zoom = 1 / EaseAxis(easeZoom, 1 / goalZoom, zoomFactor, zoomFactor)
+		for i = 1, 3 do
+			easeZoom[i] = -math.log(easeZoom[i])
+		end
+	else
+		-- Zoom eases in log space: linear zoom rushes the start of a zoom-in
+		-- Only the first stage slows down for zooming out, so changing direction stays smooth
+		local goalLogZoom = math.log(goalZoom)
+		local firstZoomFactor = zoomFactor
+		if zoomOutFactor and goalLogZoom < easeZoom[1] then
+			firstZoomFactor = 1 - math.exp(-dt * zoomSpeed * zoomOutFactor)
+		end
+		zoom = math.exp(EaseAxis(easeZoom, goalLogZoom, firstZoomFactor, zoomFactor))
+	end
+	zoom = math.max(zoom, zoomMin)
+
+	-- Never show void outside the map on the way there
+	wcx = ClampCameraAxis(wcx, pipWidth / zoom, mapSizeX, margin)
+	wcz = ClampCameraAxis(wcz, pipHeight / zoom, mapSizeZ, margin)
+
+	cs.wcx, cs.wcz, cs.zoom = wcx, wcz, zoom
+	cs.easedX, cs.easedZ, cs.easedZoom = wcx, wcz, zoom
+	return wcx ~= oldX or wcz ~= oldZ or zoom ~= oldZoom
+end
 
 ----------------------------------------------------------------------------------------------------
 -- TV Mode: Automatic spectator camera that tracks areas of interest
@@ -708,6 +948,9 @@ local pipTV = {
 		lastAliveCheck = 0, -- os.clock() of last alive-allyteam check
 		effectiveGameOver = false, -- True when only one non-gaia allyteam is alive (game is decided)
 	},
+
+	-- Reused by ScanAnticipation, which counts its entries anew each scan
+	scanLists = { airAttackers = {}, lowHPCommanders = {}, lowHPEcoBuildings = {}, highValueBuildings = {} },
 
 	-- Camera controller: manages HOW to move the camera (smooth interpolation)
 	camera = {
@@ -868,6 +1111,22 @@ function pipTV.RecordVisit(x, z)
 	end
 end
 
+-- TV Mode: Whether a non-air unit or building of another allyteam is within radius of a point
+function pipTV.HasEnemyGroundUnitNear(x, z, allyTeam, radius)
+	local units = Spring.GetUnitsInCylinder(x, z, radius)
+	for i = 1, #units do
+		local defID = Spring.GetUnitDefID(units[i])
+		if defID and not pipTV.cache.canFly[defID] then
+			local teamID = Spring.GetUnitTeam(units[i])
+			local unitAllyTeam = teamID and Spring.GetTeamAllyTeamID(teamID)
+			if unitAllyTeam and unitAllyTeam ~= allyTeam then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- TV Mode: Periodic anticipation scan — generates events for dramatic situations
 -- Scans for: air attackers near enemies, low-HP commanders near enemies, low-HP eco buildings
 -- Runs ~once per second from DirectorTick (throttled). Lightweight: iterates known units
@@ -881,7 +1140,7 @@ function pipTV.ScanAnticipation(now)
 	-- Proximity threshold: air attackers within this radius of enemies are "on approach"
 	local raidRadiusSq = 1200 * 1200 -- 1200 world units
 	-- Danger radius for low-HP units near enemies
-	local dangerRadiusSq = 900 * 900
+	local dangerRadius = 900
 
 	-- Gather all visible units with their positions. Use Spring.GetAllUnits (spectator-safe).
 	-- We batch-collect positions to avoid N*M GetUnitPosition calls.
@@ -893,55 +1152,32 @@ function pipTV.ScanAnticipation(now)
 		return
 	end
 
-	-- Collect interesting units and positions in one pass
-	local airAttackers = {} -- { {x, z, ally} }
+	-- Collect interesting units and positions in one pass (the lists and their entries are reused each scan)
+	local lists = pipTV.scanLists
+	local airAttackers = lists.airAttackers -- { {x, z, ally} }
 	local airAttackerCount = 0
-	local lowHPCommanders = {} -- { {x, z, ally, hpFrac} }
+	local lowHPCommanders = lists.lowHPCommanders -- { {x, z, ally, hpFrac} }
 	local lowHPCommanderCount = 0
-	local lowHPEcoBuildings = {} -- { {x, z, ally, hpFrac, cost} }
+	local lowHPEcoBuildings = lists.lowHPEcoBuildings -- { {x, z, ally, hpFrac, cost} }
 	local lowHPEcoCount = 0
-	local groundUnitPositions = {} -- { {x, z, ally} } — all non-air mobile units for danger checks
-	local groundCount = 0
-	local highValueBuildings = {} -- { {x, z, ally, cost} } — buildings/eco/factories for air raid target checks
+	local highValueBuildings = lists.highValueBuildings -- { {x, z, ally, cost} } — buildings/eco/factories for air raid target checks
 	local hvbCount = 0
 
 	tracy.ZoneBeginN("W:PIP:TV:ClassifyUnits")
 	for i = 1, #allUnits do
 		local uID = allUnits[i]
 		local defID = Spring.GetUnitDefID(uID)
-		if defID then
+		local unitCost = defID and cache.unitCost[defID] or 0
+		local isHighValue = defID and (cache.isCommander[defID] or (cache.isBuilding[defID] and unitCost >= 200))
+		-- Expensive eco is high value too, so everything below is one of these
+		if isHighValue or (defID and cache.isAirAttacker[defID]) then
 			local teamID = Spring.GetUnitTeam(uID)
 			local allyTeam = teamID and Spring.GetTeamAllyTeamID(teamID)
 			local x, _, z = Spring.GetUnitBasePosition(uID)
 			if x and allyTeam then
-				-- Collect non-air ground/sea units for proximity checks (low-HP danger detection)
-				if not cache.canFly[defID] then
-					groundCount = groundCount + 1
-					local gp = groundUnitPositions[groundCount]
-					if not gp then
-						gp = {}
-						groundUnitPositions[groundCount] = gp
-					end
-					gp.x = x
-					gp.z = z
-					gp.ally = allyTeam
-				end
-
 				-- Collect high-value buildings: eco buildings, factories, commanders
 				-- These are what air raids target — check air attackers against these
-				local unitCost = cache.unitCost[defID] or 0
-				if cache.isBuilding[defID] and unitCost >= 200 then
-					hvbCount = hvbCount + 1
-					local hv = highValueBuildings[hvbCount]
-					if not hv then
-						hv = {}
-						highValueBuildings[hvbCount] = hv
-					end
-					hv.x = x
-					hv.z = z
-					hv.ally = allyTeam
-					hv.cost = unitCost
-				elseif cache.isCommander[defID] then
+				if isHighValue then
 					hvbCount = hvbCount + 1
 					local hv = highValueBuildings[hvbCount]
 					if not hv then
@@ -1046,18 +1282,10 @@ function pipTV.ScanAnticipation(now)
 	tracy.ZoneBeginN("W:PIP:TV:CommanderDanger")
 	for i = 1, lowHPCommanderCount do
 		local lc = lowHPCommanders[i]
-		for j = 1, groundCount do
-			local gp = groundUnitPositions[j]
-			if gp.ally ~= lc.ally then
-				local dx = lc.x - gp.x
-				local dz = lc.z - gp.z
-				if dx * dx + dz * dz < dangerRadiusSq then
-					-- Low-HP commander near enemies — high drama, scale by how injured
-					local weight = 3 + (1 - lc.hpFrac) * 4 -- 3→7 as HP goes 50%→0%
-					pipTV.AddEvent(lc.x, lc.z, weight, "combat")
-					break
-				end
-			end
+		if pipTV.HasEnemyGroundUnitNear(lc.x, lc.z, lc.ally, dangerRadius) then
+			-- Low-HP commander near enemies — high drama, scale by how injured
+			local weight = 3 + (1 - lc.hpFrac) * 4 -- 3→7 as HP goes 50%→0%
+			pipTV.AddEvent(lc.x, lc.z, weight, "combat")
 		end
 	end
 	tracy.ZoneEnd()
@@ -1066,19 +1294,11 @@ function pipTV.ScanAnticipation(now)
 	tracy.ZoneBeginN("W:PIP:TV:EcoDanger")
 	for i = 1, lowHPEcoCount do
 		local le = lowHPEcoBuildings[i]
-		for j = 1, groundCount do
-			local gp = groundUnitPositions[j]
-			if gp.ally ~= le.ally then
-				local dx = le.x - gp.x
-				local dz = le.z - gp.z
-				if dx * dx + dz * dz < dangerRadiusSq then
-					-- Low-HP eco building near enemies — scale by cost and injury
-					local costFactor = math.min(2.5, le.cost / 1500)
-					local weight = 2 + (1 - le.hpFrac) * costFactor -- 2→4.5 for expensive
-					pipTV.AddEvent(le.x, le.z, weight, "combat")
-					break
-				end
-			end
+		if pipTV.HasEnemyGroundUnitNear(le.x, le.z, le.ally, dangerRadius) then
+			-- Low-HP eco building near enemies — scale by cost and injury
+			local costFactor = math.min(2.5, le.cost / 1500)
+			local weight = 2 + (1 - le.hpFrac) * costFactor -- 2→4.5 for expensive
+			pipTV.AddEvent(le.x, le.z, weight, "combat")
 		end
 	end
 	tracy.ZoneEnd()
@@ -1488,81 +1708,19 @@ function pipTV.CameraUpdate(dt)
 		end
 	end
 
-	-- Smoothly interpolate camera position and zoom toward director targets
-	-- Uses exponential smoothing (1 - exp(-dt * speed)) which is frame-rate independent
-	-- and produces clean deceleration without stepping artifacts at the tail end
 	if cam.targetX then
-		local dx = cam.targetX - cameraState.targetWcx
-		local dz = cam.targetZ - cameraState.targetWcz
-		local distSq = dx * dx + dz * dz
-		local dZoom = cam.targetZoom - cameraState.targetZoom
-
-		-- Position smoothing (use distSq to avoid sqrt)
-		if distSq < 1 then
-			cameraState.targetWcx = cam.targetX
-			cameraState.targetWcz = cam.targetZ
-		else
-			-- Scale pan speed by distance: nearby targets get a gentler, slower pan
-			-- so short transitions don't look like instant snaps.
-			-- At 2000+ world units: full tvPanSpeed (3.0)
-			-- At 200 world units: ~40% speed — takes ~1s instead of ~0.3s
-			-- sqrt only computed here (not in hot scoring loops)
-			local dist = math.sqrt(distSq)
-			local distScale = math.min(1.0, 0.3 + dist / 3000)
-			local panFactor = 1 - math.exp(-dt * config.tvPanSpeed * distScale)
-			cameraState.targetWcx = cameraState.targetWcx + dx * panFactor
-			cameraState.targetWcz = cameraState.targetWcz + dz * panFactor
-		end
-
-		-- Zoom smoothing (asymmetric: zoom-in is responsive, zoom-out is gentle)
-		-- Prevents the "zoom in far then snap back out" artifact when hotspot weight
-		-- spikes temporarily from an explosion then decays
-		if math.abs(dZoom) < 0.0005 then
-			cameraState.targetZoom = cam.targetZoom
-		else
-			-- dZoom > 0 means zooming in (higher zoom = closer), use normal speed
-			-- dZoom < 0 means zooming out, use 35% speed for a graceful pullback
-			local speed = dZoom > 0 and config.tvZoomSpeed or (config.tvZoomSpeed * 0.35)
-			local zoomFactor = 1 - math.exp(-dt * speed)
-			cameraState.targetZoom = cameraState.targetZoom + dZoom * zoomFactor
-		end
-
-		-- For TV mode, also drive .zoom and .wcx/.wcz directly to bypass the main loop's
-		-- linear lerp (which causes stepping). We are the sole authority on camera position.
-		cameraState.zoom = cameraState.targetZoom
-
-		-- Clamp position to map bounds so we never show void outside the map
-		local pipWidth = render.dim.r - render.dim.l
-		local pipHeight = render.dim.t - render.dim.b
-		if render.minimapRotation then
-			local rotDeg = math.abs(render.minimapRotation * 180 / math.pi) % 180
-			if rotDeg > 45 and rotDeg < 135 then
-				pipWidth, pipHeight = pipHeight, pipWidth
-			end
-		end
-		local visW = pipWidth / cameraState.zoom
-		local visH = pipHeight / cameraState.zoom
-		local marginFrac = config.mapEdgeMargin or 0
-		-- Clamp X axis
-		local marginX = visW * marginFrac
-		local minX = visW / 2 - marginX
-		local maxX = Game.mapSizeX - (visW / 2 - marginX)
-		if minX >= maxX then
-			cameraState.targetWcx = Game.mapSizeX / 2
-		else
-			cameraState.targetWcx = math.min(math.max(cameraState.targetWcx, minX), maxX)
-		end
-		-- Clamp Z axis
-		local marginZ = visH * marginFrac
-		local minZ = visH / 2 - marginZ
-		local maxZ = Game.mapSizeZ - (visH / 2 - marginZ)
-		if minZ >= maxZ then
-			cameraState.targetWcz = Game.mapSizeZ / 2
-		else
-			cameraState.targetWcz = math.min(math.max(cameraState.targetWcz, minZ), maxZ)
-		end
-		cameraState.wcx = cameraState.targetWcx
-		cameraState.wcz = cameraState.targetWcz
+		EaseCameraTo(
+			cam.targetX,
+			cam.targetZ,
+			cam.targetZoom,
+			dt,
+			config.tvPanSpeed,
+			config.tvZoomSpeed,
+			config.tvZoomOutSpeedFactor
+		)
+		-- Keep the targets on the view, so the main loop's smoothing has nothing left to do
+		cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz
+		cameraState.targetZoom = cameraState.zoom
 	end
 
 	-- Publish actual camera position + view radius for cross-PIP coordination
@@ -1604,8 +1762,6 @@ local drawData = {
 local pools = {
 	selectableUnits = {}, -- Reused for GetUnitsInBox results
 	unitsToShow = {}, -- Reused for DrawCommandQueuesOverlay unit list
-	commandLine = {}, -- Reused for batched command line vertices
-	commandMarker = {}, -- Reused for batched command marker vertices
 	stillAlive = {}, -- Reused for UpdateTracking alive units
 	cmdOpts = { alt = false, ctrl = false, meta = false, shift = false, right = false }, -- Reused for GetCmdOpts
 	buildPositions = {}, -- Reused for CalculateBuildDragPositions
@@ -1622,7 +1778,6 @@ local pools = {
 	aliveTeammates = {}, -- Reused for GetAliveTeammates in per-frame UI paths
 	trackingOutlineColor = { 1, 1, 1, 0.22 }, -- Reused for the tracking border's default outline color
 	trackingTeamColor = { 1, 1, 1, 0.5 }, -- Reused for the tracking border's team color
-	unitsInRect = {}, -- Reused for tracked-spec filtering in DrawUnitsAndFeatures
 	emptySelectionSet = {}, -- Reused empty selected-set sentinel for tracking mode
 	comHealthBars = {}, -- Reused commander health bar entries
 	cursorArcRanges = {
@@ -1705,13 +1860,15 @@ local function GetTrackedPlayerSelections(playerID)
 	return selectedByPlayer
 end
 
--- Command queue waypoint cache: avoids calling GetUnitCommands every frame.
--- GetUnitCommands allocates ~60 tables per unit per call (outer + cmd + params tables),
--- which causes massive GC pressure. Caching and only refreshing every N frames eliminates this.
+-- Routes of the units whose orders are shown. A route is read again when its unit comes into view or
+-- gets an order, and in turns otherwise: a unit working through its queue gives no event.
 local cmdQueueCache = {
-	waypoints = {}, -- [unitID] = { n = wpCount, [1]={x,z,cmdID}, [2]={x,z,cmdID}, ... }
-	counter = 0, -- draw-call counter for throttling
-	lastUnitHash = 0, -- quick hash for unit list change detection
+	waypoints = {}, -- [unitID] = { n, stale, seen, [1..n] = { x, z, cmdID } }
+	counter = 0, -- redraws of the overlay
+	turn = 0, -- position of the last unit refreshed in turns
+	pending = false, -- routes are waiting for a refresh
+	REFRESH_LIMIT = 300, -- routes read per redraw at most, besides the turns
+	TURN_REDRAWS = 15, -- every route has had its turn within this many redraws
 }
 
 -- Segment deduplication for command-queue rendering: avoids drawing the same
@@ -1820,7 +1977,7 @@ local pipUseGeometryShader = (gl.LuaShader and gl.LuaShader.isGeometryShaderSupp
 local gl4Icons = {
 	INSTANCE_STEP = 12, -- floats per icon instance (3 x vec4)
 	MAX_INSTANCES = 16384, -- pre-allocated capacity (covers 16k units without resize)
-	LAYER_GROUND = 1, -- icontype drawOrder used when an icontype has none (0 structures .. 3 commanders)
+	LAYER_GROUND = 10, -- first mobile icontype drawOrder (lower ones are structures); also the fallback
 	enabled = false, -- Set true after successful init
 	atlas = nil, -- Engine '$icons' texture string
 	atlasUVs = {}, -- [unitDefID] = {u0, v0, u1, v1} (UV rect in atlas, Y-flipped)
@@ -1832,10 +1989,10 @@ local gl4Icons = {
 	uniformLocs = {}, -- Cached uniform locations
 	unitDefCache = {}, -- [unitID] = unitDefID (lazy-populated, cleared on unit death/give)
 	unitTeamCache = {}, -- [unitID] = teamID (lazy-populated, cleared on unit give)
-	unitDefLayer = {}, -- [unitDefID] = icontype drawOrder (0=structure,1=ground,2=air,3=commander) — built once at init
-	maxLayer = 3,
+	unitDefLayer = {}, -- [unitDefID] = icontype drawOrder (see gamedata/icontypes.lua) — built once at init
+	maxLayer = 10, -- highest drawOrder in use, at least LAYER_GROUND
 	instanceData = nil, -- Pre-allocated flat float array (MAX_INSTANCES * INSTANCE_STEP)
-	sortKeys = {}, -- [unitID] = sortKey (layer*1e6 + x+z) for stable position-based draw order
+	sortKeys = {}, -- [unitID] = sortKey (layer*1e5 + z) for stable position-based draw order
 	cachedPosX = {}, -- [unitID] = worldX (cached from sort pass, reused in processUnit)
 	cachedPosZ = {}, -- [unitID] = worldZ (cached from sort pass, reused in processUnit)
 	_buildingBuf = {}, -- Reused buffer: immobile building IDs for current frame
@@ -1902,17 +2059,18 @@ function gl4Icons.QueueUnitpicWarm(defID)
 end
 
 -- Icon scale on top of MinimapIconScale: part of the in-world icon scale (UnitIconScaleUI, the
--- "Icon scale" setting; config.iconScaleUIShare of its distance from 1) times the PIP's own
--- config.iconScale. Config reads cached (TTL 1s): several per-render paths need them and
--- Spring.GetConfigFloat is an engine call. Sites that WRITE the config reset the expiry.
+-- "Icon scale" setting; config.iconScaleUIShare of its distance from 1). Config reads cached
+-- (TTL 1s): several per-render paths need them and Spring.GetConfigFloat is an engine call.
+-- Lua writes reset the expiry (SettingChanged); the TTL catches console and engine writes.
 function gl4Icons.GetIconScale()
 	local nowClock = os.clock()
 	if nowClock >= (gl4Icons.iconScaleExpiry or 0) then
 		gl4Icons.iconScaleUICached = Spring.GetConfigFloat("UnitIconScaleUI", 1)
 		gl4Icons.minimapIconScaleCached = Spring.GetConfigFloat("MinimapIconScale", 3.5)
+		config.minimapShowUnits = Spring.GetConfigInt("PipMinimapUnits", 1) == 1
 		gl4Icons.iconScaleExpiry = nowClock + 1.0
 	end
-	return (1 + (gl4Icons.iconScaleUICached - 1) * config.iconScaleUIShare) * config.iconScale
+	return 1 + (gl4Icons.iconScaleUICached - 1) * config.iconScaleUIShare
 end
 
 function gl4Icons.GetIconBaseSize()
@@ -2042,7 +2200,7 @@ local gl4Prim = {
 	-- Lines by width category (each has own VBO/VAO, shared shader)
 	glowLines = { vbo = nil, vao = nil, data = nil, count = 0 }, -- thick (beam/lightning glow)
 	coreLines = { vbo = nil, vao = nil, data = nil, count = 0 }, -- medium (beam/lightning core)
-	normLines = { vbo = nil, vao = nil, data = nil, count = 0 }, -- thin (trails, commands)
+	normLines = { vbo = nil, vao = nil, data = nil, count = 0 }, -- thin (order lines)
 	mapLines = { vbo = nil, vao = nil, data = nil, count = 0 }, -- persistent map drawing lines
 	lineShader = nil,
 	lineUniformLocs = {},
@@ -2245,7 +2403,6 @@ local cache = {
 	projectileSizes = {},
 	laserBeams = {},
 	laserBeamIndices = {},
-	iconShatters = {},
 	seismicPings = {},
 	-- Transport-related properties
 	isTransport = {},
@@ -2255,13 +2412,12 @@ local cache = {
 	minTransportSize = {},
 	cantBeTransported = {},
 	unitMass = {},
-	unitTransportSize = {},
 	-- Movement properties
 	canMove = {},
 	canFly = {},
 	isBuilding = {},
 	isPseudoBuilding = {}, -- speed==0 units that aren't isBuilding (nano turrets, transportable turrets)
-	isCritter = {}, -- gaia wildlife units (name starts with "critter")
+	isHidden = {}, -- blank-icon, decoration and critter units: neither icon nor unitpic
 	isCommander = {},
 	isDecoyCommander = {}, -- Commanders with customParams.decoyfor (show 'Decoy' instead of player name)
 	isScavCommander = {}, -- Scavenger commanders (show scav-specific name for decoys)
@@ -2274,7 +2430,15 @@ local cache = {
 	isAirAttacker = {}, -- Air units with ground/sea attack weapons (bombers, gunships)
 	isExpensiveEco = {}, -- Non-commander buildings with cost >= 1000 (T2 mexes, fusions, etc.)
 	isBuilder = {}, -- Units capable of an active worker task
-	maxIconShatters = 6,
+	-- What the default command depends on
+	canReclaim = {},
+	canResurrect = {},
+	canAssist = {},
+	canRepair = {},
+	canGuard = {},
+	unreclaimableUnits = {},
+	unrepairableUnits = {},
+	isWall = {}, -- customParams.objectify: dragon's teeth, fortification walls
 	weaponIsLaser = {},
 	weaponIsBlaster = {},
 	weaponIsPlasma = {},
@@ -2325,7 +2489,6 @@ local perfTimers = {
 	explosions = 0,
 	icons = 0,
 	commands = 0,
-	shatters = 0,
 	total = 0,
 	lastEchoTime = 0,
 	itemCount = 0, -- total items rendered this frame (units+projectiles+explosions+decals)
@@ -2390,7 +2553,7 @@ local commandFX = {
 	list = {}, -- array of active command FX entries
 	count = 0,
 	lastTarget = {}, -- [unitID] = {x, z, time} — last command FX target per unit for chaining
-	newUnits = {}, -- [unitID] = gameTime — tracks recently finished units to suppress rally commands
+	newUnits = {}, -- [unitID] = wallClockTime — tracks recently finished units to suppress rally commands
 	MAX = 300, -- max simultaneous FX entries
 }
 
@@ -2440,8 +2603,7 @@ do
 		local _, _, _, isAI = Spring.GetTeamInfo(teamID, false)
 		if isAI then
 			aiTeams[teamID] = true
-			local luaAI = Spring.GetTeamLuaAI(teamID) or ""
-			if string.find(luaAI, "Scavenger") or string.find(luaAI, "Raptor") then
+			if BAR.Utilities.IsPvETeam(teamID) then
 				scavRaptorTeams[teamID] = true
 			end
 		end
@@ -2467,11 +2629,13 @@ local cmdColors = {
 	[CMD.LOAD_UNITS] = { 0.4, 0.9, 0.9, 0.7 },
 	[CMD.UNLOAD_UNIT] = { 1.0, 0.8, 0.0, 0.7 },
 	[CMD.UNLOAD_UNITS] = { 1.0, 0.8, 0.0, 0.7 },
+	[GameCMD.UNIT_SET_TARGET] = { 1.0, 0.75, 0.0, 0.3 },
 	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = { 1.0, 0.75, 0.0, 0.3 },
 }
 
 -- Command ID to cursor name mapping
 local cmdCursors = {
+	[CMD.MOVE] = "Move",
 	[CMD.ATTACK] = "Attack",
 	[CMD.GUARD] = "Guard",
 	[CMD.REPAIR] = "Repair",
@@ -2482,9 +2646,11 @@ local cmdCursors = {
 	[CMD.PATROL] = "Patrol",
 	[CMD.FIGHT] = "Fight",
 	[CMD.LOAD_UNITS] = "Load units",
+	[CMD.LOAD_ONTO] = "Load units",
 	[CMD.UNLOAD_UNIT] = "Unload units",
 	[CMD.UNLOAD_UNITS] = "Unload units",
 	[CMD.DGUN] = "Attack", -- DGun cursor doesn't work, use Attack instead
+	[GameCMD.UNIT_SET_TARGET] = "settarget",
 	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = "settarget",
 }
 
@@ -2564,7 +2730,7 @@ local spFunc = {
 	GetProjectileTarget = Spring.GetProjectileTarget,
 	GetProjectileOwnerID = Spring.GetProjectileOwnerID,
 	GetProjectileVelocity = Spring.GetProjectileVelocity,
-	GetUnitCommands = Spring.GetUnitCommands,
+	GetUnitCurrentCommand = Spring.GetUnitCurrentCommand,
 	GetPlayerInfo = Spring.GetPlayerInfo,
 	GetUnitIsStunned = Spring.GetUnitIsStunned,
 	GetTeamAllyTeamID = Spring.GetTeamAllyTeamID,
@@ -2578,11 +2744,7 @@ local spFunc = {
 -- Map/game constants
 local mapInfo
 do
-	local success, mapinfo = pcall(VFS.Include, "mapinfo.lua")
-	local voidWater = false
-	if success and mapinfo then
-		voidWater = mapinfo.voidwater
-	end
+	local voidWater = BAR.Lava.isVoidWater
 	mapInfo = {
 		rad2deg = 180 / math.pi,
 		atan2 = math.atan2,
@@ -2666,7 +2828,6 @@ if mapInfo.isLava then
 		level = nil,
 		heatDistortX = 0,
 		heatDistortZ = 0,
-		smoothFPS = 15,
 		gadgetPushed = false, -- true once gadget pushes data
 	}
 end
@@ -2841,11 +3002,7 @@ local buttons = {
 					pools.trackingMerge = {}
 				else
 					-- Create a copy of selectedUnits to avoid reference issues
-					local trackingUnits = {}
-					for i = 1, #selectedUnits do
-						trackingUnits[i] = selectedUnits[i]
-					end
-					interactionState.areTracking = trackingUnits
+					interactionState.areTracking = table.shallowCopy(selectedUnits)
 				end
 				-- Disable zoom-to-cursor when tracking is enabled
 				cameraState.zoomToCursorActive = false
@@ -2948,8 +3105,8 @@ local buttons = {
 						pipR2T.contentNeedsUpdate = true
 					end
 				else
-					-- Non-spectator: Cycle through alive teammates
-					local teammates = GetAliveTeammates()
+					-- Non-spectator: Cycle through alive teammates and allies
+					local teammates = pools.SortTeammates(GetAliveTeammates())
 					if #teammates > 0 then
 						-- Find current index or start at beginning
 						local currentIndex = 0
@@ -2990,6 +3147,7 @@ local buttons = {
 				pipTV.camera.savedWcx = cameraState.targetWcx
 				pipTV.camera.savedWcz = cameraState.targetWcz
 				pipTV.camera.savedZoom = cameraState.targetZoom
+				cameraState.easedX, cameraState.easedZoom = nil, nil
 				pipTV.camera.active = true
 				pipTV.director.idle = true
 				pipTV.director.lastOverviewTime = os.clock()
@@ -3053,7 +3211,7 @@ local buttons = {
 	},
 	{
 		texture = "LuaUI/Images/pip/PipHelp.png",
-		tooltipKey = "ui.pip.help",
+		tooltipKey = "ui.pip.controls.title",
 		command = "pip_help",
 		OnPress = function()
 			-- No action: the help button only shows its tooltip on hover
@@ -3068,6 +3226,20 @@ local buttons = {
 		end,
 	},
 }
+
+-- The minimap's button for the floating window
+if isMinimapMode then
+	buttons[#buttons + 1] = {
+		texture = "LuaUI/Images/pip/PipPlus.png",
+		activeTexture = "LuaUI/Images/pip/PipMinus.png",
+		tooltipKey = "ui.pip.tooltip",
+		command = "pip_toggle",
+		OnPress = function()
+			widgetHandler:ToggleWidget("Picture-in-Picture")
+			pipR2T.frameNeedsUpdate = true
+		end,
+	}
+end
 
 -- Compute per-pip action names
 for i = 1, #buttons do
@@ -3123,6 +3295,73 @@ local shaders = {
 		uniformInt = {
 			losTex = 0,
 			radarTex = 1,
+		},
+	},
+	-- Shroud: ground never seen, from Height Fog GL4's fog of war mask (G = ever seen).
+	-- Reads the mask as the world pass does: cells rounded off at a mip, same edge softness.
+	shroud = nil,
+	shroudCode = {
+		vertex = [[
+			#version 150 compatibility
+			out vec2 maskUV;
+			void main() {
+				maskUV = gl_MultiTexCoord0.st;
+				gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+			}
+		]],
+		fragment = [[
+			#version 150 compatibility
+			uniform sampler2D maskTex;
+			uniform sampler2D cloudTex; // the fog texture: B wisps
+			uniform vec4 shroud; // rgb colour, a amount
+			uniform vec4 edge; // x mip the 64 elmo cells are rounded at, y softness, w erosion (0 = plain edge)
+			uniform vec4 cloud; // x uv per elmo, y detail tiling, z turbulence, w stretch along the wind
+			uniform vec4 flow; // xy wind direction, z side drift
+			uniform vec4 drift; // xy elmos drifted, zw map size
+			in vec2 maskUV;
+			// four taps of a coarse mip half a texel apart (fow_bake.frag.glsl)
+			vec2 Rounded(vec2 uv, float lod) {
+				vec2 texel = exp2(lod) / vec2(textureSize(maskTex, 0)) * 0.5;
+				return 0.25 * (textureLod(maskTex, uv + texel * vec2(1.0, 0.4), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(-0.4, 1.0), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(-1.0, -0.4), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(0.4, -1.0), lod).rg);
+			}
+			// FowTap of height_fog.frag.glsl
+			vec4 CloudTap(vec2 xz, float tiling, float speed, float sideDrift) {
+				vec2 moved = xz - drift.xy * speed;
+				vec2 p = vec2(dot(moved, flow.xy), dot(moved, vec2(-flow.y, flow.x)));
+				p.x /= cloud.w;
+				p.y += flow.z * sideDrift;
+				return texture(cloudTex, p * cloud.x * tiling);
+			}
+			void main() {
+				if (any(lessThan(maskUV, vec2(0.0))) || any(greaterThan(maskUV, vec2(1.0)))) {
+					discard;
+				}
+				vec2 mask = edge.x > 0.0 ? Rounded(maskUV, edge.x) : textureLod(maskTex, maskUV, 0.0).rg;
+				float middle = 0.5;
+				float width = edge.y;
+				if (edge.w > 0.0) {
+					// zoomed in, the fog texture's wisps break the edge up. They move it both ways inside
+					// the rounded edge's own width, so the covered area holds at every zoom
+					// (the world pass pulls its edge back over the wide band instead)
+					vec2 xz = maskUV * drift.zw;
+					vec2 warp = (CloudTap(xz + 311.0, 0.43, 0.35, 0.11).rb - 0.5) * cloud.z;
+					float wisps = mix(CloudTap(xz + warp, 1.0, 1.0, 0.0).b,
+						CloudTap(xz + warp * 0.5 + 517.0, cloud.y, 1.6, 0.07).b, 0.35);
+					middle += (wisps - 0.5) * 0.5 * edge.w;
+					width = mix(width, 0.12, edge.w);
+				}
+				// in sight counts as seen
+				float never = 1.0 - smoothstep(middle - width, middle + width, max(mask.g, mask.r));
+				float amount = never * shroud.a;
+				gl_FragColor = vec4(shroud.rgb * amount, amount); // premultiplied
+			}
+		]],
+		uniformInt = {
+			maskTex = 0,
+			cloudTex = 1,
 		},
 	},
 	-- Decal blit: mixes decal texture towards white (multiply identity) to reduce intensity
@@ -3768,7 +4007,8 @@ if (outlinePass > 0.5) {
     alpha = 0.4 + 0.4 * selfDOutlinePulse;
   } else {
     col = vec3(1.0, 1.0, 1.0);
-    alpha = 0.5;
+    alpha = 1.0;
+    flashFactor = 1.0;  // turns the icon's black border white too
   }
 }
 
@@ -3776,7 +4016,7 @@ v_color = vec4(col, alpha);
 v_flash = flashFactor;
 // Expand icon size slightly for outline pass (tracked or selfD units)
 float hasOutline = max(isTracked, isSelfD);
-float sizeExpand = 1.0 + 0.12 * outlinePass * hasOutline;
+float sizeExpand = 1.0 + mix(0.25, 0.12, isSelfD) * outlinePass * hasOutline;
 v_halfSizeNDC = vec2(iconBaseSize * worldPos_size.z * sizeExpand) * ndcScale;
 }
 	]],
@@ -3923,12 +4163,13 @@ void main() {
 			alpha = 0.4 + 0.4 * selfDOutlinePulse;
 		} else {
 			col = vec3(1.0, 1.0, 1.0);
-			alpha = 0.5;
+			alpha = 1.0;
+			flashFactor = 1.0;
 		}
 	}
 
 	float hasOutline = max(isTracked, isSelfD);
-	float sizeExpand = 1.0 + 0.12 * outlinePass * hasOutline;
+	float sizeExpand = 1.0 + mix(0.25, 0.12, isSelfD) * outlinePass * hasOutline;
 	vec2 halfSizeNDC = vec2(iconBaseSize * worldPos_size.z * sizeExpand) * ndcScale;
 
 	gl_Position = vec4(centerNDC + quadPos * halfSizeNDC, 0.0, 1.0);
@@ -4801,6 +5042,9 @@ local function DestroyGL4Icons()
 		if geometry[10] then
 			gl.DeleteList(geometry[10])
 		end
+		if geometry[11] then
+			gl.DeleteList(geometry[11])
+		end
 		gl4Icons.unitpicGeometry[uDefID] = nil
 	end
 	if gl4Icons.bldgVao then
@@ -5328,8 +5572,27 @@ end
 local function GL4AddCoreLine(x1, z1, x2, z2, r, g, b, a, r2, g2, b2, a2)
 	GL4AddLineToCategory(gl4Prim.coreLines, x1, z1, x2, z2, r, g, b, a, r2, g2, b2, a2)
 end
-local function GL4AddNormLine(x1, z1, x2, z2, r, g, b, a, r2, g2, b2, a2)
-	GL4AddLineToCategory(gl4Prim.normLines, x1, z1, x2, z2, r, g, b, a, r2, g2, b2, a2)
+-- Order lines, up to a few thousand per redraw: one color, and no call in between
+local function GL4AddNormLine(x1, z1, x2, z2, r, g, b, a)
+	local lines = gl4Prim.normLines
+	local n = lines.count
+	if n + 2 > gl4Prim.LINE_MAX then
+		return
+	end
+	local off = n * gl4Prim.LINE_STEP
+	local d = lines.data
+	d[off + 1], d[off + 2], d[off + 3], d[off + 4], d[off + 5], d[off + 6] = x1, z1, r, g, b, a
+	d[off + 7], d[off + 8], d[off + 9], d[off + 10], d[off + 11], d[off + 12] = x2, z2, r, g, b, a
+	lines.count = n + 2
+end
+
+function gl4Prim.CommandLineWidth()
+	return math.max(1, config.commandLineWidth * render.widgetScale) * (render.contentScale or 1)
+end
+
+-- Width of a thin overlay line: as given at 1080p, growing slower than the resolution
+function gl4Prim.OverlayLineWidth(width)
+	return width * math.max(1, math.sqrt(render.widgetScale / 0.54))
 end
 
 -- Helper: add a line segment with its own pixel width (beams, trails); drawn by FlushSegments
@@ -5423,7 +5686,7 @@ local function GL4FlushEffects()
 	local zoomScale = math.max(0.5, cameraState.zoom / 70)
 	local glowWidth = math.max(2, 5 * zoomScale) * resScale
 	local coreWidth = math.max(1, 2 * zoomScale) * resScale
-	local normWidth = 1 * resScale
+	local normWidth = gl4Prim.CommandLineWidth()
 
 	local anyLines = gl4Prim.glowLines.count > 0 or gl4Prim.coreLines.count > 0 or gl4Prim.normLines.count > 0
 	if anyLines then
@@ -5459,28 +5722,6 @@ local function GL4FlushEffects()
 		end
 		ex.pendingRing = nil
 	end
-end
-
--- Flush only command lines (called at end of DrawCommandQueuesOverlay)
-local function GL4FlushCommandLines()
-	if not gl4Prim.enabled then
-		return
-	end
-	if gl4Prim.normLines.count == 0 then
-		return
-	end
-
-	local resScale = render.contentScale or 1
-	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-	GL4SetPrimUniforms(gl4Prim.lineShader, gl4Prim.lineUniformLocs)
-
-	local ln = gl4Prim.normLines
-	ln.vbo:Upload(ln.data, nil, 0, 1, ln.count * gl4Prim.LINE_STEP)
-	glFunc.LineWidth(1 * resScale)
-	ln.vao:DrawArrays(GL.LINES, ln.count)
-
-	glFunc.LineWidth(1 * resScale)
-	gl.UseShader(0)
 end
 
 -- Draw the collected segments at the point where the immediate-mode lines used to be drawn,
@@ -6164,32 +6405,6 @@ end
 
 -- (worldToPipScale/Offset are declared earlier, before GL4 primitive code)
 
--- Get PIP dimensions for world coordinate calculations, accounting for rotation
--- When rotated 90°/270°, width and height are swapped for world calculations
-local function GetEffectivePipDimensions()
-	local pipWidth = render.dim.r - render.dim.l
-	local pipHeight = render.dim.t - render.dim.b
-	if render.minimapRotation then
-		local rotDeg = math.abs(render.minimapRotation * 180 / math.pi) % 180
-		if rotDeg > 45 and rotDeg < 135 then
-			return pipHeight, pipWidth -- Swapped
-		end
-	end
-	return pipWidth, pipHeight
-end
-
--- Clamp a camera position along one axis, centering when view exceeds the map
--- marginFraction: fraction of visibleSize allowed past map edge (e.g. 0.15)
-local function ClampCameraAxis(pos, visibleSize, mapSize, marginFraction)
-	local margin = visibleSize * marginFraction
-	local minPos = visibleSize / 2 - margin
-	local maxPos = mapSize - (visibleSize / 2 - margin)
-	if minPos >= maxPos then
-		return mapSize / 2
-	end
-	return math.min(math.max(pos, minPos), maxPos)
-end
-
 -- Minimum zoom for normal PIP mode: zoom-out stops as soon as the FIRST axis reaches
 -- map size plus the allowed edge margin of void on each side (span*(1-2m) = mapSize).
 -- Computed per axis so no edge can ever show more than mapEdgeMargin of void, even when
@@ -6497,6 +6712,10 @@ local function StartMaximizeAnimation()
 		t = render.dim.t,
 	}
 
+	if not miscState.cameraPointed and not isMinimapMode then
+		FocusCameraOnOwnUnits()
+		miscState.cameraPointed = true
+	end
 	if interactionState.areTracking then
 		UpdateTracking()
 	end
@@ -6519,6 +6738,67 @@ local function StartMaximizeAnimation()
 	uiState.isAnimating = true
 	uiState.inMinMode = false
 	miscState.hasOpenedPIPThisGame = true
+end
+
+-- Shrinks the window into its button
+function StartMinimizeAnimation()
+	miscState.minimizePending = false
+	pools.CancelFormationDrag()
+	local sw, sh = Spring.GetWindowGeometry()
+
+	-- Save current dimensions before minimizing
+	uiState.savedDimensions = {
+		l = render.dim.l,
+		r = render.dim.r,
+		b = render.dim.b,
+		t = render.dim.t,
+	}
+
+	-- Calculate where the minimize button will end up
+	local targetL, targetB
+	if render.dim.l < sw * 0.5 then
+		targetL = render.dim.l
+	else
+		targetL = render.dim.r - math.floor(render.usedButtonSize * config.maximizeSizemult)
+	end
+	if render.dim.b < sh * 0.25 then
+		targetB = render.dim.b
+	else
+		targetB = render.dim.t - math.floor(render.usedButtonSize * config.maximizeSizemult)
+	end
+
+	-- Store the target position
+	uiState.minModeL = targetL
+	uiState.minModeB = targetB
+
+	-- Start minimize animation
+	local buttonSize = math.floor(render.usedButtonSize * config.maximizeSizemult)
+	uiState.animStartDim = {
+		l = render.dim.l,
+		r = render.dim.r,
+		b = render.dim.b,
+		t = render.dim.t,
+	}
+	uiState.animEndDim = {
+		l = targetL,
+		r = targetL + buttonSize,
+		b = targetB,
+		t = targetB + buttonSize,
+	}
+	uiState.animationProgress = 0
+	uiState.isAnimating = true
+	uiState.inMinMode = true
+
+	-- Clean up R2T textures when minimizing to prevent them from being drawn
+	if pipR2T.contentTex then
+		gl.DeleteTexture(pipR2T.contentTex)
+		pipR2T.contentTex = nil
+	end
+	if pipR2T.unitsTex then
+		gl.DeleteTexture(pipR2T.unitsTex)
+		pipR2T.unitsTex = nil
+	end
+	pipView.ReleaseFrame()
 end
 
 local function RecoverInvalidAnimationState()
@@ -6635,7 +6915,24 @@ local function GetPlayerSkill(playerID)
 	return 0
 end
 
--- Helper function to get alive teammates (excluding self and AI)
+-- The players sharing your team first, then the allies, each with the highest skill first
+function pools.SortTeammates(list)
+	local myTeamID = Spring.GetLocalTeamID()
+	local rank = {}
+	for _, playerID in ipairs(list) do
+		local sharesTeam = select(4, spFunc.GetPlayerInfo(playerID, false)) == myTeamID
+		rank[playerID] = GetPlayerSkill(playerID) + (sharesTeam and 10000 or 0)
+	end
+	table.sort(list, function(a, b)
+		if rank[a] ~= rank[b] then
+			return rank[a] > rank[b]
+		end
+		return a < b
+	end)
+	return list
+end
+
+-- Helper function to get the alive players of your allyteam (excluding self and AI)
 function GetAliveTeammates(out)
 	out = out or {}
 	for i = #out, 1, -1 do
@@ -6643,17 +6940,13 @@ function GetAliveTeammates(out)
 	end
 
 	local myPlayerID = Spring.GetLocalPlayerID()
-	local _, _, _, myTeamID = spFunc.GetPlayerInfo(myPlayerID, false)
-	if not myTeamID then
-		return out
-	end
-
+	local myAllyTeamID = Spring.GetLocalAllyTeamID()
 	local playerList = Spring.GetPlayerList()
 
 	for _, playerID in ipairs(playerList) do
 		if playerID ~= myPlayerID then
-			local _, active, isSpec, playerTeamID = spFunc.GetPlayerInfo(playerID, false)
-			if active and not isSpec and playerTeamID and playerTeamID == myTeamID then
+			local _, active, isSpec, playerTeamID, allyTeamID = spFunc.GetPlayerInfo(playerID, false)
+			if active and not isSpec and playerTeamID and allyTeamID == myAllyTeamID then
 				-- Check if this team is controlled by AI
 				local _, _, isDead, isAI = spFunc.GetTeamInfo(playerTeamID, false)
 				if not isAI and not isDead then
@@ -6682,13 +6975,14 @@ local function FindNextBestTeamPlayer(excludePlayerID)
 	-- Find all active players on the same allyteam
 	local playerList = Spring.GetPlayerList()
 	local candidatePlayers = {}
+	local myPlayerID = Spring.GetLocalPlayerID()
 
 	for _, playerID in ipairs(playerList) do
-		if playerID ~= excludePlayerID then
+		if playerID ~= excludePlayerID and playerID ~= myPlayerID then
 			local _, active, isSpec, playerTeamID = spFunc.GetPlayerInfo(playerID, false)
 			if active and not isSpec and playerTeamID then
-				local _, _, _, _, _, playerAllyTeamID = spFunc.GetTeamInfo(playerTeamID, false)
-				if playerAllyTeamID == excludeAllyTeamID then
+				local _, _, isDead, _, _, playerAllyTeamID = spFunc.GetTeamInfo(playerTeamID, false)
+				if playerAllyTeamID == excludeAllyTeamID and not isDead then
 					-- This player is on the same allyteam
 					local skill = GetPlayerSkill(playerID)
 					table.insert(candidatePlayers, { playerID = playerID, skill = skill })
@@ -6708,25 +7002,62 @@ local function FindNextBestTeamPlayer(excludePlayerID)
 	return nil
 end
 
+-- Tilt away from straight down and heading of a player's camera, in radians
+function GetCameraTiltAndHeading(state)
+	if state.dy and state.dy < 0 then
+		local tilt = math.atan2(math.sqrt(state.dx * state.dx + state.dz * state.dz), -state.dy)
+		return tilt, math.atan2(state.dx, -state.dz)
+	elseif state.rx and state.rx > math.pi / 2 then
+		return math.pi - state.rx, state.ry or 0
+	end
+	return 0, 0
+end
+
+-- The largest PIP view that fits in what a player's camera shows of the ground: its center and zoom
+-- Follows from the camera's distance, angles and field of view, so it is the same at any screen resolution
+function FitViewToPlayerCamera(state, x, y, z)
+	local tilt, heading = GetCameraTiltAndHeading(state)
+	local forwardX, forwardZ = math.sin(heading), -math.cos(heading)
+
+	local dist = state.dist or state.height
+	if not dist then
+		-- The position is the camera itself instead of the point it looks at
+		local height = y - math.max(Spring.GetGroundHeight(x, z), 0)
+		local ahead = height * math.tan(math.min(tilt, math.rad(70)))
+		x, z = x + forwardX * ahead, z + forwardZ * ahead
+		dist = height / math.cos(math.min(tilt, math.rad(70)))
+	end
+	dist = math.min(math.max(dist, 100), 20000)
+
+	-- The ground between the bottom and the top of the player's screen, as distances ahead of the camera
+	-- The angles are limited: the far distance a flat camera sees is too small on screen to count
+	tilt = math.min(tilt, math.rad(40))
+	local halfFov = math.rad(state.fov or 45) / 2
+	local height = dist * math.cos(tilt)
+	local bottom = height * math.tan(tilt - halfFov)
+	local top = height * math.tan(math.min(tilt + halfFov, math.rad(65)))
+	local middle = (bottom + top) / 2
+	local depth = top - bottom
+	-- The width halfway. The player's aspect ratio is unknown, ours is what their view has when we lock to it
+	local aspect = render.vsx / render.vsy
+	local width = 2 * math.tan(halfFov) * aspect * (middle * math.sin(tilt) + height * math.cos(tilt))
+
+	local shift = middle - height * math.tan(tilt)
+	local pipWidth, pipHeight = GetEffectivePipDimensions()
+	local cosH, sinH = math.abs(forwardZ), math.abs(forwardX)
+	local zoom = math.max((pipWidth * cosH + pipHeight * sinH) / width, (pipWidth * sinH + pipHeight * cosH) / depth)
+	return x + forwardX * shift, z + forwardZ * shift, zoom
+end
+
 local function UpdatePlayerTracking()
 	if not interactionState.trackingPlayerID then
 		return
 	end
 
-	-- Check if the tracked player has become a spectator or left
+	-- Follow the next best player on the same team once the tracked one died, left or lost connection
+	-- (a disconnected player keeps a name, but is not active)
 	local playerName, active, isSpec = spFunc.GetPlayerInfo(interactionState.trackingPlayerID, false)
-	if not playerName then
-		-- Player left the game, try to find next best player on the same team
-		local nextPlayerID = FindNextBestTeamPlayer(interactionState.trackingPlayerID)
-		interactionState.trackingPlayerID = nextPlayerID
-		pipR2T.frameNeedsUpdate = true
-		if not nextPlayerID then
-			ZoomOutToFullMapView()
-			return
-		end
-		-- Continue tracking the new player
-	elseif isSpec then
-		-- Player became a spectator (died), try to find next best player on the same team
+	if not playerName or not active or isSpec then
 		local nextPlayerID = FindNextBestTeamPlayer(interactionState.trackingPlayerID)
 		interactionState.trackingPlayerID = nextPlayerID
 		pipR2T.frameNeedsUpdate = true
@@ -6770,118 +7101,34 @@ local function UpdatePlayerTracking()
 				camX, camY, camZ = playerCamState.x, playerCamState.y, playerCamState.z
 			end
 
-			-- Validate camera position - if invalid, skip this update and use last known position
-			if
-				not (camX and camZ and camX > 0 and camZ > 0 and camX < mapInfo.mapSizeX and camZ < mapInfo.mapSizeZ)
-			then
-				-- Invalid camera state, don't update anything this frame
-				return
-			end
-
+			-- A camera at the map border can be rounded onto or past it by the broadcast
 			if camX and camZ then
-				-- For tilted cameras, we need to project the view direction onto the ground
-				-- Get camera direction/rotation if available
-				local rx = playerCamState.rx or 0 -- Camera rotation around X axis (tilt) - in radians
-				local ry = playerCamState.ry or 0 -- Camera rotation around Y axis (heading) - in radians
-				local dist = playerCamState.dist -- Camera distance (may be nil)
-				-- Only fall back to camY when no explicit height; never default to a hardcoded
-				-- value (a small default like 500 produces a spurious zoomed-in zoomValue when
-				-- the player is actually zoomed out).
-				local height = playerCamState.height or camY
+				camX = math.min(math.max(camX, 0), mapInfo.mapSizeX)
+				camZ = math.min(math.max(camZ, 0), mapInfo.mapSizeZ)
 
-				-- Calculate ground point that camera is looking at
-				-- For spring/overhead camera: the px,pz is roughly the point being looked at
-				-- For other cameras, we need to project forward
-				local lookAtX, lookAtZ = camX, camZ
+				local lookAtX, lookAtZ, zoomValue = FitViewToPlayerCamera(playerCamState, camX, camY or 0, camZ)
 
-				-- If camera has distance parameter, it's likely overhead/spring mode
-				-- In that case, px/pz is already the ground point we want
-				-- Apply forward offset for tilted cameras regardless of mode
-				-- Calculate forward offset based on tilt angle
-				-- rx is in radians, typically negative for looking down (e.g., -1.2 rad = ~69 degrees down)
-				local tiltFromVertical = math.abs(rx) -- How much tilted from straight down (0 = straight down, pi/2 = horizontal)
-				local effectiveHeight = dist or height or 500
-				if tiltFromVertical > 0.1 and effectiveHeight > 100 then
-					-- Calculate forward offset: more tilt = more offset
-					-- Use the effective viewing distance (dist or height)
-					-- tan(tilt) gives the ratio of forward distance to height
-					local forwardOffset = math.tan(tiltFromVertical) * effectiveHeight * -0.2
-
-					-- Apply offset in the direction camera is facing (ry = heading/yaw in radians)
-					-- Subtract to shift view toward where camera is actually looking
-					--lookAtX = camX - math.sin(ry) * forwardOffset
-					lookAtZ = camZ - math.cos(ry) * forwardOffset
-				end
-
-				cameraState.targetWcx = lookAtX
-				cameraState.targetWcz = lookAtZ
-
-				-- Adjust zoom based on camera distance/height to approximate the view scale
-				-- Try to use actual camera zoom/distance/height from the player's camera
-				-- The camera state might have: dist, height, or we can use camY
-				local zoomValue = nil
-
-				-- Calculate PIP size relative to main screen for accurate player view representation
-				-- The tracked player's view is their full screen, so we need to adjust zoom
-				-- based on how much smaller/larger the PIP is compared to their likely screen size
-				local pipWidth = render.dim.r - render.dim.l
-				local pipHeight = render.dim.t - render.dim.b
-				local pipDiagonal = math.sqrt(pipWidth * pipWidth + pipHeight * pipHeight)
-				-- Reference: assume tracked player has similar screen size to us
-				local screenDiagonal = math.sqrt(render.vsx * render.vsx + render.vsy * render.vsy)
-				-- Size ratio: if PIP is smaller, we need higher zoom to show same area
-				-- pipSizeRatio < 1 means PIP is smaller than screen
-				local pipSizeRatio = pipDiagonal / screenDiagonal
-
-				-- First priority: use dist if available (spring/ta camera).
-				-- Always prefer dist when present, even when very large (player zoomed way out
-				-- in overview): clamp it instead of falling through to the height branch,
-				-- because `height` for other camera modes means camera-Y-above-terrain (small)
-				-- and would produce a spurious zoomed-IN value mid-transition.
-				if dist and dist > 0 then
-					local clampedDist = math.max(100, math.min(20000, dist))
-					-- Spring camera distance scales inversely with zoom
-					-- Higher constant = more zoomed in result
-					local baseZoom = 2000 / clampedDist
-					-- Adjust zoom based on PIP size: smaller PIP = lower zoom to show same world area
-					-- If PIP is half screen size, zoom should be halved to fit same view in smaller space
-					zoomValue = baseZoom * pipSizeRatio
-					-- Clamp to valid zoom range
-					zoomValue = math.max(GetEffectiveZoomMin(), math.min(GetEffectiveZoomMax(), zoomValue))
-				end
-
-				-- Second priority: use height if dist not available
-				-- Validate height is reasonable (100-15000 range for overview support)
-				if not zoomValue and height and height > 100 and height < 15000 then
-					-- Camera height scales inversely with zoom
-					local baseZoom = 2400 / height
-					-- Adjust zoom based on PIP size
-					zoomValue = baseZoom * pipSizeRatio
-					-- Clamp to valid zoom range instead of discarding
-					zoomValue = math.max(GetEffectiveZoomMin(), math.min(GetEffectiveZoomMax(), zoomValue))
-				end
-
-				-- Apply zoom if we calculated one, but only if change is significant
+				-- Apply the zoom only if the change is significant
 				-- This prevents jitter from small floating-point variations
-				if zoomValue then
-					local zoomChangeThreshold = 0.05 -- Only update if zoom changes by more than 5%
-					local zoomDiff = math.abs(zoomValue - cameraState.targetZoom)
-					if zoomDiff > (cameraState.targetZoom * zoomChangeThreshold) then
-						cameraState.targetZoom = zoomValue
-					end
+				local zoomChangeThreshold = 0.05 -- Only update if zoom changes by more than 5%
+				local zoom = cameraState.trackedZoom or zoomValue
+				if math.abs(zoomValue - zoom) > zoom * zoomChangeThreshold then
+					zoom = zoomValue
 				end
+				zoom = math.min(zoom, GetEffectiveZoomMax())
+				cameraState.trackedZoom = zoom
+
+				-- Show only the part of the player's view that is on the map: zoom in at a map edge instead of
+				-- sliding inward, which would reveal more on the opposite side than the player sees
+				local viewWidth, viewHeight = GetEffectivePipDimensions()
+				local margin = config.mapEdgeMargin
+				local centerX, sizeX = ClipViewAxis(lookAtX, viewWidth / zoom, mapInfo.mapSizeX, margin)
+				local centerZ, sizeZ = ClipViewAxis(lookAtZ, viewHeight / zoom, mapInfo.mapSizeZ, margin)
+				cameraState.targetWcx, cameraState.targetWcz = centerX, centerZ
+				zoom = math.max(viewWidth / sizeX, viewHeight / sizeZ)
+				cameraState.targetZoom = math.max(GetEffectiveZoomMin(), math.min(GetEffectiveZoomMax(), zoom))
 			end
 		end
-
-		-- Apply map edge margin constraints
-		local pipWidth, pipHeight = GetEffectivePipDimensions()
-		local visibleWorldWidth = pipWidth / cameraState.targetZoom
-		local visibleWorldHeight = pipHeight / cameraState.targetZoom
-
-		cameraState.targetWcx =
-			ClampCameraAxis(cameraState.targetWcx, visibleWorldWidth, mapInfo.mapSizeX, config.mapEdgeMargin)
-		cameraState.targetWcz =
-			ClampCameraAxis(cameraState.targetWcz, visibleWorldHeight, mapInfo.mapSizeZ, config.mapEdgeMargin)
 	end
 end
 
@@ -6913,6 +7160,15 @@ local function PipToWorldCoords(mx, my)
 	-- Convert normalized coordinates to world coordinates
 	return render.world.l + (render.world.r - render.world.l) * normX,
 		render.world.b + (render.world.t - render.world.b) * normY
+end
+
+-- Moves the world camera to the map position under the cursor, keeping its zoom
+pools.DragWorldCamera = function(mx, my)
+	local wx, wz = PipToWorldCoords(mx, my)
+	wx = math.max(0, math.min(mapInfo.mapSizeX, wx))
+	wz = math.max(0, math.min(mapInfo.mapSizeZ, wz))
+	local groundHeight = spFunc.GetGroundHeight(wx, wz) or 0
+	Spring.SetCameraTarget(wx, groundHeight, wz, math.max(0.04, interactionState.worldCameraEaseEnd - os.clock()))
 end
 
 IsInsidePipMap = function(mx, my)
@@ -7570,23 +7826,15 @@ local function DrawProjectile(pID, pDefID, hx, hy, hz, hvx, hvz, halpha)
 					local missileSize = cache.weaponSize[pDefID] or 1
 
 					-- Trail lifetime determines visual length; ring buffer must hold enough
-					-- positions to fill it. Derive both from speed.
+					-- positions to fill it.
 					local trailLen
-					local projSpeed = 10 -- default fallback (elmos/frame)
-					local wDef = WeaponDefs and WeaponDefs[pDefID]
-					if wDef and wDef.projectilespeed then
-						projSpeed = wDef.projectilespeed * 30
-					end
-
-					-- Slower missiles get longer-lingering trails
-					-- speed 3 → 3.5s, speed 10 → 2.3s, speed 20+ → 1.0s
 					local trailLife
 					local trailInterval
 					if isStarburst then
 						trailLife = 3.0
 						trailInterval = 0.12
 					else
-						trailLife = math.max(1.0, 3.5 - projSpeed * 0.125)
+						trailLife = 1.0
 						trailInterval = 0.04
 					end
 					-- Enough ring buffer slots to cover the full lifetime + small margin
@@ -7604,7 +7852,6 @@ local function DrawProjectile(pID, pDefID, hx, hy, hz, hvx, hvz, halpha)
 						isParalyze = isParalyze,
 						isJuno = isJuno,
 						size = missileSize,
-						speed = projSpeed,
 						trailLife = trailLife,
 					}
 					cache.missileTrails[pID] = trail
@@ -7639,7 +7886,7 @@ local function DrawProjectile(pID, pDefID, hx, hy, hz, hvx, hvz, halpha)
 				-- Draw smoke trail (dark semi-transparent lines fading away)
 				local trailCount = trail.count
 				if trailCount >= 2 then
-					-- Trail lifetime stored per-trail at creation (derived from missile speed)
+					-- Trail lifetime stored per-trail at creation
 					local trailLifetime, invTrailLifetime, trailColorR, trailColorG, trailColorB
 					trailLifetime = trail.trailLife
 					invTrailLifetime = 1 / trailLifetime
@@ -7820,14 +8067,7 @@ local function DrawProjectile(pID, pDefID, hx, hy, hz, hvx, hvz, halpha)
 			local gameFrame = pools.projFrame or Spring.GetGameFrame()
 			if not trail then
 				-- Short ring buffer: 6 slots for max ~4 visible line segments
-				local projSpeed = 10
-				local wDef = WeaponDefs and WeaponDefs[pDefID]
-				if wDef and wDef.projectilespeed then
-					projSpeed = wDef.projectilespeed * 30
-				end
-				-- Slower projectiles get slightly longer trails (in game frames, 30fps)
-				-- speed 3 → 18 frames (0.6s), speed 10 → ~15 frames (0.5s), speed 20+ → ~8 frames (0.25s)
-				local trailLifeFrames = mMax(8, mMin(18, math.floor((0.8 - projSpeed * 0.03) * 30)))
+				local trailLifeFrames = 8 -- in game frames, 30fps
 				local trailUpdateInterval = 2 -- Record position every 2 game frames
 				trail = {
 					positions = {},
@@ -8093,8 +8333,7 @@ end
 -- Effective on-screen icon radius in logical pip pixels, before the per-def icon
 -- size multiplier: mirrors what GL4DrawIcons actually renders (resolution boost,
 -- unit-count density scaling, the shader's zoom-0.95 size cap — or the unitpic
--- size when unitpics are the visible representation). Icon shatters use this at
--- creation and per-frame so shards track the drawn icon size through zoom changes.
+-- size when unitpics are the visible representation).
 function gl4Icons.GetEffectiveIconRadius()
 	local zoom = cameraState.zoom
 	local baseMult = gl4Icons.GetIconBaseSize() * (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
@@ -8122,117 +8361,6 @@ function gl4Icons.GetEffectiveIconRadius()
 		radius = math.min(radius, baseMult * math.sqrt(0.95))
 	end
 	return radius
-end
-
-local function DrawIconShatters()
-	if #cache.iconShatters == 0 then
-		return
-	end
-	if cache.maxIconShatters <= 0 then
-		for i = #cache.iconShatters, 1, -1 do
-			cache.iconShatters[i] = nil
-		end
-		return
-	end
-	if not gl4Prim.enabled then
-		return
-	end
-
-	-- Cache world boundaries for culling
-	local worldLeft = render.world.l
-	local worldRight = render.world.r
-	local worldTop = render.world.t
-	local worldBottom = render.world.b
-
-	-- When LOS view is active, hide shatters whose origin is outside the viewed allyteam's LOS
-	local shatterLosAlly = state.losViewEnabled and state.losViewAllyTeam or nil
-
-	-- Live icon radius: shards rescale with the currently drawn icon size, so zooming
-	-- during a shatter's lifetime can't leave shards frozen at their creation-time size
-	local currentIconRadius = gl4Icons.GetEffectiveIconRadius()
-	local invZoom = 1 / cameraState.zoom
-
-	local n = #cache.iconShatters
-	local i = 1
-	while i <= n do
-		local shatter = cache.iconShatters[i]
-		local age = shatter.startFrame and ((miscState.hist.viewFrame - shatter.startFrame) / 30)
-			or (gameTime - shatter.startTime)
-		local progress = age / shatter.duration
-
-		-- Remove old shatters (swap-to-end compaction)
-		if progress >= 1 then
-			cache.iconShatters[i] = cache.iconShatters[n]
-			cache.iconShatters[n] = nil
-			n = n - 1
-		-- LOS view filter: skip shatters whose origin is outside the viewed allyteam's LOS
-		elseif
-			shatterLosAlly
-			and shatter.originX
-			and not spFunc.IsPosInLos(shatter.originX, 0, shatter.originZ, shatterLosAlly)
-		then
-			i = i + 1
-		elseif
-			shatter.originX
-			and (
-				shatter.originX < worldLeft - 600
-				or shatter.originX > worldRight + 600
-				or shatter.originZ < worldTop - 600
-				or shatter.originZ > worldBottom + 600
-			)
-		then
-			i = i + 1
-		else
-			-- Analytic travel remains strictly increasing throughout the effect.
-			local travelTime = age * (1 - 0.4 * progress)
-			local shardAlpha = progress < 0.65 and 1.0 or (1.0 - progress) / 0.35
-			-- Creation-time pixel space → world units, tracking the live icon radius
-			-- (applies to both shard size and travel so the burst stays icon-relative)
-			local sizeScale = (currentIconRadius / shatter.iconRadius) * invZoom
-			-- Shards shrink as they spread so the burst reads as debris dissipating
-			local shrinkHalf = 0.5 * (1.0 - 0.5 * progress)
-
-			-- Compute per-shatter flash factor: inherited damage flash fading out
-			-- Cubic decay + slight linear tail, so it's bright initially then lingers
-			local flashFactor = 0
-			if shatter.flashIntensity > 0 then
-				local ft = progress -- 0 at birth, 1 at expiry
-				flashFactor = shatter.flashIntensity
-					* math.min(1, (1 - ft) * (1 - ft) * (1 - ft) * 1.3 + (1 - ft) * 0.08)
-			end
-
-			local fragments = shatter.fragments
-			local fragCount = #fragments
-			for j = 1, fragCount do
-				local frag = fragments[j]
-				local fragX = shatter.originX + frag.vx * travelTime * sizeScale
-				local fragZ = shatter.originZ + frag.vz * travelTime * sizeScale
-				local rotation = frag.rot + frag.rotSpeed * age * 60
-
-				-- Convert the pixel size (tracking the live icon radius) to world size. The
-				-- GL4 quad shader converts it back to PIP pixels and batches every shard.
-				local halfSize = frag.size * sizeScale * shrinkHalf
-				local halfWidth, halfHeight
-				if j % 2 == 0 then
-					halfWidth, halfHeight = halfSize * 0.6, halfSize
-				else
-					halfWidth, halfHeight = halfSize, halfSize * 0.6
-				end
-
-				-- Mix team color towards white based on flash factor
-				local fr, fg, fb = shatter.teamR, shatter.teamG, shatter.teamB
-				if flashFactor > 0.01 then
-					fr = fr + (1 - fr) * flashFactor
-					fg = fg + (1 - fg) * flashFactor
-					fb = fb + (1 - fb) * flashFactor
-				end
-
-				GL4AddQuad(fragX, fragZ, halfWidth, halfHeight, rotation, fr, fg, fb, shardAlpha)
-			end
-
-			i = i + 1
-		end -- end of else (progress < 1)
-	end -- end of while loop
 end
 
 -- Draw seismic pings as animated rotating arcs (matching the gadget draw style)
@@ -8418,31 +8546,10 @@ local function DrawSeismicPings()
 end
 
 local function GetUnitAtPoint(wx, wz)
-	-- Calculate click radius based on current zoom
-	-- At high zoom (3D models), use a fixed tight radius; at low zoom, use distMult for easier clicking
-	local clickRadius
-	if cameraState.zoom > 0.9 then
-		-- High zoom: use a fixed small radius that doesn't scale with zoom
-		clickRadius = config.iconRadius * 0.4
-	else
-		-- Low zoom: use distMult for easier clicking on small icons
-		local distMult = math.min(math.max(1, 2.2 - (cameraState.zoom * 3.3)), 3)
-		clickRadius = config.iconRadius * cameraState.zoom * distMult * 0.8 * gl4Icons.GetIconScale()
-	end
+	-- The drawn icon's radius in elmos, a little less for its transparent corners
+	local clickRadius = 0.85 * gl4Icons.GetEffectiveIconRadius() / cameraState.zoom
 
-	-- Determine which allyTeam's visibility to check
-	local checkAllyTeamID
-	if interactionState.trackingPlayerID and cameraState.mySpecState then
-		-- Tracking a player as spectator
-		local _, _, _, teamID = spFunc.GetPlayerInfo(interactionState.trackingPlayerID, false)
-		checkAllyTeamID = select(6, spFunc.GetTeamInfo(teamID, false))
-	else
-		checkAllyTeamID = cameraState.myAllyTeamID
-	end
-
-	local factoryID
-	local radarUnitID -- Store highest priority radar-only unit
-	local bestUnitID, bestDistSq -- Closest regular unit
+	local bestUnitID, bestScore
 
 	-- Spatial pre-filter: only consider units whose largest possible click radius can
 	-- reach the cursor. Scanning the whole pipUnits list here (10k+ units at two engine
@@ -8453,8 +8560,8 @@ local function GetUnitAtPoint(wx, wz)
 	for i = 1, #candidates do
 		local uID = candidates[i]
 		local ux, uy, uz = spFunc.GetUnitPosition(uID)
-		if ux then
-			local uDefID = spFunc.GetUnitDefID(uID)
+		local uDefID = ux and spFunc.GetUnitDefID(uID)
+		if ux and not cache.isHidden[uDefID] then
 			local dx, dz = ux - wx, uz - wz
 
 			-- Use the calculated click radius or unit radius, whichever is larger
@@ -8470,47 +8577,45 @@ local function GetUnitAtPoint(wx, wz)
 
 			local distSq = dx * dx + dz * dz
 			if distSq < clickRadiusSq then
-				-- Check if this unit is only visible via radar (not in LOS)
-				local losState = spFunc.GetUnitLosState(uID, checkAllyTeamID)
-				local isRadarOnly = losState and losState.radar and not losState.los
-
-				if isRadarOnly then
-					-- Radar-only units have highest priority (drawn on top)
-					if not radarUnitID then
-						radarUnitID = uID
-					end
-				elseif cache.isFactory[uDefID] then
-					-- Factories have lower priority, remember but keep searching
-					if not factoryID then
-						factoryID = uID
-					end
-				else
-					-- Closest regular unit wins (with engine-drawn icons the pipUnits
-					-- ordering no longer matches visual stacking anyway)
-					if not bestUnitID or distSq < bestDistSq then
-						bestUnitID = uID
-						bestDistSq = distSq
-					end
+				-- The closest one wins; a factory yields to the units standing in it
+				local score = math.sqrt(distSq) + (cache.isFactory[uDefID] and math.sqrt(unitRadiusSq) or 0)
+				if not bestUnitID or score < bestScore then
+					bestUnitID = uID
+					bestScore = score
 				end
 			end
 		end
 	end
 
-	-- Return in priority order: radar units > regular units > factories
-	return radarUnitID or bestUnitID or factoryID
+	return bestUnitID
 end
 
+-- The closest feature the PIP shows here (none when zoomed out too far to draw them)
 local function GetFeatureAtPoint(wx, wz)
-	for i = 1, #miscState.pipFeatures do
-		local fID = miscState.pipFeatures[i]
+	if cameraState.zoom < config.zoomFeatures then
+		return
+	end
+	local features = Spring.GetFeaturesInCylinder(wx, wz, cache.maxFeatureRadius or 200)
+	local shroud = WG.shroud
+	local bestID, bestDistSq
+	for i = 1, #features do
+		local fID = features[i]
 		local fx, fy, fz = spFunc.GetFeaturePosition(fID)
-		if fx then
+		local fDefID = fx and spFunc.GetFeatureDefID(fID)
+		if fDefID and not (config.hideUnreclaimableFeatures and cache.unreclaimableFeatures[fDefID]) then
 			local dx, dz = fx - wx, fz - wz
-			if dx * dx + dz * dz < cache.featureRadiusSqs[spFunc.GetFeatureDefID(fID)] then
-				return fID
+			local distSq = dx * dx + dz * dz
+			if
+				distSq < cache.featureRadiusSqs[fDefID]
+				and (not bestID or distSq < bestDistSq)
+				and not (shroud and shroud.active and shroud.isFeatureHidden(fID))
+			then
+				bestID = fID
+				bestDistSq = distSq
 			end
 		end
 	end
+	return bestID
 end
 
 local function GetIDAtPoint(wx, wz)
@@ -8641,6 +8746,12 @@ local function FindMyCommander()
 	return nil
 end
 
+-- Where the engine puts a building placed at this point (odd footprints sit half a step off the 16 elmo grid)
+pools.SnapBuildPos = function(buildDefID, wx, wz)
+	local x, _, z = Spring.Pos2BuildPos(buildDefID, wx, spFunc.GetGroundHeight(wx, wz), wz, Spring.GetBuildFacing())
+	return x, z
+end
+
 local function CalculateBuildDragPositions(startWX, startWZ, endWX, endWZ, buildDefID, alt, ctrl, shift)
 	-- Clear and reuse positions table
 	local positions = pools.buildPositions
@@ -8649,12 +8760,14 @@ local function CalculateBuildDragPositions(startWX, startWZ, endWX, endWZ, build
 	end
 	local buildFacing = Spring.GetBuildFacing()
 	local buildWidth, buildHeight = GetBuildingDimensions(buildDefID, buildFacing)
+	-- The player's build spacing, in elmos (one step is 16, as in the engine's own drags)
+	local extraSpacing = (Spring.GetBuildSpacing() or 0) * 16
 
 	-- Snap ONLY the start position - this becomes our anchor
-	local sx, sy, sz = Spring.Pos2BuildPos(buildDefID, startWX, spFunc.GetGroundHeight(startWX, startWZ), startWZ)
+	local sx, sz = pools.SnapBuildPos(buildDefID, startWX, startWZ)
 
 	-- For end position, snap it too to know the intended area
-	local ex, ey, ez = Spring.Pos2BuildPos(buildDefID, endWX, spFunc.GetGroundHeight(endWX, endWZ), endWZ)
+	local ex, ez = pools.SnapBuildPos(buildDefID, endWX, endWZ)
 
 	-- Calculate direction and distance
 	local dx = ex - sx
@@ -8713,15 +8826,14 @@ local function CalculateBuildDragPositions(startWX, startWZ, endWX, endWZ, build
 			local testZ = sz + dirZ * searchDist
 
 			-- Snap this test position
-			local snappedX, _, snappedZ =
-				Spring.Pos2BuildPos(buildDefID, testX, spFunc.GetGroundHeight(testX, testZ), testZ)
+			local snappedX, snappedZ = pools.SnapBuildPos(buildDefID, testX, testZ)
 
 			-- Check distance from last placed building
 			local lastPos = positions[#positions]
 			local distFromLast = math.sqrt((snappedX - lastPos.wx) ^ 2 + (snappedZ - lastPos.wz) ^ 2)
 
 			-- Only place if we're far enough from the last building
-			if distFromLast >= baseSpacing * minSpacingMultiplier then
+			if distFromLast >= baseSpacing * minSpacingMultiplier + extraSpacing then
 				-- Check if too close to any other position
 				local tooClose = false
 				for j = 1, #positions do
@@ -8748,8 +8860,8 @@ local function CalculateBuildDragPositions(startWX, startWZ, endWX, endWZ, build
 
 		-- Calculate number of buildings in each direction
 		-- Engine appears to require about 2x building dimension spacing
-		local spacingX = buildWidth * 2
-		local spacingZ = buildHeight * 2
+		local spacingX = buildWidth * 2 + extraSpacing
+		local spacingZ = buildHeight * 2 + extraSpacing
 		-- First building at minX, then each subsequent building is spacingX away
 		local numX = math.floor((maxX - minX) / spacingX) + 1
 		local numZ = math.floor((maxZ - minZ) / spacingZ) + 1
@@ -8761,7 +8873,7 @@ local function CalculateBuildDragPositions(startWX, startWZ, endWX, endWZ, build
 				local wz = minZ + row * spacingZ
 
 				-- Snap each position to engine's build grid
-				local snappedX, _, snappedZ = Spring.Pos2BuildPos(buildDefID, wx, spFunc.GetGroundHeight(wx, wz), wz)
+				local snappedX, snappedZ = pools.SnapBuildPos(buildDefID, wx, wz)
 
 				-- Check if this snapped position is too close to a previous one (engine would reject it)
 				local tooClose = false
@@ -8787,8 +8899,8 @@ local function CalculateBuildDragPositions(startWX, startWZ, endWX, endWZ, build
 		local maxZ = math.max(sz, ez)
 
 		-- Buildings need about 2x spacing
-		local spacingX = buildWidth * 2
-		local spacingZ = buildHeight * 2
+		local spacingX = buildWidth * 2 + extraSpacing
+		local spacingZ = buildHeight * 2 + extraSpacing
 		local numX = math.floor((maxX - minX) / spacingX) + 1
 		local numZ = math.floor((maxZ - minZ) / spacingZ) + 1
 
@@ -8800,8 +8912,7 @@ local function CalculateBuildDragPositions(startWX, startWZ, endWX, endWZ, build
 					local wz = minZ + row * spacingZ
 
 					-- Snap each position to engine's build grid
-					local snappedX, _, snappedZ =
-						Spring.Pos2BuildPos(buildDefID, wx, spFunc.GetGroundHeight(wx, wz), wz)
+					local snappedX, snappedZ = pools.SnapBuildPos(buildDefID, wx, wz)
 
 					-- Check if too close to previous
 					local tooClose = false
@@ -8827,19 +8938,8 @@ local function CalculateBuildDragPositions(startWX, startWZ, endWX, endWZ, build
 	return positions
 end
 
--- Helper function to check if a transport can load a target unit
-local function CanTransportLoadUnit(transportUnitID, targetUnitID)
-	if not transportUnitID or not targetUnitID then
-		return false
-	end
-
-	local transportDefID = spFunc.GetUnitDefID(transportUnitID)
-	local targetDefID = spFunc.GetUnitDefID(targetUnitID)
-
-	if not transportDefID or not targetDefID then
-		return false
-	end
-
+-- Helper function to check if a transport can load a target unit (both by unitDefID)
+local function CanTransportLoadUnit(transportDefID, targetDefID)
 	-- Check if transport can carry units (using cache)
 	if not cache.isTransport[transportDefID] or (cache.transportCapacity[transportDefID] or 0) <= 0 then
 		return false
@@ -8852,7 +8952,7 @@ local function CanTransportLoadUnit(transportUnitID, targetUnitID)
 
 	-- Check transport size compatibility (using cache)
 	local transportSize = cache.transportSize[transportDefID]
-	local targetTransportSize = cache.unitTransportSize[targetDefID]
+	local targetTransportSize = (cache.xsizes[targetDefID] or 0) / 8 -- its footprint, which the engine compares
 	if transportSize and targetTransportSize then
 		if targetTransportSize > transportSize then
 			return false
@@ -8879,20 +8979,11 @@ local function CanTransportLoadUnit(transportUnitID, targetUnitID)
 	return true
 end
 
-local function CanSelectedUnitsAttackTarget(selectedUnits, targetUnitID)
-	if not selectedUnits or not targetUnitID then
-		return false
-	end
-
-	local targetDefID = spFunc.GetUnitDefID(targetUnitID)
-	if not targetDefID then
-		return false
-	end
-
+-- selected: Spring.GetSelectedUnitsCounts(). targetDefID: nil for an unidentified radar blip, which can be attacked
+local function CanSelectedUnitsAttackTarget(selected, targetDefID)
 	local targetIsEmpImmune = cache.unEmpableUnit[targetDefID]
-	for i = 1, #selectedUnits do
-		local unitDefID = spFunc.GetUnitDefID(selectedUnits[i])
-		if unitDefID and cache.canAttack[unitDefID] then
+	for unitDefID in pairs(selected) do
+		if cache.canAttack[unitDefID] then
 			if not targetIsEmpImmune or not cache.empOnlyAttacker[unitDefID] then
 				return true
 			end
@@ -8902,7 +8993,168 @@ local function CanSelectedUnitsAttackTarget(selectedUnits, targetUnitID)
 	return false
 end
 
-local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius)
+-- Whether any selected unit's def is in one of the cache's sets
+pools.SelectionHas = function(selected, defSet)
+	for unitDefID in pairs(selected) do
+		if defSet[unitDefID] then
+			return true
+		end
+	end
+	return false
+end
+
+pools.TransportHasRoom = function(unitID, unitDefID)
+	return #(Spring.GetUnitIsTransporting(unitID) or {}) < (cache.transportCapacity[unitDefID] or 0)
+end
+
+pools.SelectedTransportHasRoom = function(transportDefID)
+	for _, unitID in ipairs(Spring.GetSelectedUnitsSorted()[transportDefID] or {}) do
+		if pools.TransportHasRoom(unitID, transportDefID) then
+			return true
+		end
+	end
+	return false
+end
+
+pools.DefaultUnitCommand = function(selected, unitID)
+	local unitDefID = spFunc.GetUnitDefID(unitID)
+	local canReclaim = not cache.unreclaimableUnits[unitDefID] and pools.SelectionHas(selected, cache.canReclaim)
+
+	if not Spring.IsUnitAllied(unitID) then
+		if Spring.GetUnitAllyTeam(unitID) == cache.gaiaAllyTeamID then
+			return CMD.MOVE
+		end
+		if CanSelectedUnitsAttackTarget(selected, unitDefID) then
+			return CMD.ATTACK
+		end
+		return canReclaim and CMD.RECLAIM or CMD.MOVE
+	end
+
+	local isSelected = spFunc.IsUnitSelected(unitID)
+	if isSelected and spFunc.GetSelectedUnitsCount() == 1 then
+		return CMD.MOVE
+	end
+
+	if Spring.GetUnitIsBeingBuilt(unitID) then
+		if pools.SelectionHas(selected, cache.canAssist) then
+			return CMD.REPAIR
+		end
+	else
+		local health, maxHealth = spFunc.GetUnitHealth(unitID)
+		if
+			health
+			and health < maxHealth
+			and not cache.unrepairableUnits[unitDefID]
+			and pools.SelectionHas(selected, cache.canRepair)
+		then
+			return CMD.REPAIR
+		end
+	end
+
+	if cache.isWall[unitDefID] then
+		return canReclaim and CMD.RECLAIM or CMD.MOVE
+	end
+
+	if not Spring.GetUnitIsBeingBuilt(unitID) then
+		for selectedDefID in pairs(selected) do
+			if CanTransportLoadUnit(selectedDefID, unitDefID) and pools.SelectedTransportHasRoom(selectedDefID) then
+				return CMD.LOAD_UNITS
+			end
+		end
+	end
+	if cache.isTransport[unitDefID] and pools.TransportHasRoom(unitID, unitDefID) then
+		for selectedDefID in pairs(selected) do
+			if CanTransportLoadUnit(unitDefID, selectedDefID) then
+				return CMD.LOAD_ONTO
+			end
+		end
+	end
+
+	if not isSelected and pools.SelectionHas(selected, cache.canGuard) then
+		return CMD.GUARD
+	end
+	return CMD.MOVE
+end
+
+pools.DefaultFeatureCommand = function(selected, featureID)
+	local resurrectsTo = Spring.GetFeatureResurrect(featureID)
+	if resurrectsTo and resurrectsTo ~= "" and pools.SelectionHas(selected, cache.canResurrect) then
+		return CMD.RESURRECT
+	end
+	if
+		not cache.unreclaimableFeatures[spFunc.GetFeatureDefID(featureID)]
+		and pools.SelectionHas(selected, cache.canReclaim)
+	then
+		return CMD.RECLAIM
+	end
+	return CMD.MOVE
+end
+
+-- What a right click here orders, like the engine's default command in the world, which knows nothing of the PIP.
+-- Returns the command (nil when nothing is selected) and its target (a unitID, a featureID + Game.maxUnits, or nil
+-- for the ground).
+-- unitID: the unit at the point when the caller has looked already, false when there is none
+pools.ResolveDefaultCommand = function(wx, wz, unitID)
+	local selected = Spring.GetSelectedUnitsCounts()
+	if not selected or not next(selected) then
+		return
+	end
+
+	if unitID == nil then
+		unitID = GetUnitAtPoint(wx, wz)
+	end
+	local cmdID, kind, id, targetID = CMD.MOVE, nil, nil, nil
+	if unitID then
+		kind, id, targetID = "unit", unitID, unitID
+		cmdID = pools.DefaultUnitCommand(selected, unitID)
+	else
+		local featureID = GetFeatureAtPoint(wx, wz)
+		if featureID then
+			kind, id, targetID = "feature", featureID, featureID + Game.maxUnits
+			cmdID = pools.DefaultFeatureCommand(selected, featureID)
+		end
+	end
+
+	-- other widgets change default commands in the world, so here too
+	cmdID = widgetHandler:DefaultCommand(kind, id, cmdID) or cmdID
+
+	if cmdID ~= CMD.MOVE and not Spring.GetCmdDescIndex(cmdID) then
+		cmdID = CMD.MOVE
+	end
+	return cmdID, cmdID ~= CMD.MOVE and targetID or nil
+end
+
+-- What a command aims at when it is given at a point; those not listed go to the ground there
+pools.commandTargets = {
+	[CMD.ATTACK] = "unit",
+	[CMD.MANUALFIRE] = "unit",
+	[CMD.GUARD] = "unit",
+	[CMD.REPAIR] = "unit",
+	[CMD.CAPTURE] = "unit",
+	[CMD.LOAD_UNITS] = "unit",
+	[CMD.LOAD_ONTO] = "unit",
+	[CMD.RECLAIM] = "any",
+	[CMD.RESURRECT] = "feature",
+	[GameCMD.UNIT_SET_TARGET] = "unit",
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = "unit",
+	[GameCMD.MANUAL_LAUNCH] = "unit",
+	[GameCMD.SHARE_UNIT] = "unit",
+}
+
+-- The commands of those that cannot be given to a point on the ground
+pools.needsTarget = {
+	[CMD.GUARD] = true,
+	[CMD.REPAIR] = true,
+	[CMD.CAPTURE] = true,
+	[CMD.LOAD_UNITS] = true,
+	[CMD.LOAD_ONTO] = true,
+	[CMD.RECLAIM] = true,
+	[CMD.RESURRECT] = true,
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = true,
+}
+
+-- targetID: a unitID or featureID + Game.maxUnits, false for the ground, nil to look for one at the point
+local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius, targetID)
 	local alt, ctrl, meta, shift = Spring.GetModKeyState()
 	-- Respect InvertQueueKey setting (same as customformations widget)
 	if Spring.GetInvertQueueKey() then
@@ -8914,39 +9166,32 @@ local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius)
 	end
 	local cmdOpts = GetCmdOpts(alt, ctrl, meta, shift, usingRMB)
 
-	-- For build commands (negative cmdID), don't check for units at the position
-	-- We want to build AT the position, not command any unit that might be there
-	-- Also for PATROL, FIGHT, and unloads, always target ground position instead of units
+	-- An area command has no single target, and a build command goes to the position whatever stands there
+	local isArea = radius and radius > 0
+	local targetKind = not isArea and pools.commandTargets[cmdID]
 	local id = nil
-	if
-		cmdID > 0
-		and cmdID ~= CMD.PATROL
-		and cmdID ~= CMD.FIGHT
-		and cmdID ~= CMD.UNLOAD_UNIT
-		and cmdID ~= CMD.UNLOAD_UNITS
-	then
+	if targetKind and targetID ~= nil then
+		id = targetID or nil
+	elseif targetKind == "unit" then
+		id = GetUnitAtPoint(wx, wz)
+	elseif targetKind == "any" then
 		id = GetIDAtPoint(wx, wz)
+	elseif targetKind == "feature" then
+		local fID = GetFeatureAtPoint(wx, wz)
+		id = fID and fID + Game.maxUnits
+	end
 
-		-- For ATTACK command, only target if it's an enemy unit
-		if id and cmdID == CMD.ATTACK then
-			if Spring.IsUnitAllied(id) then
-				id = nil -- Don't target allied units with ATTACK, use ground position instead
-			end
-		end
+	-- Allied units are no target for these: use the ground instead
+	if
+		id
+		and (cmdID == CMD.ATTACK or cmdID == CMD.MANUALFIRE or cmdID == GameCMD.UNIT_SET_TARGET or cmdID == GameCMD.UNIT_SET_TARGET_NO_GROUND)
+		and Spring.IsUnitAllied(id)
+	then
+		id = nil
+	end
 
-		-- For area RECLAIM command (radius > 0), don't target enemy units
-		if id and cmdID == CMD.RECLAIM and radius and radius > 0 then
-			if not Spring.IsUnitAllied(id) then
-				id = nil -- Don't target enemy units with area RECLAIM
-			end
-		end
-
-		-- For area REPAIR command (radius > 0), don't target enemy units
-		if id and cmdID == CMD.REPAIR and radius and radius > 0 then
-			if not Spring.IsUnitAllied(id) then
-				id = nil -- Don't target enemy units with area REPAIR
-			end
-		end
+	if not id and not isArea and pools.needsTarget[cmdID] then
+		return
 	end
 
 	if id then
@@ -8983,15 +9228,8 @@ local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius)
 		end
 	else
 		if cmdID > 0 then
-			-- For SET_TARGET command, only allow targeting units, not ground
-			local setTargetCmd = GameCMD and GameCMD.UNIT_SET_TARGET_NO_GROUND
-			if setTargetCmd and cmdID == setTargetCmd then
-				-- No unit found at target position, don't issue command
-				return
-			end
-
 			-- Add radius for area commands if provided
-			if radius and radius > 0 then
+			if isArea then
 				-- For area LOAD_UNITS command, give order only to transport units individually
 				if cmdID == CMD.LOAD_UNITS then
 					local selectedUnits = Spring.GetSelectedUnits()
@@ -9067,6 +9305,71 @@ local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius)
 			-- The position should already be snapped from CalculateBuildDragPositions
 			GiveNotifyingOrder(cmdID, { wx, spFunc.GetGroundHeight(wx, wz), wz, Spring.GetBuildFacing() }, cmdOpts)
 		end
+	end
+end
+
+-- Whether a unitID or featureID + Game.maxUnits is still there
+pools.TargetExists = function(id)
+	if id >= Game.maxUnits then
+		return spFunc.ValidFeatureID(id - Game.maxUnits)
+	end
+	return spFunc.ValidUnitID(id)
+end
+
+-- Lets go of a right button drag that loads units, and of the command it made active
+pools.CancelLoadDrag = function()
+	if not interactionState.areaCommandIsTemporary then
+		return
+	end
+	interactionState.areaCommandIsTemporary = false
+	interactionState.areAreaDragging = false
+	local _, cmdID = Spring.GetActiveCommand()
+	if cmdID == CMD.LOAD_UNITS then
+		Spring.SetActiveCommand(0)
+	end
+end
+
+-- Lets go of a right button drag without giving an order
+pools.CancelFormationDrag = function()
+	pools.CancelLoadDrag()
+	if not interactionState.areFormationDragging then
+		return
+	end
+	interactionState.areFormationDragging = false
+	interactionState.formationDragged = false
+	interactionState.formationPathDrawn = false
+	interactionState.formationDragShouldQueue = false
+	WG.pipForceShift = nil
+	if WG.customformations and WG.customformations.CancelFormation then
+		WG.customformations.CancelFormation()
+	end
+end
+
+-- A short right click: the default command at the point pressed. With a command active it only lets go of that
+-- command, except that Attack attacks an enemy there (all as in the world).
+pools.IssueRightClick = function()
+	local wx, wz = interactionState.formationStartWX, interactionState.formationStartWZ
+	local activeCmd = interactionState.formationActiveCmd
+	if activeCmd then
+		local unitID = activeCmd == CMD.ATTACK and GetUnitAtPoint(wx, wz)
+		if unitID and not Spring.IsUnitAllied(unitID) then
+			IssueCommandAtPoint(activeCmd, wx, wz, true, false, nil, unitID)
+			local _, _, _, shift = Spring.GetModKeyState()
+			if shift then
+				interactionState.commandIssuedWithShift = true
+				return
+			end
+		end
+		Spring.SetActiveCommand(0)
+		return
+	end
+
+	local cmdID, targetID = interactionState.formationDefaultCmd, interactionState.formationDefaultTarget
+	if targetID and not pools.TargetExists(targetID) then
+		cmdID, targetID = pools.ResolveDefaultCommand(wx, wz)
+	end
+	if cmdID then
+		IssueCommandAtPoint(cmdID, wx, wz, true, false, nil, targetID or false)
 	end
 end
 
@@ -9285,6 +9588,60 @@ function DisableAutoCameraModes()
 	end
 end
 
+-- Points a PIP that was not pointed anywhere this game at the player's base: the own structure
+-- nearest the cost-weighted middle of them (any own unit without structures), else the start position.
+function FocusCameraOnOwnUnits()
+	if
+		Spring.GetSpectatingState()
+		or interactionState.areTracking
+		or interactionState.trackingPlayerID
+		or miscState.tvEnabled
+	then
+		return
+	end
+	local units = Spring.GetTeamUnits(Spring.GetLocalTeamID()) or {}
+	local xs, zs, costs, count, structures = {}, {}, {}, 0, false
+	for i = 1, #units do
+		local unitDefID = Spring.GetUnitDefID(units[i])
+		local isStructure = cache.isBuilding[unitDefID] == true
+		if isStructure and not structures then
+			structures, count = true, 0 -- a base: only its structures count from here on
+		end
+		if isStructure == structures then
+			local x, _, z = Spring.GetUnitPosition(units[i])
+			if x then
+				count = count + 1
+				xs[count], zs[count], costs[count] = x, z, math.max(cache.unitCost[unitDefID] or 1, 1)
+			end
+		end
+	end
+
+	local focusX, focusZ = miscState.startX, miscState.startZ
+	if count > 0 then
+		local midX, midZ, total = 0, 0, 0
+		for i = 1, count do
+			midX, midZ, total = midX + xs[i] * costs[i], midZ + zs[i] * costs[i], total + costs[i]
+		end
+		midX, midZ = midX / total, midZ / total
+		local nearest = math.huge
+		for i = 1, count do
+			local distSq = (xs[i] - midX) ^ 2 + (zs[i] - midZ) ^ 2
+			if distSq < nearest then
+				nearest, focusX, focusZ = distSq, xs[i], zs[i]
+			end
+		end
+		miscState.cameraPointed = true
+	elseif not focusX or focusX < 0 then
+		return
+	end
+
+	local pipWidth, pipHeight = GetEffectivePipDimensions()
+	local zoom = cameraState.targetZoom
+	cameraState.wcx = ClampCameraAxis(focusX, pipWidth / zoom, mapInfo.mapSizeX, config.mapEdgeMargin)
+	cameraState.wcz = ClampCameraAxis(focusZ, pipHeight / zoom, mapInfo.mapSizeZ, config.mapEdgeMargin)
+	cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz
+end
+
 function ApplyApiCameraTarget(targetWcx, targetWcz, targetZoom, transitionTime, clearTracking)
 	local hasPos = (type(targetWcx) == "number") or (type(targetWcz) == "number")
 	local hasZoom = (type(targetZoom) == "number")
@@ -9304,6 +9661,7 @@ function ApplyApiCameraTarget(targetWcx, targetWcz, targetZoom, transitionTime, 
 	end
 
 	if hasPos then
+		miscState.cameraPointed = true
 		local desiredWcx = (type(targetWcx) == "number") and targetWcx or cameraState.targetWcx
 		local desiredWcz = (type(targetWcz) == "number") and targetWcz or cameraState.targetWcz
 		local pipWidth, pipHeight = GetEffectivePipDimensions()
@@ -9392,8 +9750,12 @@ function TrackPlayerApi(playerID, transitionTime)
 		return false
 	end
 
-	local name, _, isSpec = spFunc.GetPlayerInfo(playerID, false)
-	if not name or isSpec then
+	local name, active, isSpec, _, allyTeamID = spFunc.GetPlayerInfo(playerID, false)
+	if not name or not active or isSpec then
+		return false
+	end
+	-- Enemies don't share their camera with a player
+	if not Spring.GetSpectatingState() and allyTeamID ~= Spring.GetLocalAllyTeamID() then
 		return false
 	end
 
@@ -9401,7 +9763,7 @@ function TrackPlayerApi(playerID, transitionTime)
 	interactionState.trackingPlayerID = playerID
 	interactionState.areTracking = nil
 	cameraState.zoomToCursorActive = false
-	StartApiTransition(transitionTime)
+	StartApiTransition(transitionTime or 0) -- No time given: ease over at the tracking speed
 
 	pipR2T.frameNeedsUpdate = true
 	pipR2T.contentNeedsUpdate = true
@@ -9436,7 +9798,7 @@ function SetInteractionLockedApi(locked)
 		interactionState.areDecreasingZoom = false
 		interactionState.areBoxSelecting = false
 		interactionState.areBoxDeselecting = false
-		interactionState.areFormationDragging = false
+		pools.CancelFormationDrag()
 		interactionState.areBuildDragging = false
 		interactionState.areAreaDragging = false
 		interactionState.leftMousePressed = false
@@ -9510,6 +9872,7 @@ function ZoomOutToFullMapView()
 	cameraState.targetZoom = GetEffectiveZoomMin()
 	cameraState.targetWcx = mapInfo.mapSizeX / 2
 	cameraState.targetWcz = mapInfo.mapSizeZ / 2
+	cameraState.zoomOutSpeed = config.playerTrackingSpeed
 	cameraState.zoomToCursorActive = false
 	pipR2T.frameNeedsUpdate = true
 	pipR2T.contentNeedsUpdate = true
@@ -9567,7 +9930,9 @@ function UpdateDebugCameraSequenceApi(now)
 end
 
 function RegisterPipGlobal(name, func)
-	widgetHandler:RegisterGlobal(name, func)
+	-- (handler = true: this is the handler itself, which takes the owner first. Without it the function
+	-- became a key the handler kept, and with it every PIP ever switched off)
+	widgetHandler:RegisterGlobal(widget, name, func)
 	local globals = miscState.registeredPipGlobals
 	globals[#globals + 1] = name
 end
@@ -9587,13 +9952,24 @@ function RegisterPipGlobalApis(pipApi)
 end
 
 function widget:Initialize()
-	RebuildAllUnitsCache()
+	if not gl.CreateShader then -- no shader support, so just remove the widget itself, especially for headless
+		widgetHandler:RemoveWidget(self)
+		return
+	end
+
+	-- switched on by hand (not loaded with the interface): open, whatever state it was last left in
+	if not isMinimapMode and not widgetHandler.startingUp then
+		uiState.inMinMode = false
+	end
 
 	-- Avoid lazy texture loads stalling the first button-strip draw on hover, and the first projectile
 	-- draw (the atlas load took ~15 ms).
 	drawData.buttonTexturePreloadList = gl.CreateList(function()
 		for i = 1, #buttons do
 			glFunc.Texture(buttons[i].texture)
+			if buttons[i].activeTexture then
+				glFunc.Texture(buttons[i].activeTexture)
+			end
 		end
 		glFunc.Texture(gl4Prim.quadAtlasTexture)
 		glFunc.Texture(false)
@@ -9619,19 +9995,57 @@ function widget:Initialize()
 		glFunc.Texture(false)
 	end)
 
-	local iconTypes = require("gamedata/icontypes")
-	for uDefID, uDef in pairs(UnitDefs) do
+	-- The per-def tables are the same in every PIP: one that already runs hands over its own, which
+	-- leaves the def loops below nothing to read.
+	local shared
+	for n = 0, 4 do
+		local sibling = n ~= pipNumber and WG["pip" .. n]
+		shared = sibling and sibling.GetDefTables and sibling.GetDefTables()
+		if shared then
+			break
+		end
+	end
+	if shared then
+		for name, source in pairs(shared.cache) do
+			local target = cache[name]
+			if target then
+				for defID, value in pairs(source) do
+					target[defID] = value
+				end
+			end
+		end
+		for defID, layer in pairs(shared.unitDefLayer) do
+			gl4Icons.unitDefLayer[defID] = layer
+		end
+		gl4Icons.maxLayer = shared.maxLayer
+		cache.maxUnitRadius, cache.maxIconSize = shared.maxUnitRadius, shared.maxIconSize
+		cache.maxFeatureRadius = shared.maxFeatureRadius
+	end
+
+	local iconTypes = shared and {} or require("gamedata/icontypes")
+	-- customParams, weapons, visuals and damages are new tables on every read: read each once per def
+	for uDefID, uDef in pairs(shared and {} or UnitDefs) do
+		local customParams, weapons, modCategories = uDef.customParams, uDef.weapons, uDef.modCategories
 		cache.xsizes[uDefID] = uDef.xsize * 4
 		cache.zsizes[uDefID] = uDef.zsize * 4
 		cache.radiusSqs[uDefID] = uDef.radius * uDef.radius
-		-- global maxima bound the spatial pre-filter radius in GetUnitAtPoint
-		cache.maxUnitRadius = math.max(cache.maxUnitRadius or 0, uDef.radius or 0)
 		if uDef.isFactory then
 			cache.isFactory[uDefID] = true
 		end
 		if (uDef.buildSpeed or 0) > 0 or uDef.isBuilder or uDef.isFactory then
 			cache.isBuilder[uDefID] = true
 		end
+		-- Factories have these flags from being builders, but can only guard
+		if not uDef.isFactory then
+			cache.canReclaim[uDefID] = uDef.canReclaim or nil
+			cache.canResurrect[uDefID] = uDef.canResurrect or nil
+			cache.canAssist[uDefID] = uDef.canAssist or nil
+			cache.canRepair[uDefID] = uDef.canRepair or nil
+		end
+		cache.canGuard[uDefID] = uDef.canGuard or nil
+		cache.unreclaimableUnits[uDefID] = not uDef.reclaimable or nil
+		cache.unrepairableUnits[uDefID] = not uDef.repairable or nil
+		cache.isWall[uDefID] = customParams.objectify and true or nil
 		if uDef.iconType and iconTypes[uDef.iconType] and iconTypes[uDef.iconType].bitmap then
 			cache.unitIcon[uDefID] = iconTypes[uDef.iconType]
 			cache.maxIconSize = math.max(cache.maxIconSize or 1, iconTypes[uDef.iconType].size or 1)
@@ -9651,7 +10065,6 @@ function widget:Initialize()
 			cache.cantBeTransported[uDefID] = true
 		end
 		cache.unitMass[uDefID] = uDef.mass
-		cache.unitTransportSize[uDefID] = uDef.transportSize
 
 		-- Cache movement properties
 		if uDef.canMove then
@@ -9665,23 +10078,30 @@ function widget:Initialize()
 		elseif uDef.speed == 0 and not uDef.canFly then
 			cache.isPseudoBuilding[uDefID] = true
 		end
-		if string.sub(uDef.name, 1, 7) == "critter" then
-			cache.isCritter[uDefID] = true
+		-- not shown on the map, so no unitpic either when zoomed in
+		local icon = cache.unitIcon[uDefID]
+		if
+			(icon and icon.bitmap == "icons/blank.png")
+			or customParams.decoration
+			or customParams.not_drawn
+			or string.sub(uDef.name, 1, 7) == "critter"
+		then
+			cache.isHidden[uDefID] = true
+		else
+			-- bounds the search in GetUnitAtPoint (an invisible helper unit's empty model has a radius of 17,000)
+			cache.maxUnitRadius = math.max(cache.maxUnitRadius or 0, uDef.radius or 0)
 		end
 		if
-			uDef.customParams
-			and (
-				uDef.customParams.iscommander
-				or uDef.customParams.isdecoycommander
-				or uDef.customParams.isscavcommander
-				or uDef.customParams.isscavdecoycommander
-			)
+			customParams.iscommander
+			or customParams.isdecoycommander
+			or customParams.isscavcommander
+			or customParams.isscavdecoycommander
 		then
 			cache.isCommander[uDefID] = true
-			if uDef.customParams.decoyfor then
+			if customParams.decoyfor then
 				cache.isDecoyCommander[uDefID] = true
 			end
-			if uDef.customParams.isscavcommander or uDef.customParams.isscavdecoycommander then
+			if customParams.isscavcommander or customParams.isscavdecoycommander then
 				cache.isScavCommander[uDefID] = true
 			end
 		end
@@ -9699,9 +10119,9 @@ function widget:Initialize()
 		-- Cache combat properties
 		local hasGroundAttack = false
 		local isEmpOnlyAttacker = false
-		if uDef.weapons and #uDef.weapons > 0 then
+		if weapons and #weapons > 0 then
 			isEmpOnlyAttacker = true
-			for _, weapon in ipairs(uDef.weapons) do
+			for _, weapon in ipairs(weapons) do
 				local weaponDef = WeaponDefs[weapon.weaponDef]
 				if not (weaponDef and weaponDef.paralyzer) then
 					isEmpOnlyAttacker = false
@@ -9712,12 +10132,12 @@ function widget:Initialize()
 		if isEmpOnlyAttacker then
 			cache.empOnlyAttacker[uDefID] = true
 		end
-		if not (uDef.modCategories and uDef.modCategories.empable) then
+		if not (modCategories and modCategories.empable) then
 			cache.unEmpableUnit[uDefID] = true
 		end
-		if uDef.weapons and #uDef.weapons > 0 then
+		if weapons and #weapons > 0 then
 			-- Check if unit has any non-shield weapons
-			for _, weapon in ipairs(uDef.weapons) do
+			for _, weapon in ipairs(weapons) do
 				local weaponDef = WeaponDefs[weapon.weaponDef]
 				if weaponDef and not weaponDef.isShield then
 					cache.canAttack[uDefID] = true
@@ -9737,20 +10157,22 @@ function widget:Initialize()
 		end
 		-- Expensive eco building: non-commander building with high cost (T2+ mex, fusion, etc.)
 		local unitCost = cache.unitCost[uDefID] or 0
-		if uDef.isBuilding and unitCost >= 1000 and not (uDef.customParams and uDef.customParams.iscommander) then
+		if uDef.isBuilding and unitCost >= 1000 and not customParams.iscommander then
 			cache.isExpensiveEco[uDefID] = true
 		end
 	end
 
-	for fDefID, fDef in pairs(FeatureDefs) do
+	for fDefID, fDef in pairs(shared and {} or FeatureDefs) do
 		if fDef.modelname == "" then
 			cache.noModelFeatures[fDefID] = true
 		end
 		if fDef.reclaimable ~= nil and not fDef.reclaimable then
 			cache.unreclaimableFeatures[fDefID] = true
 		end
-		local fx, fz = 8 * fDef.xsize, 8 * fDef.zsize
+		-- half the footprint, corner included
+		local fx, fz = 4 * fDef.xsize, 4 * fDef.zsize
 		cache.featureRadiusSqs[fDefID] = fx * fx + fz * fz
+		cache.maxFeatureRadius = math.max(cache.maxFeatureRadius or 0, math.sqrt(fx * fx + fz * fz))
 	end
 
 	-- Initialize LOS texture (a fraction of map size)
@@ -9792,6 +10214,20 @@ function widget:Initialize()
 	else
 		shaders.losShowRadarLoc = gl.GetUniformLocation(shaders.los, "showRadar")
 	end
+
+	-- only with the fog of war widget around; without it the pass never draws
+	shaders.shroud = gl.CreateShader(shaders.shroudCode)
+	if shaders.shroud then
+		shaders.shroudLoc = gl.GetUniformLocation(shaders.shroud, "shroud")
+		shaders.shroudEdgeLoc = gl.GetUniformLocation(shaders.shroud, "edge")
+		shaders.shroudCloudLoc = gl.GetUniformLocation(shaders.shroud, "cloud")
+		shaders.shroudFlowLoc = gl.GetUniformLocation(shaders.shroud, "flow")
+		shaders.shroudDriftLoc = gl.GetUniformLocation(shaders.shroud, "drift")
+	else
+		Spring.Echo("PIP: Failed to compile shroud shader: " .. (gl.GetShaderLog() or "no log"))
+	end
+
+	shaders.CreateMapMarker()
 
 	-- Initialize decal overlay shaders + GL4 quad VBO
 	if pipUseGeometryShader then
@@ -9912,7 +10348,8 @@ function widget:Initialize()
 	-- Localize weapon data for performance
 	-- Default missile colors fallback (wDefID 0)
 	cache.missileColors[0] = { 0.88, 0.88, 0.84, 0.92, 0.92, 0.88, 0.82, 0.82, 0.78, 1.0, 0.7, 0.3 }
-	for wDefID, wDef in pairs(WeaponDefs) do
+	for wDefID, wDef in pairs(shared and {} or WeaponDefs) do
+		local visuals, damages = wDef.visuals, wDef.damages
 		-- Check weapon type
 		if wDef.type == "BeamLaser" then
 			cache.weaponIsLaser[wDefID] = true
@@ -9954,26 +10391,26 @@ function widget:Initialize()
 		then
 			cache.weaponHistoryLog[wDefID] = true
 		elseif wType == "BeamLaser" then
-			local thick = (wDef.visuals and wDef.visuals.thickness) or 0
-			local dmg = (wDef.damages and wDef.damages[0]) or 0
+			local thick = (visuals and visuals.thickness) or 0
+			local dmg = (damages and damages[0]) or 0
 			if thick >= 2.5 or dmg >= 150 then
 				cache.weaponHistoryBeam[wDefID] = true
 			end
 		end
 
 		-- Get weapon thickness
-		if wDef.visuals and wDef.visuals.thickness then
-			cache.weaponThickness[wDefID] = math.max(1, math.min(8, wDef.visuals.thickness))
+		if visuals and visuals.thickness then
+			cache.weaponThickness[wDefID] = math.max(1, math.min(8, visuals.thickness))
 		else
 			cache.weaponThickness[wDefID] = math.max(1, math.min(8, (wDef.size or 1) * 0.5))
 		end
 
 		-- Get weapon color
-		if wDef.visuals and wDef.visuals.colorR then
+		if visuals and visuals.colorR then
 			cache.weaponColor[wDefID] = {
-				wDef.visuals.colorR,
-				wDef.visuals.colorG or 0,
-				wDef.visuals.colorB or 0,
+				visuals.colorR,
+				visuals.colorG or 0,
+				visuals.colorB or 0,
 			}
 		elseif wDef.rgbColor then
 			-- Parse rgbColor table {r, g, b}
@@ -10010,7 +10447,7 @@ function widget:Initialize()
 		end
 
 		-- Check if weapon is paralyze damage
-		if wDef.damages and wDef.damages.paralyzeDamageTime and wDef.damages.paralyzeDamageTime > 0 then
+		if damages and damages.paralyzeDamageTime and damages.paralyzeDamageTime > 0 then
 			cache.weaponIsParalyze[wDefID] = true
 		end
 
@@ -10058,6 +10495,21 @@ function widget:Initialize()
 				-- Generic cannon with a cegTag: subtle warm trail
 				cache.weaponPlasmaTrailColor[wDefID] = { 0.7, 0.5, 0.25 }
 			end
+		end
+	end
+
+	-- every table the def loops filled: nothing else in the cache holds anything this early
+	miscState.defTables = {
+		cache = {},
+		unitDefLayer = gl4Icons.unitDefLayer,
+		maxLayer = gl4Icons.maxLayer,
+		maxUnitRadius = cache.maxUnitRadius,
+		maxIconSize = cache.maxIconSize,
+		maxFeatureRadius = cache.maxFeatureRadius,
+	}
+	for name, value in pairs(cache) do
+		if type(value) == "table" and next(value) ~= nil then
+			miscState.defTables.cache[name] = value
 		end
 	end
 
@@ -10162,20 +10614,8 @@ function widget:Initialize()
 			-- Zoom out to cover most of the map
 			cameraState.zoom = 0.1
 			cameraState.targetZoom = 0.1
-		elseif (not cameraState.wcx or not cameraState.wcz) and miscState.startX and miscState.startX >= 0 then
-			-- Only set camera position if not already loaded from config (for players)
-			-- Set zoom to 0.5 for players
-			cameraState.zoom = 0.5
-			cameraState.targetZoom = 0.5
-			-- Apply map margin limits to start position
-			local pipWidth, pipHeight = GetEffectivePipDimensions()
-			local visibleWorldWidth = pipWidth / cameraState.zoom
-			local visibleWorldHeight = pipHeight / cameraState.zoom
-			cameraState.wcx =
-				ClampCameraAxis(miscState.startX, visibleWorldWidth, mapInfo.mapSizeX, config.mapEdgeMargin)
-			cameraState.wcz =
-				ClampCameraAxis(miscState.startZ, visibleWorldHeight, mapInfo.mapSizeZ, config.mapEdgeMargin)
-			cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz -- Initialize targets
+		elseif not miscState.cameraPointed and not isMinimapMode then
+			FocusCameraOnOwnUnits()
 		end
 	end
 
@@ -10237,9 +10677,26 @@ function widget:Initialize()
 		pipR2T.contentMaskLastWidth = -1
 		UpdateGuishaderBlur()
 	end
+	-- a look registered for every PIP is this one's from its first frame
+	if WG.pipViewFactory then
+		pipApi.setView(WG.pipViewFactory)
+	end
 	pipApi.IsAbove = function(mx, my)
 		return widget:IsAbove(mx, my)
 	end
+	-- Shared by the PIPs: whether any of them covers a point (the info panel looks at nothing behind it then)
+	WG.guiPip = WG.guiPip
+		or {
+			IsAbove = function(mx, my)
+				for n = 0, 4 do
+					local pip = WG["pip" .. n]
+					if pip and pip.IsAbove and pip.IsAbove(mx, my) then
+						return true
+					end
+				end
+				return false
+			end,
+		}
 	pipApi.ForceUpdate = function()
 		pipR2T.contentNeedsUpdate = true
 	end
@@ -10355,64 +10812,12 @@ function widget:Initialize()
 	pipApi.GetGhostBuildings = function()
 		return ghostBuildings
 	end
-	pipApi.getDrawCommandFX = function()
-		return config.drawCommandFX
+	pipApi.GetDefTables = function()
+		return miscState.defTables
 	end
-	pipApi.setDrawCommandFX = function(value)
-		config.drawCommandFX = value
-		pipR2T.unitsNeedsUpdate = true
-	end
+	pipApi.ResolveDefaultCommand = pools.ResolveDefaultCommand
 	for name, fn in pairs(miscState.hist.api) do
 		pipApi[name] = fn
-	end
-	pipApi.getDrawNanoStreams = function()
-		return config.drawNanoStreams
-	end
-	pipApi.setDrawNanoStreams = function(value)
-		config.drawNanoStreams = value
-		gl4Prim.nanoStreams.lastScanFrame = -1000
-		pipR2T.unitsNeedsUpdate = true
-	end
-	pipApi.getNanoStreamReflectUsage = function()
-		return config.nanoStreamReflectUsage
-	end
-	pipApi.setNanoStreamReflectUsage = function(value)
-		config.nanoStreamReflectUsage = value
-		gl4Prim.nanoStreams.lastScanFrame = -1000
-		pipR2T.unitsNeedsUpdate = true
-	end
-	pipApi.getShowMapDrawings = function()
-		return config.showMapDrawings
-	end
-	pipApi.setShowMapDrawings = function(value)
-		config.showMapDrawings = value
-		if not value then
-			local pool = miscState.mapLinePool
-			for i = #miscState.mapLines, 1, -1 do
-				pool[#pool + 1] = miscState.mapLines[i]
-				miscState.mapLines[i] = nil
-			end
-			miscState.mapLineOverwriteIndex = 1
-			gl4Prim.mapLines.count = 0
-		end
-		miscState.mapLinesDirty = true
-		miscState.mapLinesNextUpdateTime = 0
-	end
-	pipApi.getMapDrawingDuration = function()
-		return config.mapDrawingDuration
-	end
-	pipApi.getIconScale = function()
-		return config.iconScale
-	end
-	pipApi.setIconScale = function(value)
-		config.iconScale = tonumber(value) or 1
-		pipR2T.contentNeedsUpdate = true
-		pipR2T.unitsNeedsUpdate = true
-	end
-	pipApi.setMapDrawingDuration = function(value)
-		config.mapDrawingDuration = math.max(0.1, tonumber(value) or 12)
-		miscState.mapLinesDirty = true
-		miscState.mapLinesNextUpdateTime = 0
 	end
 	pipApi.getAltKeyRequiredForZoom = function()
 		return config.altKeyRequiredForZoom
@@ -10459,22 +10864,16 @@ end
 -- minimap one the minimap's as well
 function widget:SettingChanged(key, value)
 	local pipApi = WG["pip" .. pipNumber]
-	if pipApi then
-		if key == "PipAltKeyRequiredForZoom" then
-			pipApi.setAltKeyRequiredForZoom(value == 1)
-		elseif key == "PipDrawCommandFX" then
-			pipApi.setDrawCommandFX(value == 1)
-		elseif key == "PipDrawNanoStreams" then
-			pipApi.setDrawNanoStreams(value == 1)
-		elseif key == "PipNanoStreamReflectUsage" then
-			pipApi.setNanoStreamReflectUsage(value == 1)
-		elseif key == "PipShowMapDrawings" then
-			pipApi.setShowMapDrawings(value == 1)
-		elseif key == "PipMapDrawingDuration" then
-			pipApi.setMapDrawingDuration(value)
-		elseif key == "PipIconScale" then
-			pipApi.setIconScale(value)
-		end
+	if pipApi and key == "PipAltKeyRequiredForZoom" then
+		pipApi.setAltKeyRequiredForZoom(value == 1)
+	end
+	if key == "MinimapIconScale" or key == "UnitIconScaleUI" then
+		gl4Icons.iconScaleExpiry = 0 -- re-read now instead of within the cache's second
+		pipR2T.contentNeedsUpdate = true
+		pipR2T.unitsNeedsUpdate = true
+	end
+	if key == "PipMinimapUnits" then
+		config.minimapShowUnits = value == 1
 	end
 	if not isMinimapMode then
 		return
@@ -10495,6 +10894,8 @@ end
 function widget:ViewResize()
 	font = WG.fonts.getFont(2)
 	ui.font = font
+	-- the commander names: the heavy outline of the Commander Name Tags widget's font
+	miscState.nameFont = WG.fonts.getFont(2, 1, 0.17, 10)
 	render.uiScale = Spring.GetConfigFloat("ui_scale", 1)
 
 	local oldVsx, oldVsy = render.vsx, render.vsy
@@ -10946,10 +11347,7 @@ function widget:PlayerChanged(playerID)
 	miscState.mapLinesDirty = true
 
 	-- Prune tracked-player selection cache for players that no longer exist.
-	local activePlayers = {}
-	for _, pID in ipairs(Spring.GetPlayerList()) do
-		activePlayers[pID] = true
-	end
+	local activePlayers = table.toSet(Spring.GetPlayerList())
 	for pID in pairs(trackedPlayerSelections) do
 		if not activePlayers[pID] then
 			trackedPlayerSelections[pID] = nil
@@ -10958,6 +11356,10 @@ function widget:PlayerChanged(playerID)
 	end
 
 	-- Keep tracking even if fullview is disabled - tracking will resume when fullview is re-enabled
+end
+
+function widget:SelectionChanged()
+	miscState.pausedChange = true
 end
 
 function widget:SelectedUnitsClear(playerID)
@@ -11055,6 +11457,49 @@ function widget:SelectedUnitsBatchUpdate(playerID, addUnits, addCount, remUnits,
 	trackedPlayerSelectionSeeded[playerID] = true
 end
 
+-- The minimap shows the whole map too, so a separate window only takes up space once the game is decided
+function miscState.MinimizeForGameEnd()
+	if not config.minimizeOnGameOver or isMinimapMode or miscState.gameEndMinimized then
+		return
+	end
+	if uiState.inMinMode then
+		miscState.gameEndMinimized = true
+	else
+		miscState.minimizePending = true
+	end
+end
+
+-- The last opponents are gone: their units blow up for a while before GameOver comes
+function widget:TeamDied(teamID)
+	local modOptions = Spring.GetModOptions()
+	if modOptions.deathmode == "neverend" or tostring(modOptions.editor_sandbox or "") == "1" then
+		return
+	end
+	local diedAllyTeam = Spring.GetTeamAllyTeamID(teamID)
+	local gaiaAllyTeam = Spring.GetTeamAllyTeamID(Spring.GetGaiaTeamID())
+	if diedAllyTeam == gaiaAllyTeam then
+		return
+	end
+	local alive = 0
+	for _, allyTeamID in ipairs(Spring.GetAllyTeamList()) do
+		if allyTeamID ~= gaiaAllyTeam then
+			for _, otherID in ipairs(Spring.GetTeamList(allyTeamID)) do
+				-- the engine marks teamID dead only after this callin
+				if otherID ~= teamID and not select(3, Spring.GetTeamInfo(otherID, false)) then
+					if allyTeamID == diedAllyTeam then
+						return
+					end
+					alive = alive + 1
+					break
+				end
+			end
+		end
+	end
+	if alive <= 1 then
+		miscState.MinimizeForGameEnd()
+	end
+end
+
 function widget:GameOver()
 	-- Disable LOS view on game over (spectators get full view, LOS filtering is no longer useful)
 	if state.losViewEnabled then
@@ -11086,6 +11531,8 @@ function widget:GameOver()
 	miscState.gameOverZoomingOut = true
 	miscState.isGameOver = true
 
+	miscState.MinimizeForGameEnd()
+
 	-- Clear takeable teams cache so icons stop blinking (no one can take units after game over)
 	miscState.cachedTakeableTeams = {}
 
@@ -11095,14 +11542,13 @@ function widget:GameOver()
 end
 
 function widget:Shutdown()
+	pools.CancelFormationDrag()
 	local histStore = miscState.hist.store
 	if histStore and histStore.feeder == pipNumber then
 		histStore.feeder = nil
 	end
-	-- Check if another PIP instance is still running.
-	-- Deleting GL resources (atlas, shaders, VBOs, display lists) while another PIP instance
-	-- is active can corrupt the engine's internal resource tracking, causing "opaque squares"
-	-- for unit icons in the surviving PIP. Defer GPU resource cleanup if another PIP is alive.
+	-- Another running PIP keeps what they share: the rewind store and WG.guiPip.
+	-- All GL objects are this instance's own ($icons is the engine's).
 	local anotherPipActive = false
 	for n = 0, 4 do
 		if n ~= pipNumber and WG["pip" .. n] then
@@ -11113,60 +11559,56 @@ function widget:Shutdown()
 
 	miscState.hist.Save()
 	if not anotherPipActive then
-		-- Safe to clean up all GPU resources — we're the last PIP instance
 		WG.pipHistoryStore = nil
-		DestroyGL4Icons()
-		DestroyGL4Primitives()
-		DestroyGL4Decals()
+	end
+	DestroyGL4Icons()
+	DestroyGL4Primitives()
+	DestroyGL4Decals()
 
-		gl.DeleteList(drawData.unitOutlineList)
-		gl.DeleteList(drawData.radarDotList)
-		if drawData.buttonTexturePreloadList then
-			gl.DeleteList(drawData.buttonTexturePreloadList)
-		end
-		if pipR2T.featuresTex then
-			gl.DeleteTexture(pipR2T.featuresTex)
-			pipR2T.featuresTex = nil
-		end
-		if shaders.los then
-			gl.DeleteShader(shaders.los)
-			shaders.los = nil
-			shaders.losShowRadarLoc = nil
-		end
-
-		if shaders.minimapShading then
-			gl.DeleteShader(shaders.minimapShading)
-			shaders.minimapShading = nil
-		end
-
-		if shaders.water then
-			gl.DeleteShader(shaders.water)
-			shaders.water = nil
-			shaders.waterLocs = nil
-		end
-
-		if shaders.decal then
-			gl.DeleteShader(shaders.decal)
-			shaders.decal = nil
-		end
-		if shaders.decalGS then
-			gl.DeleteShader(shaders.decalGS)
-			shaders.decalGS = nil
-		end
-
-		if shaders.decalBlit then
-			gl.DeleteShader(shaders.decalBlit)
-			shaders.decalBlit = nil
-		end
-	else
-		-- Another PIP is still active — only disable GL4 flag (don't delete GPU resources)
-		-- The orphaned resources will be freed when the last PIP shuts down or the game ends
-		gl4Icons.enabled = false
-		gl4Prim.enabled = false
-		gl4Prim.nanoStreams.enabled = false
+	gl.DeleteList(drawData.unitOutlineList)
+	gl.DeleteList(drawData.radarDotList)
+	if drawData.buttonTexturePreloadList then
+		gl.DeleteList(drawData.buttonTexturePreloadList)
+	end
+	if shaders.los then
+		gl.DeleteShader(shaders.los)
+		shaders.los = nil
+		shaders.losShowRadarLoc = nil
+	end
+	if shaders.shroud then
+		gl.DeleteShader(shaders.shroud)
+		shaders.shroud = nil
+	end
+	if shaders.mapMarker then
+		gl.DeleteShader(shaders.mapMarker)
+		shaders.mapMarker = nil
 	end
 
-	-- R2T textures are per-instance and safe to always delete
+	if shaders.minimapShading then
+		gl.DeleteShader(shaders.minimapShading)
+		shaders.minimapShading = nil
+	end
+
+	if shaders.water then
+		gl.DeleteShader(shaders.water)
+		shaders.water = nil
+		shaders.waterLocs = nil
+	end
+
+	if shaders.decal then
+		gl.DeleteShader(shaders.decal)
+		shaders.decal = nil
+	end
+	if shaders.decalGS then
+		gl.DeleteShader(shaders.decalGS)
+		shaders.decalGS = nil
+	end
+
+	if shaders.decalBlit then
+		gl.DeleteShader(shaders.decalBlit)
+		shaders.decalBlit = nil
+	end
+
 	if pipR2T.contentTex then
 		gl.DeleteTexture(pipR2T.contentTex)
 		pipR2T.contentTex = nil
@@ -11175,6 +11617,20 @@ function widget:Shutdown()
 		gl.DeleteTexture(pipR2T.unitsTex)
 		pipR2T.unitsTex = nil
 	end
+	if pipR2T.featuresTex then
+		gl.DeleteTexture(pipR2T.featuresTex)
+		pipR2T.featuresTex = nil
+	end
+	if pipR2T.rulerTex then
+		gl.DeleteTexture(pipR2T.rulerTex)
+		pipR2T.rulerTex = nil
+	end
+	for _, dlists in pairs(render.mapRulerMarkDlists) do
+		for _, dlist in pairs(dlists) do
+			gl.DeleteList(dlist)
+		end
+	end
+	render.mapRulerMarkDlists = {}
 
 	-- Clean up content mask dlist
 	if pipR2T.contentMaskDlist then
@@ -11187,6 +11643,10 @@ function widget:Shutdown()
 		gl.DeleteTexture(pipR2T.losTex)
 		pipR2T.losTex = nil
 	end
+	if pools.cornerUnitsTex then
+		gl.DeleteTexture(pools.cornerUnitsTex)
+		pools.cornerUnitsTex = nil
+	end
 
 	-- Clean up decal overlay texture
 	if pipR2T.decalTex then
@@ -11197,8 +11657,8 @@ function widget:Shutdown()
 	-- Clean up the interface's GL objects and blur
 	pipView.Release()
 
-	-- Restore minimap if we were in minimap mode
-	if isMinimapMode then
+	-- Restore the minimap, if Initialize got as far as replacing it: the Minimap widget needs slave mode
+	if isMinimapMode and miscState.oldMinimapGeometry then
 		-- Release the engine minimap from slave mode
 		gl.SlaveMiniMap(false)
 		-- Restore original icon scale if engine fallback was active
@@ -11212,9 +11672,7 @@ function widget:Shutdown()
 		if miscState.oldMinimapMinimized == 0 then
 			Spring.SendCommands("minimap minimize 0")
 		end
-		if miscState.oldMinimapGeometry then
-			Spring.SendCommands("minimap geometry " .. miscState.oldMinimapGeometry)
-		end
+		Spring.SendCommands("minimap geometry " .. miscState.oldMinimapGeometry)
 		-- Restore original MiniMapDrawPings
 		if miscState.oldMinimapDrawPings then
 			Spring.SetConfigInt("MiniMapDrawPings", miscState.oldMinimapDrawPings)
@@ -11241,10 +11699,14 @@ function widget:Shutdown()
 	-- Clean up API (must happen AFTER the anotherPipActive check above)
 	local globals = miscState.registeredPipGlobals
 	for i = 1, #globals do
-		widgetHandler:DeregisterGlobal(globals[i])
+		widgetHandler:DeregisterGlobal(widget, globals[i])
 		globals[i] = nil
 	end
 	WG["pip" .. pipNumber] = nil
+	pools.ClearInfoHover()
+	if not anotherPipActive then
+		WG.guiPip = nil
+	end
 	if isMinimapMode then
 		WG.pip_minimap = nil
 		WG.minimap = nil
@@ -11464,6 +11926,8 @@ function widget:SetConfigData(data)
 			cameraState.wcz = data.wcz
 		end
 		cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz -- Initialize targets from config
+		-- a spot saved in another game says nothing about this one: Initialize picks a new one
+		miscState.cameraPointed = isSameGame == true
 
 		-- Validate zoom level (must be between 0 and zoomMax)
 		if data.zoom and isValidNumber(data.zoom, 0, GetEffectiveZoomMax()) then
@@ -11513,18 +11977,15 @@ function widget:SetConfigData(data)
 	if data.engineMinimapFallbackThreshold ~= nil then
 		config.engineMinimapFallbackThreshold = data.engineMinimapFallbackThreshold
 	end
-	if data.tvEnabled ~= nil then
-		-- Only restore TV mode if we're a spectator (or tvModeSpectatorsOnly is off)
-		if data.tvEnabled and config.tvModeSpectatorsOnly and not Spring.GetSpectatingState() then
-			miscState.tvEnabled = false
-		else
-			miscState.tvEnabled = data.tvEnabled
-			if miscState.tvEnabled then
-				pipTV.camera.active = true
-				pipTV.director.idle = true
-				pipTV.director.lastOverviewTime = os.clock()
-			end
-		end
+	-- TV mode only survives a /luaui reload of the same game (frame 0: the same replay watched again)
+	miscState.tvEnabled = data.tvEnabled == true
+		and isSameGame == true
+		and gameFrame > 0
+		and (not config.tvModeSpectatorsOnly or Spring.GetSpectatingState())
+	if miscState.tvEnabled then
+		pipTV.camera.active = true
+		pipTV.director.idle = true
+		pipTV.director.lastOverviewTime = os.clock()
 	end
 	--if data.unitpicZoomThreshold then config.unitpicZoomThreshold = data.unitpicZoomThreshold end
 
@@ -11555,11 +12016,12 @@ function widget:SetConfigData(data)
 		ghostBuildings = data.ghostBuildings
 	end
 
-	if Spring.GetGameFrame() > 0 or isSameGame then
+	-- Tracking and LOS view only hold in the game they were saved in (unit and player IDs are reused)
+	if isSameGame then
 		interactionState.areTracking = data.areTracking
 
-		-- Restore player tracking if same game and player still exists
-		if data.trackingPlayerID and isSameGame then
+		-- Restore player tracking if the player still exists
+		if data.trackingPlayerID then
 			local playerName = spFunc.GetPlayerInfo(data.trackingPlayerID, false)
 			if playerName then
 				-- Restore the tracking - validation happens in UpdatePlayerTracking
@@ -11569,18 +12031,15 @@ function widget:SetConfigData(data)
 			end
 		end
 
-		-- Restore LOS view state only if same game
-		if isSameGame then
-			if data.losViewEnabled ~= nil then
-				state.losViewEnabled = data.losViewEnabled
-			end
-			if data.losViewAllyTeam ~= nil then
-				state.losViewAllyTeam = data.losViewAllyTeam
-			end
-			if state.losViewEnabled then
-				pipR2T.losNeedsUpdate = true
-				pipR2T.frameNeedsUpdate = true
-			end
+		if data.losViewEnabled ~= nil then
+			state.losViewEnabled = data.losViewEnabled
+		end
+		if data.losViewAllyTeam ~= nil then
+			state.losViewAllyTeam = data.losViewAllyTeam
+		end
+		if state.losViewEnabled then
+			pipR2T.losNeedsUpdate = true
+			pipR2T.frameNeedsUpdate = true
 		end
 	end
 	cameraState.targetZoom = cameraState.zoom
@@ -11752,7 +12211,6 @@ local function DrawCommandFXOverlay()
 	end
 
 	local useGL4 = gl4Prim.enabled
-	local resScale = render.contentScale or 1
 	local now = wallClockTime -- Use wall-clock time so FX fades even when paused
 
 	local baseDuration = config.commandFXDuration
@@ -11799,7 +12257,7 @@ local function DrawCommandFXOverlay()
 					end
 				end
 
-				GL4AddNormLine(fx.unitX, fx.unitZ, fx.targetX, fx.targetZ, r, g, b, alpha, r, g, b, alpha)
+				GL4AddNormLine(fx.unitX, fx.unitZ, fx.targetX, fx.targetZ, r, g, b, alpha)
 			end
 		end
 
@@ -11818,7 +12276,7 @@ local function DrawCommandFXOverlay()
 			GL4SetPrimUniforms(gl4Prim.lineShader, gl4Prim.lineUniformLocs)
 			local ln = gl4Prim.normLines
 			ln.vbo:Upload(ln.data, nil, 0, 1, ln.count * gl4Prim.LINE_STEP)
-			glFunc.LineWidth(1.0 * resScale)
+			glFunc.LineWidth(gl4Prim.CommandLineWidth())
 			ln.vao:DrawArrays(GL.LINES, ln.count)
 			glFunc.LineWidth(1.0)
 			gl.UseShader(0)
@@ -11828,8 +12286,57 @@ local function DrawCommandFXOverlay()
 	end
 end
 
+-- Reads where a unit's orders lead (one call per order, GetUnitCommands would make a table for each)
+function cmdQueueCache.Refresh(unitID, route, maxOrders)
+	route.stale = false
+	local n = 0
+	local unitTeam = spFunc.GetUnitTeam(unitID)
+	-- Skip gaia units, and AI units (always for scav/raptor, optionally for other AI)
+	if
+		unitTeam ~= gaiaTeamID
+		and not scavRaptorTeams[unitTeam]
+		and not (config.hideAICommands and aiTeams[unitTeam])
+	then
+		local maxUnits = Game.maxUnits or 32000 -- features are encoded as featureID + maxUnits
+		for i = 1, maxOrders do
+			local cmdID, _, _, p1, p2, p3, p4, p5, p6 = spFunc.GetUnitCurrentCommand(unitID, i)
+			if not cmdID then
+				break
+			end
+			local x, z, _
+			if cmdID == CMD.MOVE or (p3 and not p5) then -- a position, with or without a radius
+				x, z = p1, p3
+			elseif p5 and not p6 then -- a target, then the area it was picked from
+				if p1 > 0 and p1 < 1000000 then
+					x, _, z = spFunc.GetUnitPosition(p1)
+				else
+					x, z = p2, p4
+				end
+			elseif p1 and not p2 then -- a target
+				if p1 >= maxUnits then
+					x, _, z = spFunc.GetFeaturePosition(p1 - maxUnits)
+				else
+					x, _, z = spFunc.GetUnitPosition(p1)
+				end
+			end
+			if x and z then
+				n = n + 1
+				local point = route[n]
+				if not point then
+					point = {}
+					route[n] = point
+				end
+				point[1], point[2], point[3] = x, z, cmdID
+			end
+		end
+	end
+	route.n = n
+end
+
 local function DrawCommandQueuesOverlay(cachedSelectedUnits)
 	tracy.ZoneBeginN("W:PIP:CommandQueues")
+	cmdQueueCache.counter = cmdQueueCache.counter + 1 -- also without units: a route not shown last time is read again
+	cmdQueueCache.pending = false
 	-- Check if Shift+Space (meta) is held to show all visible units
 	local alt, ctrl, meta, shift = Spring.GetModKeyState()
 	local showAllUnits = shift and meta
@@ -11884,126 +12391,50 @@ local function DrawCommandQueuesOverlay(cachedSelectedUnits)
 		return
 	end
 
-	local resScale = render.contentScale or 1
 	local useGL4Commands = gl4Prim.enabled
-	local maxUnits = Game.maxUnits or 32000 -- Features encoded as featureID + maxUnits
 
-	-- ========================================================================
-	-- Waypoint cache: only call GetUnitCommands every CMD_CACHE_INTERVAL frames
-	-- GetUnitCommands allocates ~60 tables per unit per call (outer + cmd + params),
-	-- causing massive GC pressure. We cache the extracted positions/cmdIDs and
-	-- only refresh periodically or when the unit list changes.
-	-- ========================================================================
-	cmdQueueCache.counter = cmdQueueCache.counter + 1
+	local counter = cmdQueueCache.counter
+	local routes = cmdQueueCache.waypoints
 
-	-- Periodically prune wpCache entries for dead units (~every 5 seconds at 60fps)
-	if cmdQueueCache.counter % 300 == 0 then
-		local wpCache = cmdQueueCache.waypoints
-		for uID in pairs(wpCache) do
+	-- Periodically prune routes of dead units (~every 5 seconds at 60fps)
+	if counter % 300 == 0 then
+		for uID in pairs(routes) do
 			if not spFunc.GetUnitPosition(uID) then
-				wpCache[uID] = nil
+				routes[uID] = nil
 			end
 		end
 	end
 
-	-- Quick hash to detect unit list changes: unitCount + first/last unitIDs
-	local unitHash = unitCount
-	if unitCount > 0 then
-		unitHash = unitHash + unitsToShow[1]
-	end
-	if unitCount > 1 then
-		unitHash = unitHash + unitsToShow[unitCount]
-	end
-	if unitCount > 2 then
-		unitHash = unitHash + unitsToShow[math.floor(unitCount / 2)]
-	end
-
-	-- Rolling refresh: refresh a rotating batch each frame to avoid GC spikes
-	-- from GetUnitCommands. With 50 units and batch=12, the full list cycles
-	-- in ~5 frames while still avoiding a full queue scan every render.
-	local hashChanged = (unitHash ~= cmdQueueCache.lastUnitHash)
-	cmdQueueCache.lastUnitHash = unitHash
-
-	local refreshLimit = math.min(unitCount, 300)
-	-- Full refresh on selection change; otherwise use the bounded rolling batch.
-	local batchSize = hashChanged and refreshLimit or math.min(config.commandQueueRefreshBatchSize, refreshLimit)
-	local counter = cmdQueueCache.counter
-	local batchStart = hashChanged and 1 or ((counter * batchSize) % refreshLimit) + 1
-	local batchEnd = math.min(batchStart + batchSize - 1, refreshLimit)
-	-- Fetch fewer commands per unit when many units are shown
-	local cmdsToFetch = unitCount > 20 and 15 or 30
-
 	do
-		tracy.ZoneBeginN("W:PIP:CommandQueues:GetUnitCommands")
-		local wpCache = cmdQueueCache.waypoints
-		for i = batchStart, batchEnd do
+		tracy.ZoneBeginN("W:PIP:CommandQueues:Refresh")
+		-- Fetch fewer orders per unit when many units are shown
+		local maxOrders = unitCount > 20 and 15 or 30
+		local budget = cmdQueueCache.REFRESH_LIMIT
+		for i = 1, unitCount do
 			local uID = unitsToShow[i]
-			local unitTeam = spFunc.GetUnitTeam(uID)
-			-- Skip gaia units, and skip AI units (always for scav/raptor, optionally for other AI)
-			if
-				unitTeam ~= gaiaTeamID
-				and not scavRaptorTeams[unitTeam]
-				and not (config.hideAICommands and aiTeams[unitTeam])
-			then
-				local commands = spFunc.GetUnitCommands(uID, cmdsToFetch)
-				local cached = wpCache[uID]
-				if not cached then
-					cached = { n = 0 }
-					wpCache[uID] = cached
-				end
-				local wpCount = 0
-				if commands then
-					for j = 1, #commands do
-						local cmd = commands[j]
-						local cmdX, cmdZ
-						local params = cmd.params
-						if params then
-							local paramCount = #params
-							if paramCount == 3 or cmd.id == 10 then
-								cmdX, cmdZ = params[1], params[3]
-							elseif paramCount == 4 then
-								cmdX, cmdZ = params[1], params[3]
-							elseif paramCount == 5 then
-								if params[1] > 0 and params[1] < 1000000 then
-									local tx, _, tz = spFunc.GetUnitPosition(params[1])
-									if tx then
-										cmdX, cmdZ = tx, tz
-									end
-								else
-									cmdX, cmdZ = params[2], params[4]
-								end
-							elseif paramCount == 1 then
-								local targetID = params[1]
-								local tx, _, tz
-								if targetID >= maxUnits then
-									tx, _, tz = spFunc.GetFeaturePosition(targetID - maxUnits)
-								else
-									tx, _, tz = spFunc.GetUnitPosition(targetID)
-								end
-								if tx then
-									cmdX, cmdZ = tx, tz
-								end
-							end
-						end
-						if cmdX and cmdZ then
-							wpCount = wpCount + 1
-							local wp = cached[wpCount]
-							if not wp then
-								wp = { 0, 0, 0 } -- {worldX, worldZ, cmdID}
-								cached[wpCount] = wp
-							end
-							wp[1], wp[2], wp[3] = cmdX, cmdZ, cmd.id
-						end
-					end
-				end
-				cached.n = wpCount
-			else
-				-- Gaia unit — clear any stale cache
-				local cached = wpCache[uID]
-				if cached then
-					cached.n = 0
+			local route = routes[uID]
+			if not route then
+				route = { n = 0 }
+				routes[uID] = route
+			end
+			if route.seen ~= counter - 1 then
+				route.stale = true
+			end
+			route.seen = counter
+			if route.stale then
+				if budget > 0 then
+					budget = budget - 1
+					cmdQueueCache.Refresh(uID, route, maxOrders)
+				else
+					cmdQueueCache.pending = true
 				end
 			end
+		end
+		local turns = math.max(config.commandQueueRefreshBatchSize, math.ceil(unitCount / cmdQueueCache.TURN_REDRAWS))
+		for _ = 1, math.min(turns, unitCount) do
+			cmdQueueCache.turn = cmdQueueCache.turn % unitCount + 1
+			local uID = unitsToShow[cmdQueueCache.turn]
+			cmdQueueCache.Refresh(uID, routes[uID], maxOrders)
 		end
 		tracy.ZoneEnd()
 	end
@@ -12052,20 +12483,7 @@ local function DrawCommandQueuesOverlay(cachedSelectedUnits)
 
 					-- Always draw unit → first waypoint (unique per unit position)
 					local firstColor = cmdColors[firstWP[3]] or cmdColors.unknown
-					GL4AddNormLine(
-						ux,
-						uz,
-						firstWP[1],
-						firstWP[2],
-						firstColor[1],
-						firstColor[2],
-						firstColor[3],
-						0.8,
-						firstColor[1],
-						firstColor[2],
-						firstColor[3],
-						0.8
-					)
+					GL4AddNormLine(ux, uz, firstWP[1], firstWP[2], firstColor[1], firstColor[2], firstColor[3], 0.8)
 
 					-- Full chain: only for first N units (rest is visual overlap).
 					-- Per-segment dedup ensures shared segments draw only once.
@@ -12089,7 +12507,7 @@ local function DrawCommandQueuesOverlay(cachedSelectedUnits)
 								local cmdID = wp[3]
 								local color = cmdColors[cmdID] or cmdColors.unknown
 								local r, g, b = color[1], color[2], color[3]
-								GL4AddNormLine(prevWX, prevWZ, cmdX, cmdZ, r, g, b, 0.8, r, g, b, 0.8)
+								GL4AddNormLine(prevWX, prevWZ, cmdX, cmdZ, r, g, b, 0.8)
 							end
 							prevWX, prevWZ = cmdX, cmdZ
 						end
@@ -12121,7 +12539,7 @@ local function DrawCommandQueuesOverlay(cachedSelectedUnits)
 				GL4SetPrimUniforms(gl4Prim.lineShader, gl4Prim.lineUniformLocs)
 				local ln = gl4Prim.normLines
 				ln.vbo:Upload(ln.data, nil, 0, 1, ln.count * gl4Prim.LINE_STEP)
-				glFunc.LineWidth(1.0 * resScale)
+				glFunc.LineWidth(gl4Prim.CommandLineWidth())
 				ln.vao:DrawArrays(GL.LINES, ln.count)
 				glFunc.LineWidth(1.0)
 				gl.UseShader(0)
@@ -12214,17 +12632,18 @@ end
 -- Helper function to draw queued building ghosts
 -- Caches the deduplicated build list across frames and only refreshes when unit-list hash changes.
 -- Position dedup: when 50 constructors share the same 100-building queue, only 100 entries are
--- drawn (not 5000). GetUnitCommands called for only a rolling batch each frame.
+-- drawn (not 5000). Only a rolling batch of units is read each frame.
 local queuedBuildCache = {
 	builds = {}, -- array of {bitmapIdx, cx, cy, iconSize} — deduplicated
 	buildCount = 0,
-	positionSeen = {}, -- [quantizedKey] = generation — for within-refresh dedup
-	generation = 0,
+	positionSeen = {}, -- [quantizedKey] = true — for within-refresh dedup
 	lastHash = 0, -- combined hash of unit list + counter for staleness
 	bitmaps = {}, -- [idx] = bitmap string — compact bitmap lookup
 	bitmapIdx = {}, -- [bitmap] = idx — reverse lookup
 	bitmapCount = 0,
 	refreshCounter = 0, -- rolling counter for batch refresh
+	ordered = false, -- a shown unit got an order since the last rebuild
+	trackedUnits = {}, -- reused list of a tracked player's selected units
 }
 
 local function DrawQueuedBuilds(iconRadiusZoomDistMult, cachedSelectedUnits)
@@ -12238,7 +12657,7 @@ local function DrawQueuedBuilds(iconRadiusZoomDistMult, cachedSelectedUnits)
 	local selectedCount = 0
 	if interactionState.trackingPlayerID then
 		local playerSelections = GetTrackedPlayerSelections(interactionState.trackingPlayerID)
-		selectedUnits = cachedSelectedUnits or {}
+		selectedUnits = queuedBuildCache.trackedUnits
 		for unitID in pairs(playerSelections) do
 			selectedCount = selectedCount + 1
 			selectedUnits[selectedCount] = unitID
@@ -12252,7 +12671,7 @@ local function DrawQueuedBuilds(iconRadiusZoomDistMult, cachedSelectedUnits)
 		return
 	end
 
-	-- Cap unit count to avoid mass GetUnitCommands calls with large selections
+	-- Cap unit count to avoid reading too many orders with large selections
 	if selectedCount > 200 then
 		selectedCount = 200
 	end
@@ -12260,8 +12679,7 @@ local function DrawQueuedBuilds(iconRadiusZoomDistMult, cachedSelectedUnits)
 	-- ====================================================================
 	-- Build queue caching with position dedup: when 50 constructors share
 	-- the same 100-building queue, we only store and draw 100 entries (not
-	-- 5000).  GetUnitCommands is called for a rolling batch of 3 units per
-	-- frame to minimize GC pressure.
+	-- 5000). A rolling batch of 3 units is read per frame.
 	-- ====================================================================
 	local qbc = queuedBuildCache
 	qbc.refreshCounter = qbc.refreshCounter + 1
@@ -12281,27 +12699,28 @@ local function DrawQueuedBuilds(iconRadiusZoomDistMult, cachedSelectedUnits)
 	local selChanged = (selHash ~= qbc.lastHash)
 	qbc.lastHash = selHash
 
-	-- Force a full rebuild every ~20 frames even without selection change,
+	-- Force a full rebuild on new orders, and every ~20 frames without any,
 	-- so completed/cancelled buildings get cleared from the cache promptly.
-	local periodicRebuild = (not selChanged) and (qbc.refreshCounter % 20 == 0)
-	local fullRebuild = selChanged or periodicRebuild
+	local fullRebuild = selChanged or qbc.ordered or qbc.refreshCounter % 20 == 0
+	qbc.ordered = false
 
 	-- Determine refresh batch
 	local batchSize = fullRebuild and selectedCount or math.min(3, selectedCount)
 	local bStart = fullRebuild and 1 or ((qbc.refreshCounter * batchSize) % selectedCount) + 1
 	local bEnd = math.min(bStart + batchSize - 1, selectedCount)
 
-	-- On full rebuild, reset with fresh dedup generation
+	-- On full rebuild, reset
 	if fullRebuild then
-		qbc.generation = qbc.generation + 1
 		qbc.buildCount = 0
 		qbc.bitmapCount = 0
 		for k in pairs(qbc.bitmapIdx) do
 			qbc.bitmapIdx[k] = nil
 		end
+		for k in pairs(qbc.positionSeen) do
+			qbc.positionSeen[k] = nil
+		end
 	end
 
-	local gen = qbc.generation
 	local posSeen = qbc.positionSeen
 	local mFloor = math.floor
 	local builds = qbc.builds
@@ -12310,51 +12729,45 @@ local function DrawQueuedBuilds(iconRadiusZoomDistMult, cachedSelectedUnits)
 	local bitmapIdx = qbc.bitmapIdx
 	local bitmapCount = qbc.bitmapCount
 
-	tracy.ZoneBeginN("W:PIP:QueuedBuilds:GetUnitCommands")
+	tracy.ZoneBeginN("W:PIP:QueuedBuilds:Refresh")
 	for i = bStart, bEnd do
 		local unitID = selectedUnits[i]
-		local queue = spFunc.GetUnitCommands(unitID, 50) -- cap at 50 (enough for build grid visibility)
-		if queue then
-			for j = 1, #queue do
-				local cmd = queue[j]
-				if cmd.id < 0 then
-					local buildDefID = -cmd.id
-					local buildIcon = cache.unitIcon[buildDefID]
-					if buildIcon and cmd.params then
-						local paramCount = #cmd.params
-						if paramCount >= 3 then
-							local bwx, bwz = cmd.params[1], cmd.params[3]
-							-- Position dedup: quantize to 4-elmo grid (buildings snap to grid)
-							local posKey = mFloor(bwx * 0.25) * 131072 + mFloor(bwz * 0.25)
-							if posSeen[posKey] ~= gen then
-								posSeen[posKey] = gen
-								if
-									bwx >= render.world.l
-									and bwx <= render.world.r
-									and bwz >= render.world.t
-									and bwz <= render.world.b
-								then
-									local bitmap = buildIcon.bitmap
-									local bIdx = bitmapIdx[bitmap]
-									if not bIdx then
-										bitmapCount = bitmapCount + 1
-										bIdx = bitmapCount
-										bitmapIdx[bitmap] = bIdx
-										bitmaps[bIdx] = bitmap
-									end
-									bCount = bCount + 1
-									local entry = builds[bCount]
-									if not entry then
-										entry = {}
-										builds[bCount] = entry
-									end
-									entry[1] = bIdx -- bitmap index
-									entry[2] = bwx -- world X (convert to screen at draw time)
-									entry[3] = bwz -- world Z
-									entry[4] = buildIcon.size -- icon base size
-								end
-							end
+		for j = 1, 50 do -- cap at 50 (enough for build grid visibility)
+			local cmdID, _, _, bwx, _, bwz = spFunc.GetUnitCurrentCommand(unitID, j)
+			if not cmdID then
+				break
+			end
+			local buildIcon = cmdID < 0 and bwz and cache.unitIcon[-cmdID]
+			if buildIcon then
+				-- Position dedup: one per 16 elmo build square, no two buildings fit in one
+				-- (Lua numbers are floats, exact up to 2^24: a finer grid overflows the key)
+				local posKey = mFloor(bwx / 16) * 4096 + mFloor(bwz / 16)
+				if not posSeen[posKey] then
+					posSeen[posKey] = true
+					if
+						bwx >= render.world.l
+						and bwx <= render.world.r
+						and bwz >= render.world.t
+						and bwz <= render.world.b
+					then
+						local bitmap = buildIcon.bitmap
+						local bIdx = bitmapIdx[bitmap]
+						if not bIdx then
+							bitmapCount = bitmapCount + 1
+							bIdx = bitmapCount
+							bitmapIdx[bitmap] = bIdx
+							bitmaps[bIdx] = bitmap
 						end
+						bCount = bCount + 1
+						local entry = builds[bCount]
+						if not entry then
+							entry = {}
+							builds[bCount] = entry
+						end
+						entry[1] = bIdx -- bitmap index
+						entry[2] = bwx -- world X (convert to screen at draw time)
+						entry[3] = bwz -- world Z
+						entry[4] = buildIcon.size -- icon base size
 					end
 				end
 			end
@@ -12383,50 +12796,42 @@ local function DrawQueuedBuilds(iconRadiusZoomDistMult, cachedSelectedUnits)
 	local drawStep = bCount > drawLimit and math.ceil(bCount / drawLimit) or 1
 
 	-- Group by bitmap and draw
-	-- Clear texture grouping
-	for k in pairs(pools.buildsByTexture) do
-		pools.buildsByTexture[k] = nil
-	end
-	for k in pairs(pools.buildCountByTexture) do
-		pools.buildCountByTexture[k] = nil
+	-- The lists hold indices into builds and are kept: only their counts start over
+	local buildsByTexture, buildCountByTexture = pools.buildsByTexture, pools.buildCountByTexture
+	for bmpKey = 1, bitmapCount do
+		buildCountByTexture[bmpKey] = 0
 	end
 
 	for i = 1, bCount, drawStep do
-		local entry = builds[i]
-		local bmpKey = entry[1]
-		local cx, cy = WorldToPipCoords(entry[2], entry[3])
-		local iconSize = iconRadiusZoomDistMult * entry[4]
-
-		local texBuilds = pools.buildsByTexture[bmpKey]
-		local texCount = pools.buildCountByTexture[bmpKey] or 0
+		local bmpKey = builds[i][1]
+		local texBuilds = buildsByTexture[bmpKey]
 		if not texBuilds then
 			texBuilds = {}
-			pools.buildsByTexture[bmpKey] = texBuilds
+			buildsByTexture[bmpKey] = texBuilds
 		end
-		texCount = texCount + 1
-		pools.buildCountByTexture[bmpKey] = texCount
-		local tb = texBuilds[texCount]
-		if not tb then
-			tb = {}
-			texBuilds[texCount] = tb
-		end
-		tb[1], tb[2], tb[3], tb[4], tb[5] = cx, cy, iconSize, rotSin, rotCos
+		local texCount = buildCountByTexture[bmpKey] + 1
+		buildCountByTexture[bmpKey] = texCount
+		texBuilds[texCount] = i
 	end
 
 	glFunc.Color(0.5, 1, 0.5, 0.4)
 	tracy.ZoneBeginN("W:PIP:QueuedBuilds:Draw")
-	for bmpKey, texBuilds in pairs(pools.buildsByTexture) do
-		glFunc.Texture(bitmaps[bmpKey])
-		local texCount = pools.buildCountByTexture[bmpKey]
+	for bmpKey = 1, bitmapCount do
+		local texBuilds = buildsByTexture[bmpKey]
+		local texCount = buildCountByTexture[bmpKey]
+		if texCount > 0 then
+			glFunc.Texture(bitmaps[bmpKey])
+		end
 		for i = 1, texCount do
-			local b = texBuilds[i]
-			local cx, cy, iconSize = b[1], b[2], b[3]
+			local entry = builds[texBuilds[i]]
+			local cx, cy = WorldToPipCoords(entry[2], entry[3])
+			local iconSize = iconRadiusZoomDistMult * entry[4]
 			if isRotated then
 				_frag.x = cx
 				_frag.y = cy
 				_frag.hs = iconSize
-				_frag.sinRot = b[4]
-				_frag.cosRot = b[5]
+				_frag.sinRot = rotSin
+				_frag.cosRot = rotCos
 				_frag.uvx1 = 0
 				_frag.uvy1 = 1
 				_frag.uvx2 = 1
@@ -12466,8 +12871,27 @@ function gl4Icons.EnsureTeamColorArrays()
 		teamColorR[tID] = c[1]
 		teamColorG[tID] = c[2]
 		teamColorB[tID] = c[3]
-		teamColorBrightness[tID] = 0.7 + (c[1] + c[2] + c[3]) / 9
+		teamColorBrightness[tID] = 1 - config.unitpicDarken * (1 - (c[1] + c[2] + c[3]) / 3)
 	end
+end
+
+-- Takeable teams (leaderless, alive, non-AI): cached, invalidated on PlayerChanged
+-- After GameOver, takeable is always empty (no point blinking — game is done)
+function gl4Icons.GetTakeableTeams()
+	local takeableTeams = miscState.cachedTakeableTeams
+	if not takeableTeams then
+		takeableTeams = {}
+		miscState.cachedTakeableTeams = takeableTeams
+		if not miscState.isGameOver then
+			for _, tID in ipairs(Spring.GetTeamList()) do
+				local _, leader, isDead, hasAI = Spring.GetTeamInfo(tID, false)
+				if leader == -1 and not isDead and not hasAI then
+					takeableTeams[tID] = true
+				end
+			end
+		end
+	end
+	return takeableTeams
 end
 
 -- Unitpic overlay for gl4Icons.unitpicEntries (shared by the live GL4 path and rewind playback)
@@ -12494,6 +12918,7 @@ function gl4Icons.DrawUnitpicEntries(unitpicCount, iconRadiusZoomDistMult)
 	local blackBorderPixels = mathFloor(blackBorderSize + 0.5)
 	local teamCornerAdjustment = teamBorderPixels * 0.5858
 	local blackCornerAdjustment = blackBorderPixels * 0.5858
+	local outlinePixels = math.max(2 * resScale, mathFloor(unitpicBaseSize * config.unitpicSelectedOutline + 0.5))
 	local isRotated = render.minimapRotation ~= 0
 	local hoveredID = drawData.hoveredUnitID
 	local cacheUnitPic = cache.unitPic
@@ -12507,9 +12932,9 @@ function gl4Icons.DrawUnitpicEntries(unitpicCount, iconRadiusZoomDistMult)
 	local rebakeBudget = 6
 
 	-- Draw each unitpic (already in correct layer order from 4-pass processing).
-	-- Per-def octagon geometry is baked into small display lists (black border,
-	-- team border, textured pic with its bind); per unit only matrix + colors +
-	-- three CallLists are issued instead of ~35 immediate-mode calls. Lists
+	-- Per-def octagon geometry is baked into small display lists (black border plain and
+	-- with the selected outline, team border, textured pic with its bind); per unit only matrix +
+	-- colors + three CallLists are issued instead of ~35 immediate-mode calls. Lists
 	-- rebuild only when the zoom-derived integer sizes actually change.
 	for j = 1, unitpicCount do
 		local up = unitpicEntries[j]
@@ -12568,6 +12993,32 @@ function gl4Icons.DrawUnitpicEntries(unitpicCount, iconRadiusZoomDistMult)
 					gl.DeleteList(geometry[10])
 					geometry[10] = nil
 				end
+				if geometry[11] then
+					gl.DeleteList(geometry[11])
+				end
+				-- Selected units: a white outline between the team border and a wider black border
+				local outlineCorner = outlinePixels * 0.5858
+				geometry[11] = gl.CreateList(function()
+					glFunc.Texture(false)
+					glFunc.Color(0, 0, 0, 0.9)
+					glFunc.BeginEnd(
+						glConst.TRIANGLE_FAN,
+						drawOctagonVertices,
+						0,
+						0,
+						bdrSize + outlinePixels,
+						crnrCutOuter + outlineCorner
+					)
+					glFunc.Color(1, 1, 1, 1)
+					glFunc.BeginEnd(
+						glConst.TRIANGLE_FAN,
+						drawOctagonVertices,
+						0,
+						0,
+						teamBdrSize + outlinePixels,
+						crnrCutTeam + outlineCorner
+					)
+				end)
 				-- Black border octagon (clears texture state left bound by the previous
 				-- pic's textured list; the constant black color is baked in too)
 				geometry[8] = gl.CreateList(function()
@@ -12624,15 +13075,11 @@ function gl4Icons.DrawUnitpicEntries(unitpicCount, iconRadiusZoomDistMult)
 			glFunc.Scale(picScale, picScale, 1)
 		end
 
-		-- Black border (color baked into the list)
-		gl.CallList(geometry[8])
+		-- Black border, with the white outline when selected (colors baked into the lists)
+		gl.CallList(geometry[isSelected and 11 or 8])
 
 		-- Team color border
-		if isSelected then
-			glFunc.Color(1, 1, 1, 1)
-		else
-			glFunc.Color(teamColorR[uTeam] or 1, teamColorG[uTeam] or 1, teamColorB[uTeam] or 1, 1)
-		end
+		glFunc.Color(teamColorR[uTeam] or 1, teamColorG[uTeam] or 1, teamColorB[uTeam] or 1, 1)
 		gl.CallList(geometry[9])
 
 		-- Unitpic texture
@@ -12652,16 +13099,15 @@ function gl4Icons.DrawUnitpicEntries(unitpicCount, iconRadiusZoomDistMult)
 			end
 		end
 		if picList then
-			if isSelected then
-				glFunc.Color(1, 1, 1, isHovered and math.min(1.0, opacity * 1.3) or opacity)
-			else
-				local brightness = teamColorBrightness[uTeam] or 1.0333333333333
-				if isHovered then
-					brightness = brightness * 1.2
-				end
-				glFunc.Color(brightness, brightness, brightness, opacity)
-			end
+			local brightness = isSelected and 1 or teamColorBrightness[uTeam] or 1
+			glFunc.Color(brightness, brightness, brightness, opacity)
 			gl.CallList(picList)
+			if isHovered then -- lit up
+				gl.Blending(GL.SRC_ALPHA, GL.ONE)
+				glFunc.Color(1, 1, 1, 0.18)
+				gl.CallList(picList)
+				gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+			end
 		end
 
 		-- Health bar (only for damaged units, inside the icon area)
@@ -12789,7 +13235,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 					unitDefCacheTbl[uID] = uDefID
 				end
 			end
-			if uDefID then
+			if uDefID and not cache.isHidden[uDefID] then
 				gl4Icons.QueueUnitpicWarm(uDefID)
 			end
 		end
@@ -12829,28 +13275,10 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 	end
 
 	-- Pre-flatten team colors into separate R/G/B arrays (avoids nested table access per unit)
+	gl4Icons.EnsureTeamColorArrays()
 	local teamColorR = gl4Icons._teamColorR
 	local teamColorG = gl4Icons._teamColorG
 	local teamColorB = gl4Icons._teamColorB
-	local teamColorBrightness = gl4Icons._teamColorBrightness
-	if not teamColorR then
-		teamColorR = {}
-		teamColorG = {}
-		teamColorB = {}
-		gl4Icons._teamColorR = teamColorR
-		gl4Icons._teamColorG = teamColorG
-		gl4Icons._teamColorB = teamColorB
-	end
-	if not teamColorBrightness then
-		teamColorBrightness = {}
-		gl4Icons._teamColorBrightness = teamColorBrightness
-	end
-	for tID, c in pairs(localTeamColors) do
-		teamColorR[tID] = c[1]
-		teamColorG[tID] = c[2]
-		teamColorB[tID] = c[3]
-		teamColorBrightness[tID] = 0.7 + (c[1] + c[2] + c[3]) / 9
-	end
 
 	-- At high unit counts, skip cosmetic-only features (stun tint, damage flash)
 	-- to reduce per-unit API calls. These are barely visible at the zoom levels
@@ -12909,20 +13337,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 	local LOS_PREVLOS = 4
 	local LOS_CONTRADAR = 8
 
-	-- Compute takeable teams (leaderless, alive, non-AI)  cached, invalidated on PlayerChanged
-	-- After GameOver, takeable is always empty (no point blinking — game is done)
-	if not miscState.cachedTakeableTeams then
-		miscState.cachedTakeableTeams = {}
-		if not miscState.isGameOver then
-			for _, tID in ipairs(Spring.GetTeamList()) do
-				local _, leader, isDead, hasAI = Spring.GetTeamInfo(tID, false)
-				if leader == -1 and not isDead and not hasAI then
-					miscState.cachedTakeableTeams[tID] = true
-				end
-			end
-		end
-	end
-	local takeableTeams = miscState.cachedTakeableTeams
+	local takeableTeams = gl4Icons.GetTakeableTeams()
 
 	-- Build tracked set for O(1) lookup in processUnit (must be before processUnit definition)
 	local trackedSet = trackingSet
@@ -12931,8 +13346,11 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 		and not state.losViewEnabled
 		and not (interactionState.trackingPlayerID and cameraState.mySpecState)
 
+	local _, ghostFullview = Spring.GetSpectatingState()
+
 	-- Process one unit: resolve LOS, look up icon, write to VBO array.
-	-- Returns updated usedElements. Defined once to avoid closure per-layer.
+	-- Returns updated usedElements, and true when it wrote a remembered building (no overlays on those).
+	-- Defined once to avoid closure per-layer.
 	-- (inlined via local function for LuaJIT trace compilation)
 	local function processUnit(uID, usedEl)
 		if usedEl >= maxInst then
@@ -13016,6 +13434,25 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 								g.teamID = uTeam
 							else
 								ghostBuildings[uID] = { defID = uDefID, x = ux, z = uz, teamID = uTeam }
+							end
+							-- With full view it is in pipUnits, where the ghost pass can't tell it from a visible one
+							if ghostFullview then
+								local uvs = uvSizeLookup[uDefID] or defaultUVSize
+								local dim = 0.6 -- as the ghost pass
+								local off = usedEl * instStep
+								data[off + 1] = ux
+								data[off + 2] = uz
+								data[off + 3] = uvs[5]
+								data[off + 4] = 100 * 32
+								data[off + 5] = uvs[1]
+								data[off + 6] = uvs[2]
+								data[off + 7] = uvs[3]
+								data[off + 8] = uvs[4]
+								data[off + 9] = (teamColorR[uTeam] or 1) * dim
+								data[off + 10] = (teamColorG[uTeam] or 1) * dim
+								data[off + 11] = (teamColorB[uTeam] or 1) * dim
+								data[off + 12] = (uID * 0.37) % 6.2832
+								return usedEl + 1, true
 							end
 						end
 						return usedEl
@@ -13132,16 +13569,15 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 	-- Rendered first (lowest VBO indices) so live icons overdraw them correctly.
 	--
 	-- Two visibility strategies depending on mode:
-	-- 1) LOS view (fullview still ON): use GetUnitLosState to query the viewed allyteam's
-	--    actual LOS. Reliable because fullview is ON and engine returns accurate per-allyteam data.
-	-- 2) Fullview OFF: use pipUnits membership (from GetUnitsInRectangle). Engine LOS APIs
+	-- 1) LOS view: use GetUnitLosState to query the viewed allyteam's actual LOS.
+	-- 2) Otherwise: use pipUnits membership (from GetUnitsInRectangle). Engine LOS APIs
 	--    are unreliable for spectators who toggled fullview OFF, but GetUnitsInRectangle
 	--    correctly filters to visible units only.
+	-- (With fullview ON every building in view is in pipUnits: processUnit draws the remembered ones.)
 	local ghostHash = 0 -- Track ghost changes for building VBO dirty detection
-	if checkAllyTeamID and not skipGhosts then
-		-- Determine which visibility check to use
-		local isLosViewMode = state.losViewEnabled and state.losViewAllyTeam
-
+	-- Determine which visibility check to use
+	local isLosViewMode = state.losViewEnabled and state.losViewAllyTeam
+	if checkAllyTeamID and not skipGhosts and not ghostFullview then
 		-- For non-LOS-view mode: build O(1) lookup of units returned by GetUnitsInRectangle
 		local liveSet
 		if not isLosViewMode then
@@ -13164,19 +13600,19 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 			if usedElements >= maxInst then
 				break
 			end
-			-- Determine if this ghost is currently visible to the viewer
-			local isVisible
-			if isLosViewMode then
-				-- LOS view: check if the building is in LOS or radar for the viewed allyteam
-				local lb = spFunc.GetUnitLosState(gID, checkAllyTeamID, true)
-				isVisible = lb and (lb % 2 >= 1 or lb % 4 >= 2) -- INLOS or INRADAR
-			else
-				-- Fullview OFF: check if the building is in pipUnits (engine-enforced visibility)
-				isVisible = liveSet[gID]
-			end
-			if not isVisible then
-				-- Building is in fog-of-war for the viewer. Draw a dimmed ghost icon.
-				if ghost.x >= viewL and ghost.x <= viewR and ghost.z >= viewT and ghost.z <= viewB then
+			if ghost.x >= viewL and ghost.x <= viewR and ghost.z >= viewT and ghost.z <= viewB then
+				-- Determine if this ghost is currently visible to the viewer
+				local isVisible
+				if isLosViewMode then
+					-- LOS view: check if the building is in LOS or radar for the viewed allyteam
+					local lb = spFunc.GetUnitLosState(gID, checkAllyTeamID, true)
+					isVisible = lb and (lb % 2 >= 1 or lb % 4 >= 2) -- INLOS or INRADAR
+				else
+					-- Fullview OFF: check if the building is in pipUnits (engine-enforced visibility)
+					isVisible = liveSet[gID]
+				end
+				if not isVisible then
+					-- Building is in fog-of-war for the viewer. Draw a dimmed ghost icon.
 					local uvs, sizeScale
 					if cacheUnitIcon[ghost.defID] then
 						uvs = atlasUVs[ghost.defID] or defaultUV
@@ -13241,7 +13677,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 	local bCount, mCount, smCount = 0, 0, 0
 	local bldgHash = 0
 	local defaultLayer = gl4Icons.LAYER_GROUND
-	local localGaiaTeamID = gaiaTeamID
+	local isHidden = cache.isHidden
 	tracy.ZoneBeginN("W:PIP:Icons:Classify")
 	-- Predict whether building block cache will be valid this frame.
 	-- If valid, we skip writing localCachePosX/Z for buildings (saves ~3600 table writes).
@@ -13315,7 +13751,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 						uTeam = spFunc.GetUnitTeam(uID)
 						unitTeamCacheTbl[uID] = uTeam
 					end
-					if not (uTeam == localGaiaTeamID and cache.isCritter[uDefID]) then
+					if not isHidden[uDefID] then
 						local layer = unitDefLayerTbl[uDefID] or defaultLayer
 						local x, _, z = spFunc.GetUnitBasePosition(uID)
 						local xPos = x or 0
@@ -13347,7 +13783,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 								slowMobileIDs[smCount] = uID
 							end
 						end -- isImmobile
-					end -- not critter
+					end -- not hidden
 				end -- not fastPathHandled
 			end -- not cachedBldgX
 		end -- not crashing
@@ -13603,10 +14039,13 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 					break
 				end
 				local prevEl = usedElements
-				usedElements = processUnit(uID, usedElements)
+				local remembered
+				usedElements, remembered = processUnit(uID, usedElements)
 				if usedElements > prevEl then
 					writeCount = writeCount + 1
-					bldgIdx[uID] = writeCount -- 1-based index within block
+					if not remembered then
+						bldgIdx[uID] = writeCount -- 1-based index within block
+					end
 				end
 			end
 
@@ -14216,6 +14655,9 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 		glFunc.Texture(0, false)
 
 		gl.UseShader(0)
+		if not useUnitpics then
+			gl4Icons.DrawUnfinished(math.min(iconRadiusZoomDistMult, iconSizeCap), checkAllyTeamID)
+		end
 
 		perfTimers.icUpload = perfTimers.icUpload + PERF_SMOOTH * ((icT4b - icT4) - perfTimers.icUpload)
 		perfTimers.icDraw = perfTimers.icDraw + PERF_SMOOTH * ((os.clock() - icT4b) - perfTimers.icDraw)
@@ -14284,6 +14726,257 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 	return iconRadiusZoomDistMult
 end
 
+-- Icon shapes on top of the icons already drawn. Like those they stay upright on a rotated minimap:
+-- between BeginShapes and EndShapes the surrounding rotation is undone and the positions turn instead.
+gl4Icons.shapes = {}
+function gl4Icons.BeginShapes(radius)
+	local shapes = gl4Icons.shapes
+	local rotation = render.minimapRotation or 0
+	shapes.radius = radius
+	shapes.rotated = rotation ~= 0
+	if shapes.rotated then
+		local cx = render.dim.l + (render.dim.r - render.dim.l) / 2
+		local cy = render.dim.b + (render.dim.t - render.dim.b) / 2
+		shapes.cx, shapes.cy = cx, cy
+		shapes.sin, shapes.cos = math.sin(rotation), math.cos(rotation)
+		glFunc.PushMatrix()
+		glFunc.Translate(cx, cy, 0)
+		glFunc.Rotate(-rotation * 180 / math.pi, 0, 0, 1)
+		glFunc.Translate(-cx, -cy, 0)
+	end
+	glFunc.Texture("$icons")
+end
+
+-- `from`: leaves out this share of the icon, from the bottom up
+function gl4Icons.DrawShape(x, z, unitDefID, from)
+	local shapes = gl4Icons.shapes
+	local px, py = WorldToPipCoords(x, z)
+	if shapes.rotated then
+		local dx, dy = px - shapes.cx, py - shapes.cy
+		px = shapes.cx + dx * shapes.cos - dy * shapes.sin
+		py = shapes.cy + dx * shapes.sin + dy * shapes.cos
+	end
+	local uv = gl4Icons.atlasUVs[unitDefID] or gl4Icons.defaultUV
+	local icon = cache.unitIcon[unitDefID]
+	local half = shapes.radius * (icon and icon.size or 1)
+	glFunc.TexRect(
+		px - half,
+		py - half + 2 * half * from,
+		px + half,
+		py + half,
+		uv[1],
+		uv[2] + (uv[4] - uv[2]) * from,
+		uv[3],
+		uv[4]
+	)
+end
+
+function gl4Icons.EndShapes()
+	glFunc.Texture(false)
+	if gl4Icons.shapes.rotated then
+		glFunc.PopMatrix()
+	end
+end
+
+-- Units under construction: the part that isn't built yet is darkened, so the icon fills up with colour.
+-- `radius` as the icons were drawn with, `viewAllyTeam` as the icons were filtered by.
+function gl4Icons.DrawUnfinished(radius, viewAllyTeam)
+	if config.unfinishedDarken <= 0 or not gl4Icons.defaultUV then
+		return
+	end
+	local unfinished = miscState.unfinishedUnits
+	-- unit events only tell about what this view can see: another view starts over
+	local _, fullview = Spring.GetSpectatingState()
+	local view = fullview and -1 or Spring.GetLocalAllyTeamID()
+	if miscState.unfinishedView ~= view then
+		miscState.unfinishedView = view
+		for _, unitID in ipairs(Spring.GetAllUnits()) do
+			if Spring.GetUnitIsBeingBuilt(unitID) then
+				unfinished[unitID] = spFunc.GetUnitDefID(unitID)
+			end
+		end
+	end
+	if not next(unfinished) then
+		return
+	end
+
+	gl.BlendFuncSeparate(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA, GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+	glFunc.Color(0, 0, 0, config.unfinishedDarken)
+	gl4Icons.BeginShapes(radius)
+	local world = render.world
+	for unitID, unitDefID in pairs(unfinished) do
+		local beingBuilt, progress = Spring.GetUnitIsBeingBuilt(unitID)
+		if not beingBuilt then
+			unfinished[unitID] = nil -- finished, gone, or out of sight (UnitEnteredLos brings that one back)
+		elseif not cache.isHidden[unitDefID] then
+			local x, _, z = Spring.GetUnitViewPosition(unitID, true)
+			if x and x >= world.l and x <= world.r and z >= world.t and z <= world.b then
+				local losBits = viewAllyTeam and spFunc.GetUnitLosState(unitID, viewAllyTeam, true) or 1
+				if losBits % 2 >= 1 then -- in sight of the team we look through
+					gl4Icons.DrawShape(x, z, unitDefID, progress)
+				end
+			end
+		end
+	end
+	gl4Icons.EndShapes()
+	glFunc.Color(1, 1, 1, 1)
+	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+end
+
+-- A unit's shape, between BeginShapes and EndShapes, when it is in the view and `viewAllyTeam` sees it.
+-- `onRadar`: also when that has it on radar only. Returns whether it was drawn.
+function gl4Icons.DrawUnitShape(unitID, viewAllyTeam, onRadar)
+	local x, _, z = Spring.GetUnitViewPosition(unitID, true)
+	local world = render.world
+	if not x or x < world.l or x > world.r or z < world.t or z > world.b then
+		return false
+	end
+	if viewAllyTeam then
+		-- bit 1: in sight, bit 2: on radar
+		local losBits = spFunc.GetUnitLosState(unitID, viewAllyTeam, true) or 0
+		if losBits % (onRadar and 4 or 2) < 1 then
+			return false
+		end
+	end
+	local unitDefID = spFunc.GetUnitDefID(unitID)
+	if cache.isHidden[unitDefID] then
+		return false
+	end
+	gl4Icons.DrawShape(x, z, unitDefID, 0)
+	return true
+end
+
+-- Outlines of the tracked and the self-destructing units: larger shapes the icons are then drawn over.
+-- `onRadar`: the positions Lua gets for radar contacts are where the engine draws them.
+function gl4Icons.DrawStatusOutlines(radius, viewAllyTeam, trackingSet, onRadar)
+	local hasSelfD = next(selfDUnits) ~= nil
+	if not (trackingSet or hasSelfD) or not gl4Icons.defaultUV then
+		return
+	end
+	if trackingSet then
+		glFunc.Color(1, 1, 1, 1)
+		gl4Icons.BeginShapes(radius * 1.25)
+		-- the icons have a black border, which multiplying with white leaves black: add the white instead
+		gl.TexEnv(GL.TEXTURE_ENV, GL.TEXTURE_ENV_MODE, 0x0104) -- GL_ADD, not in the GL table
+		for unitID in pairs(trackingSet) do
+			if not selfDUnits[unitID] then
+				gl4Icons.DrawUnitShape(unitID, viewAllyTeam, onRadar)
+			end
+		end
+		gl.TexEnv(GL.TEXTURE_ENV, GL.TEXTURE_ENV_MODE, GL.MODULATE)
+		gl4Icons.EndShapes()
+	end
+	if hasSelfD then
+		glFunc.Color(1, 0.3, 0, 0.6 + 0.2 * math.sin(wallClockTime * 18.85))
+		gl4Icons.BeginShapes(radius * 1.12)
+		for unitID in pairs(selfDUnits) do
+			gl4Icons.DrawUnitShape(unitID, viewAllyTeam)
+		end
+		gl4Icons.EndShapes()
+	end
+	glFunc.Color(1, 1, 1, 1)
+end
+
+-- On top of the icons: self-destructing units pulse red, units of a leaderless ally (to be taken) blink darker.
+function gl4Icons.DrawStatusTints(radius, viewAllyTeam)
+	if not gl4Icons.defaultUV then
+		return
+	end
+	if next(selfDUnits) then
+		glFunc.Color(1, 0.25, 0, 0.7 * (0.55 + 0.45 * math.sin(wallClockTime * 18.85)))
+		gl4Icons.BeginShapes(radius)
+		for unitID in pairs(selfDUnits) do
+			if gl4Icons.DrawUnitShape(unitID, viewAllyTeam) then
+				gl4Icons.statusBlinks = true
+			end
+		end
+		gl4Icons.EndShapes()
+		glFunc.Color(1, 1, 1, 1)
+	end
+	if not viewAllyTeam then
+		return
+	end
+	local takeableTeams = gl4Icons.GetTakeableTeams()
+	local hasTakeable = false
+	for teamID in pairs(takeableTeams) do
+		if teamAllyTeamCache[teamID] == viewAllyTeam and (Spring.GetTeamUnitCount(teamID) or 0) > 0 then
+			hasTakeable = true
+			break
+		end
+	end
+	if not hasTakeable then
+		return
+	end
+	local dark = math.sin(wallClockTime * 9.42) < 0
+	local begun = false
+	local pipUnits = miscState.pipUnits
+	local unitTeams = gl4Icons.unitTeamCache
+	for i = 1, #pipUnits do
+		local unitID = pipUnits[i]
+		local teamID = unitTeams[unitID]
+		if not teamID then
+			teamID = spFunc.GetUnitTeam(unitID)
+			unitTeams[unitID] = teamID
+		end
+		if teamID and takeableTeams[teamID] and teamAllyTeamCache[teamID] == viewAllyTeam then
+			gl4Icons.statusBlinks = true
+			if not dark then
+				break
+			end
+			if not begun then
+				begun = true
+				glFunc.Color(0, 0, 0, 0.7)
+				gl4Icons.BeginShapes(radius)
+			end
+			gl4Icons.DrawUnitShape(unitID)
+		end
+	end
+	if begun then
+		gl4Icons.EndShapes()
+		glFunc.Color(1, 1, 1, 1)
+	end
+end
+
+-- Hits flash the icons toward white, as the GL4 path does per instance (the engine draws no flash).
+-- `radius` and `viewAllyTeam` as the icons were drawn with.
+function gl4Icons.DrawDamageFlash(radius, viewAllyTeam)
+	if not next(damageFlash) or not gl4Icons.defaultUV then
+		return
+	end
+	local world = render.world
+	local begun = false
+	for unitID, flash in pairs(damageFlash) do
+		local f = flash.intensity * (1 - (gameTime - flash.time) / DAMAGE_FLASH_DURATION)
+		if f <= 0 then
+			damageFlash[unitID] = nil
+		else
+			local x, _, z = Spring.GetUnitViewPosition(unitID, true)
+			local unitDefID = x and (gl4Icons.unitDefCache[unitID] or spFunc.GetUnitDefID(unitID))
+			if
+				unitDefID
+				and not cache.isHidden[unitDefID]
+				and x >= world.l
+				and x <= world.r
+				and z >= world.t
+				and z <= world.b
+				and (not viewAllyTeam or spFunc.GetUnitLosState(unitID, viewAllyTeam, true) % 2 >= 1)
+			then
+				if not begun then
+					begun = true
+					gl.BlendFuncSeparate(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA, GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+					gl4Icons.BeginShapes(radius)
+				end
+				glFunc.Color(1, 1, 1, f)
+				gl4Icons.DrawShape(x, z, unitDefID, 0)
+			end
+		end
+	end
+	if begun then
+		gl4Icons.EndShapes()
+		glFunc.Color(1, 1, 1, 1)
+	end
+end
+
 -- Engine-side icon rendering (gl.DrawMiniMapIcons, Recoil 2026.08+): one engine call
 -- draws the same icon set as the engine minimap (team colors, radar dots, LOS rules,
 -- ghost dimming, radar wobble, drawOrder sorting) for the current world rect, replacing
@@ -14292,7 +14985,7 @@ end
 -- (fields on gl4Icons, not file locals: the main chunk is at Lua's 200-local limit)
 gl4Icons.engineIconsAvailable = (gl.DrawMiniMapIcons ~= nil)
 
-function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, trackedSelectedSet)
+function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, trackedSelectedSet, trackingSet)
 	tracy.ZoneBeginN("W:PIP:EngineIcons")
 
 	-- unitpics only run through the GL4 path; make sure the mode is off
@@ -14330,6 +15023,8 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 	-- color blends normally, alpha accumulates for the premultiplied composite blit
 	gl.BlendFuncSeparate(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA, GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
 
+	gl4Icons.DrawStatusOutlines(iconRadiusZoomDistMult, checkAllyTeamID, trackingSet, not isFullview)
+
 	-- map the engine's rect->[0,1] output onto pip coords through the same world-to-pip
 	-- transform every other layer uses (wtp covers the 90/270 rotation dimension swaps)
 	local worldL, worldT, worldR, worldB = render.world.l, render.world.t, render.world.r, render.world.b
@@ -14365,49 +15060,23 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 	end
 
 	glFunc.PopMatrix()
-	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
 	-- overlay: tracked player's selected units as white icons on top
-	if tracking and trackedSelectedSet then
-		local uvs = gl4Icons.atlasUVs
-		local defaultUV = gl4Icons.defaultUV
-		if uvs and defaultUV then
-			local unitDefCacheTbl = gl4Icons.unitDefCache
-			local cacheUnitIcon = cache.unitIcon
-			-- like the engine's icons, stay upright on a rotated minimap: undo the surrounding
-			-- rotation and turn the positions instead
-			local rotS, rotC = math.sin(rotation), math.cos(rotation)
-			local cx = render.dim.l + (render.dim.r - render.dim.l) / 2
-			local cy = render.dim.b + (render.dim.t - render.dim.b) / 2
-			if rotation ~= 0 then
-				glFunc.PushMatrix()
-				glFunc.Translate(cx, cy, 0)
-				glFunc.Rotate(-rotation * 180 / math.pi, 0, 0, 1)
-				glFunc.Translate(-cx, -cy, 0)
-			end
-			glFunc.Texture("$icons")
-			glFunc.Color(1, 1, 1, 1)
-			for uID in pairs(trackedSelectedSet) do
-				local ux, _, uz = spFunc.GetUnitBasePosition(uID)
-				if ux and ux >= worldL and ux <= worldR and uz >= worldT and uz <= worldB then
-					local px, py = WorldToPipCoords(ux, uz)
-					if rotation ~= 0 then
-						local dx, dy = px - cx, py - cy
-						px, py = cx + dx * rotC - dy * rotS, cy + dx * rotS + dy * rotC
-					end
-					local uDefID = unitDefCacheTbl[uID] or spFunc.GetUnitDefID(uID)
-					local uv = (uDefID and uvs[uDefID]) or defaultUV
-					local icon = uDefID and cacheUnitIcon[uDefID]
-					local half = iconRadiusZoomDistMult * (icon and icon.size or 1)
-					glFunc.TexRect(px - half, py - half, px + half, py + half, uv[1], uv[2], uv[3], uv[4])
-				end
-			end
-			glFunc.Texture(false)
-			if rotation ~= 0 then
-				glFunc.PopMatrix()
+	if tracking and trackedSelectedSet and gl4Icons.defaultUV then
+		glFunc.Color(1, 1, 1, 1)
+		gl4Icons.BeginShapes(iconRadiusZoomDistMult)
+		for uID in pairs(trackedSelectedSet) do
+			local ux, _, uz = Spring.GetUnitViewPosition(uID, true) -- where the engine draws the icon
+			if ux and ux >= worldL and ux <= worldR and uz >= worldT and uz <= worldB then
+				gl4Icons.DrawShape(ux, uz, gl4Icons.unitDefCache[uID] or spFunc.GetUnitDefID(uID), 0)
 			end
 		end
+		gl4Icons.EndShapes()
 	end
+	gl4Icons.DrawStatusTints(iconRadiusZoomDistMult, checkAllyTeamID)
+	gl4Icons.DrawDamageFlash(iconRadiusZoomDistMult, checkAllyTeamID)
+	gl4Icons.DrawUnfinished(iconRadiusZoomDistMult, checkAllyTeamID)
+	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
 	tracy.ZoneEnd()
 	return iconRadiusZoomDistMult
@@ -14672,8 +15341,9 @@ function miscState.hist.PlayerCameras()
 					list[n] = c
 				end
 				local dist = st.dist
+				local tilt, heading = GetCameraTiltAndHeading(st)
 				c[1], c[2], c[3], c[4], c[5], c[6], c[7] =
-					pid, x, z, dist or st.height or y or 0, st.rx or 0, st.ry or 0, not dist
+					pid, x, z, dist or st.height or y or 0, math.pi - tilt, heading, not dist
 			end
 		end
 	end
@@ -14990,7 +15660,6 @@ function miscState.hist.Init()
 	end
 	hist.outIndex = {}
 	hist.explosionByKey = {}
-	hist.shatterByKey = {}
 end
 
 function miscState.hist.SavePath()
@@ -15118,58 +15787,6 @@ function miscState.hist.BuildExplosion(px, py, pz, weaponID, radius, isUnitExplo
 		isUnitExplosion = isUnitExplosion,
 		isBigFlash = isBigFlash,
 		dimFactor = weaponID and cache.weaponExplosionDim[weaponID] or 1,
-	}
-end
-
-function miscState.hist.BuildShatter(unitDefID, unitTeam, ux, uz, unitVelX, unitVelZ, flashIntensity, rand)
-	local iconData = cache.unitIcon[unitDefID]
-	if not iconData or not iconData.size then
-		return nil
-	end
-	local teamColor = teamColors[unitTeam]
-	if not teamColor then
-		return nil
-	end
-	-- Size of the icon as actually rendered: the raw engine formula overshoots it once
-	-- the shader's zoom cap (or density scaling) kicks in, making shards dwarf the icons.
-	local iconRadius = math.max(gl4Icons.GetEffectiveIconRadius(), 0.001)
-	local iconSize = math.max(6, iconRadius * iconData.size)
-
-	-- Fixed 2x2 grid: the PIP has a hard draw budget, so keep the effect small but visible.
-	local grid = 2
-	local fragSize = ((iconSize * 2) / grid) * 0.85
-	local velModX = (unitVelX or 0) * 10
-	local velModZ = (unitVelZ or 0) * 10
-
-	local fragments = {}
-	local fragmentCount = 0
-	for gx = 0, grid - 1 do
-		for gz = 0, grid - 1 do
-			local offsetX = (gx - (grid - 1) / 2) * fragSize
-			local offsetZ = (gz - (grid - 1) / 2) * fragSize
-			local angle = math.atan2(offsetZ, offsetX) + (rand() - 0.5) * 0.2
-			local speed = iconSize * (1.9 + rand() * 1.1) * (0.4 + rand() * 1.2)
-			fragmentCount = fragmentCount + 1
-			fragments[fragmentCount] = {
-				vx = math.cos(angle) * speed + velModX,
-				vz = math.sin(angle) * speed + velModZ,
-				size = fragSize,
-				rot = (rand() - 0.5) * 20,
-				rotSpeed = (rand() - 0.5) * 1,
-			}
-		end
-	end
-
-	return {
-		fragments = fragments,
-		teamR = teamColor[1],
-		teamG = teamColor[2],
-		teamB = teamColor[3],
-		duration = (0.4 + iconSize / 216) * (0.6 + rand() * 0.8),
-		iconRadius = iconRadius,
-		flashIntensity = flashIntensity or 0,
-		originX = ux,
-		originZ = uz,
 	}
 end
 
@@ -15539,7 +16156,7 @@ function miscState.hist.SyncFrame()
 		outIndex[outId[i]] = i
 	end
 
-	-- explosions live at most ~2.1 s (see gl4Prim.explosions.Pack); deaths shatter for ~1.5 s
+	-- explosions live at most ~2.1 s (see gl4Prim.explosions.Pack)
 	-- a hit flashes for 0.4 s of real time whatever the playback speed
 	local flashSpan = math.ceil(store.opts.flashFrames * (hist.speed or 1))
 	-- order lines fade over the live FX duration of real time too (up to 15 s of game time);
@@ -15562,8 +16179,21 @@ function miscState.hist.SyncFrame()
 	local radii = cache.weaponExplosionRadius
 	for i = 1, view.explosionCount do
 		local e = view.explosions[i]
-		local key = (e.frame * 65536 + e.x) * 65536 + e.z
-		local entry = byKey[key]
+		-- frame, x, z and weapon together are far past the 2^24 a float key is exact to
+		keep[e.frame] = true
+		local inFrame = byKey[e.frame]
+		if not inFrame then
+			inFrame = {}
+			byKey[e.frame] = inFrame
+		end
+		local posKey = e.x * 256 + math.floor(e.z / 256)
+		local atPos = inFrame[posKey]
+		if not atPos then
+			atPos = {}
+			inFrame[posKey] = atPos
+		end
+		local key = (e.z % 256) * 4096 + e.weaponDefID
+		local entry = atPos[key]
 		if filtering and hist.PosVisibility(e.x, e.z) < 2 then
 			entry = false
 		elseif not entry then
@@ -15578,54 +16208,17 @@ function miscState.hist.SyncFrame()
 				e.flags % 2 == 1,
 				e.flags >= 2,
 				e.frame,
-				hist.Rand(key)
+				hist.Rand((e.frame % 1024) * 31 + e.x * 7 + e.z + e.weaponDefID)
 			)
-			byKey[key] = entry
+			atPos[key] = entry
 		end
 		if entry then
-			keep[key] = true
 			list[#list + 1] = entry
 		end
 	end
-	for key in pairs(byKey) do
-		if not keep[key] then
-			byKey[key] = nil
-		end
-	end
-
-	local sByKey = hist.shatterByKey
-	local shatters = hist.shatters
-	for i = #shatters, 1, -1 do
-		shatters[i] = nil
-	end
-	-- the explosion keys are done with: reuse the scratch table for the shatters
-	local sKeep = keep
-	for k in pairs(sKeep) do
-		sKeep[k] = nil
-	end
-	if gl4Prim.enabled and view.outCount < 1000 then
-		for i = 1, view.deathCount do
-			local d = view.deaths[i]
-			local key = d.frame * 65536 + d.unitID
-			local entry = sByKey[key]
-			if filtering and hist.PosVisibility(d.x, d.z) < 2 then
-				entry = false
-			elseif entry == nil then
-				entry = hist.BuildShatter(d.defID, d.team, d.x, d.z, 0, 0, 0, hist.Rand(key)) or false
-				if entry then
-					entry.startFrame = d.frame
-				end
-				sByKey[key] = entry
-			end
-			sKeep[key] = true
-			if entry then
-				shatters[#shatters + 1] = entry
-			end
-		end
-	end
-	for key in pairs(sByKey) do
-		if not sKeep[key] then
-			sByKey[key] = nil
+	for explosionFrame in pairs(byKey) do
+		if not keep[explosionFrame] then
+			byKey[explosionFrame] = nil
 		end
 	end
 
@@ -15738,9 +16331,10 @@ function miscState.hist.DrawIcons()
 	local viewL, viewR = render.world.l - 220, render.world.r + 220
 	local viewT, viewB = render.world.t - 220, render.world.b + 220
 	if aboveUnitpicThreshold then
+		local isHidden = cache.isHidden
 		for i = 1, n do
 			local x, z = outX[i], outZ[i]
-			if x >= viewL and x <= viewR and z >= viewT and z <= viewB then
+			if x >= viewL and x <= viewR and z >= viewT and z <= viewB and not isHidden[outDef[i]] then
 				inViewCount = inViewCount + 1
 				inView[inViewCount] = i
 			end
@@ -15769,27 +16363,47 @@ function miscState.hist.DrawIcons()
 			entries = {}
 			gl4Icons.unitpicEntries = entries
 		end
+		-- in drawOrder: count per layer, then write each unit into its layer's slot range
+		local maxLayer = gl4Icons.maxLayer
+		local defaultLayer = gl4Icons.LAYER_GROUND
+		local picNext = hist.picLayerNext or {}
+		hist.picLayerNext = picNext
+		for layer = 0, maxLayer do
+			picNext[layer] = 0
+		end
+		for k = 1, inViewCount do
+			local i = inView[k]
+			if not visMask or visMask[i] > 0 then
+				local layer = layerTbl[outDef[i]] or defaultLayer
+				picNext[layer] = picNext[layer] + 1
+			end
+		end
 		local count = 0
-		for layer = 0, gl4Icons.maxLayer do
-			for k = 1, inViewCount do
-				local i = inView[k]
+		for layer = 0, maxLayer do
+			local layerUnits = picNext[layer]
+			picNext[layer] = count
+			count = count + layerUnits
+		end
+		for k = 1, inViewCount do
+			local i = inView[k]
+			if not visMask or visMask[i] > 0 then
 				local def = outDef[i]
-				if (layerTbl[def] or 1) == layer and (not visMask or visMask[i] > 0) then
-					count = count + 1
-					local up = entries[count]
-					if not up then
-						up = {}
-						entries[count] = up
-					end
-					up[1] = wtp.offsetX + outX[i] * wtp.scaleX
-					up[2] = wtp.offsetZ + outZ[i] * wtp.scaleZ
-					up[3] = def
-					up[4] = outTeam[i]
-					up[5] = selSet ~= nil and selSet[outId[i]] == true
-					up[6] = outBuild[i] or 1
-					up[7] = outId[i]
-					up[8] = (outHealth[i] or 100) / 100
+				local layer = layerTbl[def] or defaultLayer
+				local slot = picNext[layer] + 1
+				picNext[layer] = slot
+				local up = entries[slot]
+				if not up then
+					up = {}
+					entries[slot] = up
 				end
+				up[1] = wtp.offsetX + outX[i] * wtp.scaleX
+				up[2] = wtp.offsetZ + outZ[i] * wtp.scaleZ
+				up[3] = def
+				up[4] = outTeam[i]
+				up[5] = selSet ~= nil and selSet[outId[i]] == true
+				up[6] = outBuild[i] or 1
+				up[7] = outId[i]
+				up[8] = (outHealth[i] or 100) / 100
 			end
 		end
 		if count > 0 then
@@ -15838,9 +16452,10 @@ function miscState.hist.DrawIcons()
 		local instStep = gl4Icons.INSTANCE_STEP
 		local maxInst = gl4Icons.MAX_INSTANCES
 		local F_RADAR, F_GHOST = hist.lib.F_RADAR, hist.lib.F_GHOST
-		-- structures on their own VBO; the mobile VBO holds the other layers in drawOrder, so
+		-- structure layers on their own VBO, the mobile layers on the other, both in drawOrder:
 		-- count per layer first and write each unit straight into its layer's slot range
 		local maxLayer = gl4Icons.maxLayer
+		local groundLayer = gl4Icons.LAYER_GROUND
 		local layerOf = hist.layerOf or {}
 		hist.layerOf = layerOf
 		local layerCount = hist.layerCount or {}
@@ -15850,14 +16465,20 @@ function miscState.hist.DrawIcons()
 		end
 		-- structure key: which ones show where, and whether any of them flashes
 		local bIdSum, bPosSum, bFlash = 0, 0, false
+		local unfinished, unfinishedCount = hist.unfinished or {}, 0
+		hist.unfinished = unfinished
 		for i = 1, n do
 			local vis = visMask and visMask[i] or 2
 			local layer = -1
 			local x, z = outX[i], outZ[i]
 			if vis > 0 and x >= viewL and x <= viewR and z >= viewT and z <= viewB then
-				layer = layerTbl[outDef[i]] or 1
+				layer = layerTbl[outDef[i]] or groundLayer
 				layerCount[layer] = layerCount[layer] + 1
-				if layer == 0 then
+				if (outBuild[i] or 1) < 1 and vis == 2 and outFlags[i] % (F_RADAR * 2) < F_RADAR then
+					unfinishedCount = unfinishedCount + 1
+					unfinished[unfinishedCount] = i
+				end
+				if layer < groundLayer then
 					local uid = outId[i]
 					bIdSum = bIdSum + uid
 					bPosSum = bPosSum + outX[i] + outZ[i]
@@ -15868,44 +16489,44 @@ function miscState.hist.DrawIcons()
 			end
 			layerOf[i] = layer
 		end
+		hist.unfinishedCount = unfinishedCount
+		local layerNext = hist.layerNext or {}
+		hist.layerNext = layerNext
+		local bTotal = 0
+		for layer = 0, groundLayer - 1 do
+			layerNext[layer] = bTotal
+			bTotal = bTotal + layerCount[layer]
+		end
 		-- flags, health and build progress only change when a tick is applied
 		local bldgSame = bldgKept
 			and not bFlash
 			and not hist.bldgFlash
-			and hist.bldgN == layerCount[0]
+			and hist.bldgN == bTotal
 			and hist.bldgIdSum == bIdSum
 			and hist.bldgPosSum == bPosSum
 			and hist.bldgTick == view.appliedTick
 			and hist.bldgGen == hist.builtGen
 			and hist.bldgAlly == hist.builtAlly
 			and hist.bldgFiltered == (visMask ~= nil)
-		hist.bldgN, hist.bldgIdSum, hist.bldgPosSum, hist.bldgFlash = layerCount[0], bIdSum, bPosSum, bFlash
+		hist.bldgN, hist.bldgIdSum, hist.bldgPosSum, hist.bldgFlash = bTotal, bIdSum, bPosSum, bFlash
 		hist.bldgTick, hist.bldgGen, hist.bldgAlly = view.appliedTick, hist.builtGen, hist.builtAlly
 		hist.bldgFiltered = visMask ~= nil
-		local layerNext = hist.layerNext or {}
-		hist.layerNext = layerNext
 		local base = 0
-		for layer = 1, maxLayer do
+		for layer = groundLayer, maxLayer do
 			layerNext[layer] = base
 			base = base + layerCount[layer]
 		end
-		local bCount = 0
+		local bCount = math.min(bTotal, maxInst)
 		local mCount = math.min(base, maxInst)
 		for i = 1, n do
 			local layer = layerOf[i]
 			local d ---@type table<number, number>?
 			local off = 0
-			if layer == 0 then
-				if not bldgSame and bCount < maxInst then
-					d = bdata
-					off = bCount * instStep
-					bCount = bCount + 1
-				end
-			elseif layer > 0 then
+			if layer >= groundLayer or (layer >= 0 and not bldgSame) then
 				local slot = layerNext[layer]
 				if slot < maxInst then
 					layerNext[layer] = slot + 1
-					d = data
+					d = layer < groundLayer and bdata or data
 					off = slot * instStep
 				end
 			end
@@ -16003,23 +16624,28 @@ function miscState.hist.DrawIcons()
 	end
 	glFunc.Texture(0, false)
 	gl.UseShader(0)
+	if (hist.unfinishedCount or 0) > 0 and config.unfinishedDarken > 0 then
+		gl.BlendFuncSeparate(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA, GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+		glFunc.Color(0, 0, 0, config.unfinishedDarken)
+		gl4Icons.BeginShapes(math.min(iconRadiusZoomDistMult, iconSizeCap))
+		for k = 1, hist.unfinishedCount do
+			local i = hist.unfinished[k]
+			gl4Icons.DrawShape(outX[i], outZ[i], outDef[i], outBuild[i])
+		end
+		gl4Icons.EndShapes()
+		glFunc.Color(1, 1, 1, 1)
+		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+	end
 	return iconRadiusZoomDistMult
 end
 
--- Shatters, projectiles and order lines from the log (batched into the GL4 primitive lists)
+-- Projectiles, beams and order lines from the log (batched into the GL4 primitive lists)
 function miscState.hist.DrawEffects()
 	local hist = miscState.hist
 	local view = hist.view
 	if not view or not hist.ready or not gl4Prim.enabled then
 		return
 	end
-	if #hist.shatters > 0 then
-		local saved = cache.iconShatters
-		cache.iconShatters = hist.shatters
-		DrawIconShatters()
-		cache.iconShatters = saved
-	end
-
 	local visMask = hist.visMask
 	local worldL, worldR = render.world.l - 200, render.world.r + 200
 	local worldT, worldB = render.world.t - 200, render.world.b + 200
@@ -16124,7 +16750,7 @@ function miscState.hist.DrawEffects()
 				if alpha > 0 and (math.abs(sx - tx) >= 1 or math.abs(sz - tz) >= 1) then
 					local col = (byTeam and teamColors[outTeam[src]]) or colors[c.kind] or colors[6]
 					local r, g, b = col[1], col[2], col[3]
-					GL4AddNormLine(sx, sz, tx, tz, r, g, b, alpha, r, g, b, alpha)
+					GL4AddNormLine(sx, sz, tx, tz, r, g, b, alpha)
 				end
 			end
 		end
@@ -16137,10 +16763,14 @@ miscState.hist.api = {
 		return config.historyEnabled
 	end,
 	setHistoryEnabled = function(value)
+		local hist = miscState.hist
+		local before = hist.StripH()
 		config.historyEnabled = value
 		if not value then
-			miscState.hist.Exit()
+			hist.Exit()
 		end
+		hist.Relayout(hist.StripH() - before)
+		pipR2T.frameNeedsUpdate = true -- the rewind button, also with the timeline closed
 	end,
 	getHistoryStats = function()
 		return miscState.hist.store and miscState.hist.store:GetStats() or nil
@@ -16213,28 +16843,6 @@ function miscState.hist.UnitHealth(unitID)
 	return hist.view.outHealth[idx] or 100
 end
 
--- live-path formula for the drawn size of a projectile (shared cache)
-function miscState.hist.ProjectileSize(wd)
-	local size = cache.projectileSizes[wd]
-	if size then
-		return size
-	end
-	local wSize = cache.weaponSize[wd]
-	if not wSize then
-		size = 4
-	elseif wSize < 2 then
-		size = wSize * 1.2
-	elseif wSize < 4 then
-		size = wSize * 1.5
-	elseif wSize < 6 then
-		size = wSize * 1.8
-	else
-		size = 6 * 1.8 * (1 + math.log(wSize / 6) * 0.55)
-	end
-	cache.projectileSizes[wd] = size
-	return size
-end
-
 -- Mode control ------------------------------------------------------------------------------------
 
 function miscState.hist.Enter(frame)
@@ -16247,6 +16855,7 @@ function miscState.hist.Enter(frame)
 	hist.mode = true
 	hist.playing = true
 	hist.viewFrame = frame
+	pools.CancelFormationDrag()
 	interactionState.areBoxSelecting = false
 	interactionState.areBuildDragging = false
 	interactionState.areAreaDragging = false
@@ -16467,9 +17076,6 @@ function miscState.hist.HandlePress(mx, my, mButton)
 		hist.CycleSpeed(mButton == 3 and -1 or 1)
 		return true
 	end
-	if mButton ~= 1 then
-		return true
-	end
 	if hist.mode and mx >= lay.playL and mx <= lay.playR then
 		-- left: play / pause forward, right: play backwards
 		if mButton == 3 then
@@ -16480,7 +17086,12 @@ function miscState.hist.HandlePress(mx, my, mButton)
 			hist.direction = 1
 			hist.TogglePlay()
 		end
-	elseif hist.mode and mx >= lay.liveL and mx <= lay.liveR then
+		return true
+	end
+	if mButton ~= 1 then
+		return true
+	end
+	if hist.mode and mx >= lay.liveL and mx <= lay.liveR then
 		hist.Exit()
 	elseif mx >= lay.trackL and mx <= lay.trackR then
 		hist.Seek(hist.FrameAt(mx))
@@ -16550,11 +17161,13 @@ function miscState.hist.RenderLOS(losAllyTeam, currentTime)
 	-- a LOS texel is losTexScale elmos wide: equal circles within a quarter texel of each other
 	-- (a blob of one unit type) are drawn once, and small circles get half the segments
 	local cellSize = pipR2T.losTexScale * 0.25
-	local seen = hist.losSeen or {}
+	local seen = hist.losSeen or {} -- [radius][cell]
 	hist.losSeen = seen
 	local function drawCircles(radiusOf)
-		for key in pairs(seen) do
-			seen[key] = nil
+		for _, cells in pairs(seen) do
+			for key in pairs(cells) do
+				cells[key] = nil
+			end
 		end
 		for i = 1, count do
 			local team = outTeam[i]
@@ -16567,9 +17180,14 @@ function miscState.hist.RenderLOS(losAllyTeam, currentTime)
 				local r = radiusOf[outDef[i]]
 				if r and r > 0 then
 					local x, z = outX[i], outZ[i]
-					local key = (math.floor(x / cellSize) * 4096 + math.floor(z / cellSize)) * 65536 + math.floor(r)
-					if not seen[key] then
-						seen[key] = true
+					local cells = seen[r]
+					if not cells then
+						cells = {}
+						seen[r] = cells
+					end
+					local key = math.floor(x / cellSize) * 4096 + math.floor(z / cellSize)
+					if not cells[key] then
+						cells[key] = true
 						local cx, cz = x * sx - 1, z * sz - 1
 						local rx, rz = r * sx, r * sz
 						local step = r < 500 and 2 or 1
@@ -16604,6 +17222,99 @@ function miscState.hist.RenderLOS(losAllyTeam, currentTime)
 	pipR2T.losNeedsUpdate = false
 end
 
+-- The tracked player's cursor as a glow on the ground, to draw before the units
+function pools.DrawCursorGlow(allyCursors, resScale)
+	if
+		config.showTrackedPlayerCursor
+		and config.trackedPlayerCursorGroundGlow
+		and interactionState.trackingPlayerID
+		and allyCursors
+	then
+		local trackedPlayerID = interactionState.trackingPlayerID
+		local trackedName, _, trackedSpec, trackedTeamID = spFunc.GetPlayerInfo(trackedPlayerID, false)
+		if trackedName and not trackedSpec and trackedTeamID then
+			local trackedAllyTeamID = spFunc.GetTeamAllyTeamID(trackedTeamID)
+			local glowHalfSize = render.vsy * 0.022 * resScale * config.playerCursorScale
+			local allyGlowHalfSize = glowHalfSize * 0.6
+			local glowTex = "LuaUI/Images/formationDot.dds"
+
+			glFunc.Texture(glowTex)
+			gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+
+			if config.showTrackedPlayerAllyTeamCursors and allyCursors.getCursors then
+				local cursors, notIdle = allyCursors.getCursors()
+				if cursors and notIdle then
+					for playerID, cursor in pairs(cursors) do
+						if notIdle[playerID] and cursor then
+							local pName, _, pSpec, pTeamID = spFunc.GetPlayerInfo(playerID, false)
+							if
+								pName
+								and not pSpec
+								and pTeamID
+								and spFunc.GetTeamAllyTeamID(pTeamID) == trackedAllyTeamID
+							then
+								local wx, wz = cursor[1], cursor[3]
+								if wx and wz then
+									local cx, cy = WorldToPipCoords(wx, wz)
+									local r, g, b = Spring.GetTeamColor(pTeamID)
+									local cursorHalfSize = (playerID == trackedPlayerID) and glowHalfSize
+										or allyGlowHalfSize
+									local opacity = (cursor[7] or 1) * 0.44
+									glFunc.Color(r, g, b, opacity)
+									glFunc.TexRect(
+										cx - cursorHalfSize,
+										cy - cursorHalfSize,
+										cx + cursorHalfSize,
+										cy + cursorHalfSize
+									)
+									if playerID == trackedPlayerID then
+										glFunc.Color(r, g, b, (cursor[7] or 1) * 0.7)
+										glFunc.TexRect(
+											cx - glowHalfSize,
+											cy - glowHalfSize,
+											cx + glowHalfSize,
+											cy + glowHalfSize
+										)
+									end
+								end
+							end
+						end
+					end
+				end
+			elseif allyCursors.getCursor then
+				local cursor, isNotIdle = allyCursors.getCursor(trackedPlayerID)
+				if cursor and isNotIdle then
+					local wx, wz = cursor[1], cursor[3]
+					if wx and wz then
+						local cx, cy = WorldToPipCoords(wx, wz)
+						local r, g, b = Spring.GetTeamColor(trackedTeamID)
+						glFunc.Color(r, g, b, (cursor[7] or 1) * 0.75)
+						glFunc.TexRect(cx - glowHalfSize, cy - glowHalfSize, cx + glowHalfSize, cy + glowHalfSize)
+					end
+				end
+			end
+
+			glFunc.Color(1, 1, 1, 1)
+			glFunc.Texture(false)
+		end
+	end
+end
+
+function pools.DrawLiveCursorGlow()
+	local rotated = render.minimapRotation ~= 0
+	if rotated then
+		local centerX, centerY = (render.dim.l + render.dim.r) / 2, (render.dim.b + render.dim.t) / 2
+		glFunc.PushMatrix()
+		glFunc.Translate(centerX, centerY, 0)
+		glFunc.Rotate(render.minimapRotation * 180 / math.pi, 0, 0, 1)
+		glFunc.Translate(-centerX, -centerY, 0)
+	end
+	pools.DrawCursorGlow(WG.allycursors, 1)
+	if rotated then
+		glFunc.PopMatrix()
+	end
+end
+
 -- Helper function to draw units and features in PIP
 local function DrawUnitsAndFeatures(cachedSelectedUnits)
 	tracy.ZoneBeginN("W:PIP:DrawUnitsAndFeatures")
@@ -16636,38 +17347,10 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 	end
 
 	if unitQueryNeedsUpdate then
-		-- When spectating and tracking a player, get ALL units and we'll filter by visibility in DrawUnit
-		-- Otherwise, GetUnitsInRectangle returns units visible to our team
+		-- Every unit with full view, what our allyteam sees otherwise. The icons then narrow it down to what a
+		-- tracked player's team sees.
 		tracy.ZoneBeginN("W:PIP:Units:Query")
-		if interactionState.trackingPlayerID and cameraState.mySpecState then
-			if miscState.allUnitsDirty then
-				RebuildAllUnitsCache()
-			end
-			-- Spectating and tracking: use cached all units and filter to current world rect
-			miscState.pipUnits = miscState.allUnitsCache
-			-- Filter to only units in the rectangle (do this manually since we got all units)
-			local unitsInRect = pools.unitsInRect
-			for i = #unitsInRect, 1, -1 do
-				unitsInRect[i] = nil
-			end
-			for i = 1, #miscState.pipUnits do
-				local uID = miscState.pipUnits[i]
-				local ux, _, uz = spFunc.GetUnitBasePosition(uID)
-				if
-					ux
-					and ux >= render.world.l - margin
-					and ux <= render.world.r + margin
-					and uz >= render.world.t - margin
-					and uz <= render.world.b + margin
-				then
-					unitsInRect[#unitsInRect + 1] = uID
-				end
-			end
-			miscState.pipUnits = unitsInRect
-		else
-			-- Normal play or spec without tracking: use standard API (returns LOS + radar units for our team)
-			miscState.pipUnits = spFunc.GetUnitsInRectangle(queryL, queryT, queryR, queryB)
-		end
+		miscState.pipUnits = spFunc.GetUnitsInRectangle(queryL, queryT, queryR, queryB)
 		miscState.unitRectLastL, miscState.unitRectLastT = queryL, queryT
 		miscState.unitRectLastR, miscState.unitRectLastB = queryR, queryB
 		miscState.unitRectLastUpdate = os.clock()
@@ -17000,13 +17683,6 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 			tracy.ZoneEnd()
 		end
 
-		-- Draw icon shatters
-		if #miscState.pipUnits < 1000 and cache.maxIconShatters > 0 and #cache.iconShatters > 0 then
-			tracy.ZoneBeginN("W:PIP:Projectiles:IconShatters")
-			DrawIconShatters()
-			tracy.ZoneEnd()
-		end
-
 		-- Draw seismic pings (always visible at any zoom level)
 		tracy.ZoneBeginN("W:PIP:Projectiles:SeismicPings")
 		DrawSeismicPings()
@@ -17061,82 +17737,9 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 	-- Command queue drawing is handled by DrawCommandQueuesOverlay (called after this function)
 	-- which uses cached waypoints and batched rendering (GL4 or single BeginEnd calls).
 
-	-- Simple ground-glow cursor pass (drawn BEFORE icons so units render above it).
-	if
-		config.showTrackedPlayerCursor
-		and config.trackedPlayerCursorGroundGlow
-		and interactionState.trackingPlayerID
-		and WG.allycursors
-	then
-		local allyCursors = histMode and miscState.hist.CursorApi() or WG.allycursors
-		local trackedPlayerID = interactionState.trackingPlayerID
-		local trackedName, _, trackedSpec, trackedTeamID = spFunc.GetPlayerInfo(trackedPlayerID, false)
-		if trackedName and not trackedSpec and trackedTeamID then
-			local trackedAllyTeamID = spFunc.GetTeamAllyTeamID(trackedTeamID)
-			local resScale = config.contentResolutionScale or 1
-			local glowHalfSize = render.vsy * 0.022 * resScale * config.playerCursorScale
-			local allyGlowHalfSize = glowHalfSize * 0.6
-			local glowTex = "LuaUI/Images/formationDot.dds"
-
-			glFunc.Texture(glowTex)
-			gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-
-			if config.showTrackedPlayerAllyTeamCursors and allyCursors.getCursors then
-				local cursors, notIdle = allyCursors.getCursors()
-				if cursors and notIdle then
-					for playerID, cursor in pairs(cursors) do
-						if notIdle[playerID] and cursor then
-							local pName, _, pSpec, pTeamID = spFunc.GetPlayerInfo(playerID, false)
-							if
-								pName
-								and not pSpec
-								and pTeamID
-								and spFunc.GetTeamAllyTeamID(pTeamID) == trackedAllyTeamID
-							then
-								local wx, wz = cursor[1], cursor[3]
-								if wx and wz then
-									local cx, cy = WorldToPipCoords(wx, wz)
-									local r, g, b = Spring.GetTeamColor(pTeamID)
-									local cursorHalfSize = (playerID == trackedPlayerID) and glowHalfSize
-										or allyGlowHalfSize
-									local opacity = (cursor[7] or 1) * 0.44
-									glFunc.Color(r, g, b, opacity)
-									glFunc.TexRect(
-										cx - cursorHalfSize,
-										cy - cursorHalfSize,
-										cx + cursorHalfSize,
-										cy + cursorHalfSize
-									)
-									if playerID == trackedPlayerID then
-										glFunc.Color(r, g, b, (cursor[7] or 1) * 0.7)
-										glFunc.TexRect(
-											cx - glowHalfSize,
-											cy - glowHalfSize,
-											cx + glowHalfSize,
-											cy + glowHalfSize
-										)
-									end
-								end
-							end
-						end
-					end
-				end
-			elseif allyCursors.getCursor then
-				local cursor, isNotIdle = allyCursors.getCursor(trackedPlayerID)
-				if cursor and isNotIdle then
-					local wx, wz = cursor[1], cursor[3]
-					if wx and wz then
-						local cx, cy = WorldToPipCoords(wx, wz)
-						local r, g, b = Spring.GetTeamColor(trackedTeamID)
-						glFunc.Color(r, g, b, (cursor[7] or 1) * 0.75)
-						glFunc.TexRect(cx - glowHalfSize, cy - glowHalfSize, cx + glowHalfSize, cy + glowHalfSize)
-					end
-				end
-			end
-
-			glFunc.Color(1, 1, 1, 1)
-			glFunc.Texture(false)
-		end
+	-- A rewound cursor moves with this layer, the live one is drawn every frame
+	if histMode then
+		pools.DrawCursorGlow(miscState.hist.CursorApi(), config.contentResolutionScale or 1)
 	end
 
 	-- Draw icons (GL4 instanced path)
@@ -17145,11 +17748,15 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 	-- Engine icon path: below unitpic zoom levels the engine draws the entire icon layer
 	-- in one call; the GL4 pipeline remains for unitpic mode and older engines.
 	-- (engineIconsActive is computed at the top of this function, before the unit query)
+	gl4Icons.statusBlinks = false -- only DrawStatusTints sets it
 	if histMode then
 		iconRadiusZoomDistMult = miscState.hist.DrawIcons()
 	elseif engineIconsActive then
-		-- The engine path consumes no selection/tracking sets — skip building them
-		iconRadiusZoomDistMult = gl4Icons.DrawEngineIcons(checkAllyTeamID, fullview, myAllyTeam, selectedSet)
+		-- The engine highlights the local player's selection itself, it only needs a tracked player's
+		local trackedPlayerID = interactionState.trackingPlayerID
+		local trackedSelectedSet = trackedPlayerID and GetTrackedPlayerSelections(trackedPlayerID)
+		iconRadiusZoomDistMult =
+			gl4Icons.DrawEngineIcons(checkAllyTeamID, fullview, myAllyTeam, trackedSelectedSet, trackingSet)
 	else
 		-- Build selection set for GL4 icon rendering (reuse pool table to avoid per-frame allocation)
 		local selectedSet
@@ -17238,14 +17845,10 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 					if luaAI ~= "" then
 						-- Lua AI team (e.g. Scavengers): use AI display name from game rules
 						local aiDisplayName = Spring.GetGameRulesParam("ainame_" .. tID)
-						if aiDisplayName then
-							name = aiDisplayName .. " (AI)"
-						else
-							name = luaAI .. " (AI)"
-						end
+						name = BAR.I18N("ui.playersList.aiName", { name = aiDisplayName or luaAI })
 					elseif Spring.GetGameRulesParam("ainame_" .. tID) then
 						-- Native/C++ AI team (e.g. BARb): no LuaAI, but has ainame_ game rule
-						name = Spring.GetGameRulesParam("ainame_" .. tID) .. " (AI)"
+						name = BAR.I18N("ui.playersList.aiName", { name = Spring.GetGameRulesParam("ainame_" .. tID) })
 					else
 						-- Human player: find the best player on this team
 						-- Prefer active non-spec, fall back to any non-spec (disconnected), then any player
@@ -17277,8 +17880,8 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 					if name then
 						local tc = teamColors[tID]
 						local r, g, b = tc and tc[1] or 1, tc and tc[2] or 1, tc and tc[3] or 1
-						-- Match the nametags widget's ColorIsDark formula for outline color
-						local isDark = (r + g * 1.2 + b * 0.4) < 0.65
+						-- Same outline rule as the nametags widget
+						local isDark = BAR.Utilities.Color.ColorIsDark(r, g, b)
 						local oR, oG, oB = 0, 0, 0
 						if isDark then
 							oR, oG, oB = 1, 1, 1
@@ -17307,6 +17910,7 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 
 		local posX = gl4Icons.cachedPosX
 		local posZ = gl4Icons.cachedPosZ
+		local engineIconsDrawn = engineIconsActive and not histMode
 		local defCache = gl4Icons.unitDefCache
 		local teamCache = gl4Icons.unitTeamCache
 		local localIsCommander = cache.isCommander
@@ -17341,10 +17945,9 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 		local fadeStart = config.comNametagZoomThreshold
 		local nametagAlpha = math.min(1.0, (cameraState.zoom - fadeStart) / 0.04)
 
-		font:Begin()
-		-- Commander membership (pools.pipCommanders) is refreshed above; the engine
-		-- icon path never fills the GL4 position caches, so positions fall back to
-		-- live queries inside the loop.
+		local nameFont = miscState.nameFont or font
+		nameFont:Begin()
+		-- Commander membership (pools.pipCommanders) is refreshed above.
 		local pipCommanders = pools.pipCommanders
 		-- Collect commander positions, draw nametags, and gather health bar data
 		-- (health bars only when unitpics are NOT shown, since unitpics have their own)
@@ -17379,9 +17982,12 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 					end
 				end
 				if inLos or inRadar then
-					-- GL4 path caches drawn-icon positions; the engine icon path doesn't,
-					-- so fall back to a live position query (commanders are few)
-					local wx, wz = posX[uID], posZ[uID]
+					-- GL4 path caches drawn-icon positions; the engine icon path leaves old ones
+					-- there, so query the live position then (commanders are few)
+					local wx, wz
+					if not engineIconsDrawn then
+						wx, wz = posX[uID], posZ[uID]
+					end
 					if not wx then
 						local bx, _, bz = spFunc.GetUnitBasePosition(uID)
 						wx, wz = bx, bz
@@ -17428,22 +18034,22 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 						if displayName then
 							local nameY = cy + iconHalf + nametagFontSize * 0.35
 							if entry then
-								font:SetTextColor(entry.r, entry.g, entry.b, nametagAlpha)
-								font:SetOutlineColor(entry.oR, entry.oG, entry.oB, nametagAlpha)
+								nameFont:SetTextColor(entry.r, entry.g, entry.b, nametagAlpha)
+								nameFont:SetOutlineColor(entry.oR, entry.oG, entry.oB, nametagAlpha)
 							else
 								-- Fallback color for scav/raptor teams without cache entry
 								local tc = teamColors[tID]
 								local r, g, b = tc and tc[1] or 1, tc and tc[2] or 1, tc and tc[3] or 1
-								local isDark = (r + g * 1.2 + b * 0.4) < 0.65
-								font:SetTextColor(r, g, b, nametagAlpha)
-								font:SetOutlineColor(
+								local isDark = BAR.Utilities.Color.ColorIsDark(r, g, b)
+								nameFont:SetTextColor(r, g, b, nametagAlpha)
+								nameFont:SetOutlineColor(
 									isDark and 1 or 0,
 									isDark and 1 or 0,
 									isDark and 1 or 0,
 									nametagAlpha
 								)
 							end
-							font:Print(displayName, cx, nameY, nametagFontSize, "con")
+							nameFont:Print(displayName, cx, nameY, nametagFontSize, "con")
 						end
 						-- Collect health bar data (only when in actual LOS, not radar)
 						if comHealthBars and inLos then
@@ -17473,7 +18079,7 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 				end -- inLos or inRadar
 			end
 		end
-		font:End()
+		nameFont:End()
 
 		-- Draw commander health bars below icons (matches unitpic health bar style)
 		if comHealthCount > 0 then
@@ -17779,7 +18385,7 @@ local function GetLavaHeatDistort()
 	return 0, 0
 end
 
--- Update lava render state locally (called every draw frame, replicates gadget's computations)
+-- Update lava render state locally (called per render of the lava, replicates gadget's computations)
 -- This ensures animation works even without the gadget modification.
 -- If the gadget IS modified and pushing data, those values take priority (gadgetPushed flag).
 local function UpdateLavaRenderState()
@@ -17797,14 +18403,16 @@ local function UpdateLavaRenderState()
 		lrs.level = math.sin(gameFrame / tidePeriod) * tideAmplitude + baseLavaLevel
 	end
 
-	-- Compute heat distortion (same formula as gadget's DrawWorldPreUnit)
+	-- Compute heat distortion (as gadget's DrawWorldPreUnit, by the time passed instead of per draw frame)
+	local now = os.clock()
+	local passed = math.min(now - (lrs.lastTime or now), 0.25)
+	lrs.lastTime = now
 	local _, _, isPaused = Spring.GetGameSpeed()
 	if not isPaused then
 		local camX, camY, camZ = Spring.GetCameraDirection()
 		local camvlength = math.sqrt(camX * camX + camZ * camZ + 0.01)
-		lrs.smoothFPS = 0.9 * lrs.smoothFPS + 0.1 * math.max(Spring.GetFPS(), 15)
-		lrs.heatDistortX = lrs.heatDistortX - camX / (camvlength * lrs.smoothFPS)
-		lrs.heatDistortZ = lrs.heatDistortZ - camZ / (camvlength * lrs.smoothFPS)
+		lrs.heatDistortX = lrs.heatDistortX - camX / camvlength * passed
+		lrs.heatDistortZ = lrs.heatDistortZ - camZ / camvlength * passed
 	end
 end
 
@@ -17832,7 +18440,7 @@ end
 
 -- Helper function to draw water and LOS overlays
 local function DrawWaterAndLOSOverlays()
-	-- Update lava animation state (tide level + heat distortion) locally each draw frame
+	-- Update lava animation state (tide level + heat distortion) locally
 	if mapInfo.isLava then
 		UpdateLavaRenderState()
 	end
@@ -18097,131 +18705,331 @@ pools.DrawMapLines = function()
 	glFunc.Color(1, 1, 1, 1)
 end
 
--- Helper function to draw map markers with rotating rectangles
+-- The map marker's shader: one quad per marker, with the brackets, their backing, core and echoes worked
+-- out per pixel, so the echo count costs the CPU nothing. config.mapMarker is baked in as constants.
+function shaders.CreateMapMarker()
+	local cfg = config.mapMarker
+	local rest = math.max(1, cfg.size)
+	local start = cfg.startSize / rest
+	local burstTime = math.max(0.01, cfg.burstTime)
+	local dipDepth = math.max(0, 1 - cfg.dipSize / rest)
+	-- the dip goes on down at the speed the burst ends with (0.4638: that curve's slope there)
+	local dipTime = math.max(0.0001, dipDepth / math.max(0.01, 0.4638 * math.abs(start - 1) / burstTime))
+	local shrinkTime = math.max(0.01, cfg.shrinkTime)
+	local echoes = math.max(0, math.min(64, math.floor(cfg.echoes)))
+	local bounceRate = math.max(0, cfg.bounceRate)
+	local bounceSettle = math.max(0.01, cfg.bounceSettle)
+	-- the beats start once the bounces are down to 5% of the size
+	local beatStart = burstTime + dipTime + (dipDepth > 0.05 and math.log(dipDepth / 0.05) / bounceSettle or 0)
+	if cfg.beatTime <= 0 then
+		beatStart = math.huge
+	end
+	local constants = {
+		REST_SIZE = rest,
+		END_SIZE = cfg.endSize / rest,
+		BURST_TIME = burstTime,
+		DIP_DEPTH = dipDepth,
+		DIP_TIME = dipTime,
+		BOUNCE_RATE = bounceRate,
+		BOUNCE_SETTLE = bounceSettle,
+		BOUNCE_LIGHT = dipDepth > 0 and math.max(0, cfg.bounceLight) / dipDepth or 0,
+		BEAT_START = math.min(beatStart, 1000000),
+		BEAT_TIME = math.max(0.1, cfg.beatTime),
+		BEAT_SWELL = cfg.beatSwell,
+		BEAT_LIGHT = cfg.beatLight,
+		BEAT_REACH = cfg.beatReach,
+		BEAT_ALPHA = cfg.beatAlpha,
+		BEAT_TRAIL = cfg.beatTrail,
+		SHRINK_START = cfg.lifetime - shrinkTime,
+		SHRINK_TIME = shrinkTime,
+		TURN = math.rad(cfg.turn),
+		TURN_SETTLE = cfg.turnSettle,
+		LINE_HALF = cfg.thickness * 0.5,
+		BACKING = cfg.backing,
+		ARM_END = 1 - 2 * cfg.armLength,
+		CORE_WIDTH = cfg.coreWidth,
+		CORE_ON = cfg.coreWidth > 0 and 1 or 0,
+		CORE_LIGHT = cfg.coreLight,
+		ECHO_LAG = cfg.echoLag,
+		ECHO_ALPHA = cfg.echoAlpha,
+	}
+	local defines = { string.format("#define ECHOES %d\n", echoes) }
+	for name, value in pairs(constants) do
+		defines[#defines + 1] = string.format("#define %s (%.6f)\n", name, value)
+	end
+
+	shaders.mapMarker = gl.CreateShader({
+		vertex = [[
+			varying vec4 markerColor;
+			varying vec4 markerData;
+			void main() {
+				markerColor = gl_Color;
+				markerData = gl_MultiTexCoord0;
+				gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+			}
+		]],
+		fragment = table.concat(defines) .. [[
+			uniform vec3 scales; // x: sizes, y: line widths, z: the size it starts at (1 = at rest)
+			varying vec4 markerColor;
+			varying vec4 markerData; // xy: px from the marker's middle, z: age, w: echoes on
+
+			// the bounces out of the dip: in and out past the size at rest, dying down
+			float bounceAt(float age) {
+				float t = max(0.0, age - BURST_TIME - DIP_TIME);
+				return -DIP_DEPTH * exp(-BOUNCE_SETTLE * t) * cos(BOUNCE_RATE * t);
+			}
+
+			// how far into the current beat, 0 to 1 (0 before the first)
+			float beatProgress(float age) {
+				return fract(max(0.0, age - BEAT_START) / BEAT_TIME);
+			}
+
+			// strength of a beat: up in a moment, slower down
+			float beatAt(float age) {
+				float p = beatProgress(age);
+				return min(p / 0.08, 1.0) * exp(-6.0 * max(0.0, p - 0.08));
+			}
+
+			// size at an age, relative to the size at rest: burst, dip, bounces, shrink
+			float sizeAt(float age) {
+				if (age < BURST_TIME) {
+					float p = age / BURST_TIME;
+					return 1.0 + (scales.z - 1.0) * exp(-1.4 * p) * (3.0 * cos(0.8411 * p) - 2.0);
+				}
+				if (age < BURST_TIME + DIP_TIME) {
+					return 1.0 - DIP_DEPTH * (age - BURST_TIME) / DIP_TIME;
+				}
+				float u = clamp((age - SHRINK_START) / SHRINK_TIME, 0.0, 1.0);
+				return 1.0 + bounceAt(age) - (1.0 - END_SIZE) * u * u;
+			}
+
+			// the marker as it was at an age: xy = the pixel in its turned frame, folded into one corner,
+			// z = its half size
+			vec3 placed(vec2 p, float age) {
+				float angle = TURN * (1.0 - exp(-TURN_SETTLE * age));
+				float c = cos(angle);
+				float s = sin(angle);
+				return vec3(abs(vec2(c * p.x + s * p.y, c * p.y - s * p.x)), REST_SIZE * scales.x * sizeAt(age));
+			}
+
+			// how much of the pixel the brackets cover, for lines of this half width; tip moves the arms' ends
+			float covered(vec3 at, float width, float tip) {
+				float outer = at.z + width;
+				float inner = max(0.0, at.z - width);
+				float armEnd = min(at.z * ARM_END + tip, inner);
+				float reach = max(at.x, at.y);
+				float dist = max(max(reach - outer, inner - reach), armEnd - min(at.x, at.y));
+				return clamp(0.5 - dist, 0.0, 1.0);
+			}
+
+			void main() {
+				float age = markerData.z;
+				float beat = beatAt(age);
+				vec2 p = markerData.xy / (1.0 + BEAT_SWELL * beat);
+				float lineHalf = LINE_HALF * scales.y;
+				vec3 rgb = vec3(0.0); // premultiplied
+				float alpha = 0.0;
+
+				// fainter copies trail the motion, as the engine's minimap pings do
+				if (markerData.w > 0.5) {
+					for (int k = ECHOES; k >= 1; k--) {
+						float echoAge = age - float(k) * ECHO_LAG;
+						if (echoAge > 0.0) {
+							float echo = covered(placed(p, echoAge), lineHalf, lineHalf) * markerColor.a * ECHO_ALPHA / float(k);
+							rgb = rgb * (1.0 - echo) + markerColor.rgb * echo;
+							alpha = alpha * (1.0 - echo) + echo;
+						}
+					}
+				}
+
+				vec3 at = placed(p, age);
+
+				// the wave a beat sends out: thins and fades on its way, with a glow back to the marker
+				float run = beatProgress(age);
+				if (run > 0.0) {
+					float left = 1.0 - run;
+					float copyHalf = lineHalf * (0.4 + 0.6 * left);
+					vec3 copyAt = vec3(at.xy, at.z * (1.0 + BEAT_REACH * (1.0 - left * left)));
+					float reach = max(at.x, at.y);
+					float beside = max(max(at.z - reach, reach - copyAt.z), reach * ARM_END + copyHalf - min(at.x, at.y));
+					float way = clamp((reach - at.z) / max(copyAt.z - at.z, 1.0), 0.0, 1.0);
+					float trail = clamp(0.5 - beside, 0.0, 1.0) * BEAT_TRAIL * (1.0 - 0.7 * way);
+					float copy = max(covered(copyAt, copyHalf, copyHalf), trail) * markerColor.a * BEAT_ALPHA * left;
+					rgb = rgb * (1.0 - copy) + mix(markerColor.rgb, vec3(1.0), BEAT_LIGHT * left) * copy;
+					alpha = alpha * (1.0 - copy) + copy;
+				}
+
+				float backing = covered(at, lineHalf + BACKING, lineHalf - BACKING) * markerColor.a * 0.5;
+				rgb = rgb * (1.0 - backing);
+				alpha = alpha * (1.0 - backing) + backing;
+
+				// lighter while a bounce takes it past the size at rest, and at each beat
+				float light = BOUNCE_LIGHT * max(0.0, bounceAt(age)) + BEAT_LIGHT * beat;
+				vec3 color = mix(markerColor.rgb, vec3(1.0), min(light, 1.0));
+				float body = covered(at, lineHalf, lineHalf) * markerColor.a;
+				rgb = rgb * (1.0 - body) + color * body;
+				alpha = alpha * (1.0 - body) + body;
+
+				// a light core along the arms: a plain team colour is easily lost on the map
+				float core = covered(at, lineHalf * CORE_WIDTH, lineHalf * (2.0 - CORE_WIDTH)) * markerColor.a * CORE_ON;
+				rgb = rgb * (1.0 - core) + mix(color, vec3(1.0), CORE_LIGHT) * core;
+				alpha = alpha * (1.0 - core) + core;
+
+				gl_FragColor = vec4(rgb / max(alpha, 0.0001), alpha);
+			}
+		]],
+	})
+	if not shaders.mapMarker then
+		Spring.Echo("PIP: Failed to compile map marker shader: " .. (gl.GetShaderLog() or "no log"))
+		return
+	end
+	-- the first bounce's widest, past the size at rest
+	local overshoot = 0
+	if bounceRate > 0 then
+		local phase = math.atan(bounceSettle / bounceRate)
+		overshoot = dipDepth * math.exp(-bounceSettle * (math.pi - phase) / bounceRate) * math.cos(phase)
+	end
+	-- what the quads need of it on the CPU
+	shaders.mapMarkerInfo = {
+		scales = gl.GetUniformLocation(shaders.mapMarker, "scales"),
+		start = start,
+		burstTime = burstTime,
+		echoSpan = echoes * cfg.echoLag,
+		-- past this age the echoes lie under the marker
+		echoesEnd = echoes > 0 and burstTime + dipTime + 4 / bounceSettle + cfg.echoLag or 0,
+		-- the largest size after the burst, relative to the size at rest
+		largest = math.max(1 + overshoot, cfg.endSize / rest),
+		beatStart = beatStart,
+		beatLargest = 1.05 * (1 + math.max(0, cfg.beatSwell)) * (1 + math.max(0, cfg.beatReach)),
+	}
+end
+
+-- A map marker's colour and opacity: its player's, white for spectators and in the first moment
+function pools.MapMarkerColor(marker, currentTime)
+	local cfg = config.mapMarker
+	local age = currentTime - marker.time
+	local alpha
+	if marker.fadeStart then
+		alpha = math.max(0, 1 - (currentTime - marker.fadeStart) / cfg.replacedFadeTime)
+	else
+		alpha = math.max(0, math.min(1, (cfg.lifetime - age) / cfg.fadeTime))
+	end
+
+	local r, g, b = 1, 1, 0 -- Default yellow
+	if marker.isSpectator then
+		r, g, b = 1, 1, 1
+	elseif marker.teamID then
+		r, g, b = Spring.GetTeamColor(marker.teamID)
+	end
+	local bright = cfg.brighten
+	r, g, b = math.min(1, r * bright), math.min(1, g * bright), math.min(1, b * bright)
+	if age < cfg.flashTime then
+		local flash = 1 - age / cfg.flashTime
+		r, g, b = r + (1 - r) * flash, g + (1 - g) * flash, b + (1 - b) * flash
+	end
+	return r, g, b, alpha
+end
+
+-- Helper function to draw map markers: four corner brackets that burst in, turn, settle upright and beat
+-- (config.mapMarker holds their timing, sizes and highlights)
 local function DrawMapMarkers()
-	if #miscState.mapMarkers == 0 then
+	local markers = miscState.mapMarkers
+	local n = #markers
+	if n == 0 then
 		return
 	end
 
-	-- Check if LOS view is limited and get the visible allyteam
-	local shouldShowLOS, losAllyTeam = ShouldShowLOS()
-	local filterByAllyTeam = shouldShowLOS and losAllyTeam ~= nil
-
+	local cfg = config.mapMarker
 	local currentTime = os.clock()
-	local resScale = render.contentScale or 1
-	local lineSize = math.floor(4 * render.widgetScale * resScale)
-	-- Scale baseSize based on zoom level (more zoomed out = slightly smaller markers)
-	local zoomScale = 0.45 + (cameraState.zoom * 0.66) -- Scale between 0.7 and 1.0
-	local baseSize = 45 * render.widgetScale * zoomScale * resScale
 
-	glFunc.Texture(false)
-
-	-- Remove expired markers and draw active ones
+	-- Remove expired markers
 	local i = 1
-	local n = #miscState.mapMarkers
 	while i <= n do
-		local marker = miscState.mapMarkers[i]
-		local age = currentTime - marker.time
-
-		if age > 4 or (marker.fadeStart and (currentTime - marker.fadeStart) > 0.4) then
-			miscState.mapMarkers[i] = miscState.mapMarkers[n]
-			miscState.mapMarkers[n] = nil
+		local marker = markers[i]
+		if
+			currentTime - marker.time > cfg.lifetime
+			or (marker.fadeStart and (currentTime - marker.fadeStart) > cfg.replacedFadeTime)
+		then
+			markers[i] = markers[n]
+			markers[n] = nil
 			n = n - 1
 		else
-			-- Filter markers by allyteam if LOS view is limited
-			local shouldDraw = true
-			if filterByAllyTeam and marker.teamID then
-				local markerAllyTeam = Spring.GetTeamAllyTeamID(marker.teamID)
-				shouldDraw = (markerAllyTeam == losAllyTeam)
-			end
-
-			if shouldDraw then
-				-- Draw marker if it's within the visible area (with margin for edge visibility)
-				local sx, sy = WorldToPipCoords(marker.x, marker.z)
-
-				-- Expand bounds check to include margin outside the PIP for edge markers
-				local edgeMargin = (baseSize * 1.25) * render.widgetScale
-				if
-					sx >= render.dim.l - edgeMargin
-					and sx <= render.dim.r + edgeMargin
-					and sy >= render.dim.b - edgeMargin
-					and sy <= render.dim.t + edgeMargin
-				then
-					-- Calculate rotation based on time (rotate at 180 degrees per second)
-					local rotation = (age * 180) % 360
-
-					-- Size animation: elastic burst → bouncy settle → shrink to zero
-					-- Uses damped oscillation with V-shaped valleys for instant bounce-back
-					local sizeScale
-					if age < 2.8 then
-						-- Damped spring with |cos| waveform: smooth peaks, V-shaped valleys
-						-- Valleys are angular (derivative discontinuity) so marker snaps back immediately
-						local A = 12
-						local decay = 2.5
-						local freq = 1.5
-						local wave = 1.5 * math.abs(math.cos(freq * age)) - 1
-						sizeScale = 1 + A * math.exp(-decay * age) * wave
-						if sizeScale < 0.15 then
-							sizeScale = 0.15
-						end
-					else
-						-- Shrink to zero: 1.0x → 0 over remaining 1.2s
-						local t = (age - 2.8) / 1.2
-						sizeScale = math.max(0, 1.0 * (1 - t * t)) -- quadratic ease-in
-					end
-					local size = baseSize * sizeScale
-
-					-- Fade out: start fading earlier, slightly faster
-					local alpha
-					if marker.fadeStart then
-						local fadeDur = 0.4
-						local fadeAge = currentTime - marker.fadeStart
-						alpha = math.max(0, 1 - fadeAge / fadeDur)
-					else
-						alpha = age < 2.2 and 1 or math.max(0, 1 - (age - 2.2) / 1.8)
-					end
-
-					-- Use team color, white for spectators, or default yellow
-					local r, g, b = 1, 1, 0 -- Default yellow
-					if marker.isSpectator then
-						r, g, b = 1, 1, 1 -- White for spectators
-					elseif marker.teamID then
-						r, g, b = Spring.GetTeamColor(marker.teamID)
-					end
-
-					-- Draw rotating rectangle
-					glFunc.PushMatrix()
-					glFunc.Translate(sx, sy, 0)
-					glFunc.Rotate(rotation, 0, 0, 1)
-
-					-- background
-					glFunc.Color(0, 0, 0, alpha * 0.5)
-					glFunc.LineWidth(lineSize + 2.5)
-					gl.BeginEnd(GL.LINE_LOOP, function()
-						glFunc.Vertex(-size, -size)
-						glFunc.Vertex(size, -size)
-						glFunc.Vertex(size, size)
-						glFunc.Vertex(-size, size)
-					end)
-					-- colored
-					glFunc.Color(r * 1.15, g * 1.15, b * 1.15, alpha)
-					glFunc.LineWidth(lineSize)
-					gl.BeginEnd(GL.LINE_LOOP, function()
-						glFunc.Vertex(-size, -size)
-						glFunc.Vertex(size, -size)
-						glFunc.Vertex(size, size)
-						glFunc.Vertex(-size, size)
-					end)
-
-					glFunc.PopMatrix()
-				end
-			end -- end if shouldDraw
-
 			i = i + 1
 		end
 	end
+	if n == 0 then
+		return
+	end
 
-	glFunc.LineWidth(1.0)
+	-- With a limited view, only those of the allyteam whose view it is (the arrows and the corner minimap too)
+	local shouldShowLOS, losAllyTeam = ShouldShowLOS()
+	local filterByAllyTeam = shouldShowLOS and losAllyTeam ~= nil
+	for j = 1, n do
+		local teamID = markers[j].teamID
+		markers[j].hidden = filterByAllyTeam and teamID and Spring.GetTeamAllyTeamID(teamID) ~= losAllyTeam
+	end
+
+	local info = shaders.mapMarkerInfo
+	if not shaders.mapMarker or not info then
+		return
+	end
+
+	local scale = render.widgetScale * (render.contentScale or 1)
+	-- more zoomed out = slightly smaller markers
+	local sizeScale = scale * (cfg.sizeAtMinZoom + cameraState.zoom * cfg.sizePerZoom)
+	local baseSize = cfg.size * sizeScale
+	local pad = cfg.thickness * 0.5 * scale + cfg.backing + 1.5
+	-- Expand bounds check to include margin outside the PIP for edge markers
+	local edgeMargin = (baseSize * 1.25) * render.widgetScale
+	-- zoomed in, the burst would start beyond what the PIP shows and be seen late: most of that excess is taken off
+	local start = info.start
+	local visible = math.min(render.dim.r - render.dim.l, render.dim.t - render.dim.b) * 0.5
+	if start > 1 and baseSize * start > visible then
+		start = math.max(1, (visible + (baseSize * start - visible) * (1 - cfg.startFit)) / baseSize)
+	end
+
+	local function quads()
+		for j = 1, n do
+			local marker = markers[j]
+			local sx, sy = WorldToPipCoords(marker.x, marker.z)
+			if
+				sx >= render.dim.l - edgeMargin
+				and sx <= render.dim.r + edgeMargin
+				and sy >= render.dim.b - edgeMargin
+				and sy <= render.dim.t + edgeMargin
+				and not marker.hidden
+			then
+				local age = currentTime - marker.time
+				local r, g, b, alpha = pools.MapMarkerColor(marker, currentTime)
+
+				-- the quad holds the largest copy drawn: during the burst that is the oldest echo
+				local largest = age > info.beatStart and math.max(info.largest, info.beatLargest) or info.largest
+				local oldest = math.max(0, age - info.echoSpan)
+				if oldest < info.burstTime then
+					local p = oldest / info.burstTime
+					largest = math.max(largest, 1 + (start - 1) * math.exp(-1.4 * p) * (3 * math.cos(0.8411 * p) - 2))
+				end
+				local e = baseSize * largest * 1.4143 + pad -- (turned: its corners reach further)
+				local echoes = age - cfg.echoLag < info.echoesEnd and 1 or 0
+
+				glFunc.Color(r, g, b, alpha)
+				glFunc.TexCoord(-e, -e, age, echoes)
+				glFunc.Vertex(sx - e, sy - e)
+				glFunc.TexCoord(e, -e, age, echoes)
+				glFunc.Vertex(sx + e, sy - e)
+				glFunc.TexCoord(e, e, age, echoes)
+				glFunc.Vertex(sx + e, sy + e)
+				glFunc.TexCoord(-e, e, age, echoes)
+				glFunc.Vertex(sx - e, sy + e)
+			end
+		end
+	end
+
+	glFunc.Texture(false)
+	gl.UseShader(shaders.mapMarker)
+	gl.UniformFloat(info.scales, sizeScale, scale, start)
+	gl.BeginEnd(GL.QUADS, quads)
+	gl.UseShader(0)
 	glFunc.Color(1, 1, 1, 1)
 end
 
@@ -18243,7 +19051,7 @@ function miscState.hist.DrawMapMarks()
 	for i = 1, view.markCount do
 		local m = view.marks[i]
 		local age = (vf - m.frame) / 30
-		if age >= 0 and age <= 4 and (not m.isSpectator or config.showSpectatorPings) then
+		if age >= 0 and age <= config.mapMarker.lifetime and (not m.isSpectator or config.showSpectatorPings) then
 			local e = {
 				x = m.x,
 				z = m.z,
@@ -18293,8 +19101,128 @@ function miscState.hist.DrawMapMarks()
 	end
 end
 
+-- The area mex being dragged, in the PIP or in the world: its circle, and a mex on each spot that will get one
+-- (not local: the main chunk is near Lua's 200-local limit)
+function DrawAreaMexPreview(mx, my, leftButton, mouseOverPip)
+	local finder, builder = WG.resource_spot_finder, WG.resource_spot_builder
+	if not finder or not builder or finder.isMetalMap or not finder.metalSpotsList then
+		return
+	end
+
+	local startX, startY = interactionState.areaCommandStartX, interactionState.areaCommandStartY
+	local centerX, centerZ, edgeX, edgeZ
+	if interactionState.areAreaDragging then
+		-- Like the order itself: only when let go inside the PIP, and after a drag of more than 5 pixels
+		if not mouseOverPip or math.max(math.abs(mx - startX), math.abs(my - startY)) <= 5 then
+			return
+		end
+		centerX, centerZ = PipToWorldCoords(startX, startY)
+		edgeX, edgeZ = PipToWorldCoords(mx, my)
+	elseif leftButton and not mouseOverPip then
+		startX, startY = Spring.GetMouseStartPosition(1)
+		local _, center = Spring.TraceScreenRay(startX, startY, true)
+		local _, edge = Spring.TraceScreenRay(mx, my, true)
+		if not center or not edge then
+			return
+		end
+		centerX, centerZ, edgeX, edgeZ = center[1], center[3], edge[1], edge[3]
+	else
+		return
+	end
+	local radius = math.sqrt((edgeX - centerX) ^ 2 + (edgeZ - centerZ) ^ 2)
+
+	-- The spots the order picks, see cmd_area_mex.lua
+	frameSel = frameSel or Spring.GetSelectedUnits()
+	local mexBuildings = builder.GetMexBuildings()
+	local mexDefID = builder.GetBestExtractorFromBuilders(frameSel, builder.GetMexConstructors(), mexBuildings)
+	local icon = mexDefID and cache.unitIcon[mexDefID]
+	if not icon then
+		return
+	end
+	local spots = {}
+	for _, spot in ipairs(finder.metalSpotsList) do
+		if (spot.x - centerX) ^ 2 + (spot.z - centerZ) ^ 2 < radius * radius then
+			spots[#spots + 1] = spot
+		end
+	end
+	if WG.skip_allied_upgrade then
+		spots = WG.skip_allied_upgrade.filterOutAlliedSpots(spots, mexBuildings)
+	end
+
+	local pipWidth, pipHeight = render.dim.r - render.dim.l, render.dim.t - render.dim.b
+	local rotation = render.minimapRotation * 180 / math.pi
+	gl.Scissor(render.dim.l, render.dim.b, pipWidth, pipHeight)
+	glFunc.PushMatrix()
+	glFunc.Translate(render.dim.l + pipWidth / 2, render.dim.b + pipHeight / 2, 0)
+	glFunc.Rotate(rotation, 0, 0, 1)
+	glFunc.Translate(-render.dim.l - pipWidth / 2, -render.dim.b - pipHeight / 2, 0)
+
+	glFunc.Color(1, 1, 0, 0.6)
+	glFunc.LineWidth(gl4Prim.OverlayLineWidth(2))
+	glFunc.BeginEnd(glConst.LINE_LOOP, function()
+		for i = 1, 48 do
+			local angle = i / 48 * 2 * math.pi
+			glFunc.Vertex(WorldToPipCoords(centerX + radius * math.cos(angle), centerZ + radius * math.sin(angle)))
+		end
+	end)
+	glFunc.LineWidth(1)
+
+	local iconSize = gl4Icons.GetEffectiveIconRadius() * icon.size
+	local _, _, _, shift = Spring.GetModKeyState()
+	glFunc.Color(1, 1, 1, 0.7)
+	glFunc.Texture(icon.bitmap)
+	for _, spot in ipairs(spots) do
+		if
+			builder.ExtractorCanBeBuiltOnSpot(spot, mexDefID) and not (shift and builder.SpotHasExtractorQueued(spot))
+		then
+			local x, y = WorldToPipCoords(spot.x, spot.z)
+			glFunc.PushMatrix()
+			glFunc.Translate(x, y, 0)
+			glFunc.Rotate(-rotation, 0, 0, 1)
+			glFunc.TexRect(-iconSize, -iconSize, iconSize, iconSize)
+			glFunc.PopMatrix()
+		end
+	end
+	glFunc.Texture(false)
+	glFunc.Color(1, 1, 1, 1)
+	glFunc.PopMatrix()
+	gl.Scissor(false)
+end
+
+-- The blast radius being aimed, in a floating PIP: the minimap one draws other widgets' minimap overlays
+-- (not local: the main chunk is near Lua's 200-local limit)
+function DrawAimRing()
+	if isMinimapMode or not WG.attackAoe or miscState.hist.mode then
+		return
+	end
+	local x, z, radius, color = WG.attackAoe.GetAimRing()
+	if not x then
+		return
+	end
+	radius = math.max(radius, 3.5 / cameraState.zoom) -- a small blast still shows where it is aimed
+
+	local pipWidth, pipHeight = render.dim.r - render.dim.l, render.dim.t - render.dim.b
+	gl.Scissor(render.dim.l, render.dim.b, pipWidth, pipHeight)
+	glFunc.PushMatrix()
+	glFunc.Translate(render.dim.l + pipWidth / 2, render.dim.b + pipHeight / 2, 0)
+	glFunc.Rotate(render.minimapRotation * 180 / math.pi, 0, 0, 1)
+	glFunc.Translate(-render.dim.l - pipWidth / 2, -render.dim.b - pipHeight / 2, 0)
+	glFunc.Color(color[1], color[2], color[3], 0.9)
+	glFunc.LineWidth(gl4Prim.OverlayLineWidth(1.5))
+	glFunc.BeginEnd(glConst.LINE_LOOP, function()
+		for i = 1, 48 do
+			local angle = i / 48 * 2 * math.pi
+			glFunc.Vertex(WorldToPipCoords(x + radius * math.cos(angle), z + radius * math.sin(angle)))
+		end
+	end)
+	glFunc.LineWidth(1)
+	glFunc.Color(1, 1, 1, 1)
+	glFunc.PopMatrix()
+	gl.Scissor(false)
+end
+
 local function DrawBuildCursorWithRotation()
-	local mx, my = spFunc.GetMouseState()
+	local mx, my, leftButton = spFunc.GetMouseState()
 
 	-- Get active command
 	local _, cmdID = Spring.GetActiveCommand()
@@ -18304,6 +19232,12 @@ local function DrawBuildCursorWithRotation()
 
 	-- Determine if mouse is over PIP or outside (cursor in world space)
 	local mouseOverPip = mx >= render.dim.l and mx <= render.dim.r and my >= render.dim.b and my <= render.dim.t
+
+	if cmdID == GameCMD.AREA_MEX then
+		DrawAreaMexPreview(mx, my, leftButton, mouseOverPip)
+		return
+	end
+
 	-- When cursor is outside PIP, trace into world view to find where the player is aiming,
 	-- then show the preview if that world position falls within the PIP's visible area
 	local worldTraceX, worldTraceZ
@@ -18324,102 +19258,6 @@ local function DrawBuildCursorWithRotation()
 		else
 			return -- Trace didn't hit ground
 		end
-	end
-
-	-- Handle Area Mex command preview
-	if cmdID == CMD_AREA_MEX then
-		local wx, wz
-		if mouseOverPip then
-			wx, wz = PipToWorldCoords(mx, my)
-		else
-			wx, wz = worldTraceX, worldTraceZ
-		end
-		local metalSpots = WG.resource_spot_finder and WG.resource_spot_finder.metalSpotsList
-		local metalMap = WG.resource_spot_finder and WG.resource_spot_finder.isMetalMap
-
-		if metalSpots and not metalMap then
-			-- Apply rotation transform
-			if render.minimapRotation ~= 0 then
-				local centerX = render.dim.l + (render.dim.r - render.dim.l) / 2
-				local centerY = render.dim.b + (render.dim.t - render.dim.b) / 2
-				glFunc.PushMatrix()
-				glFunc.Translate(centerX, centerY, 0)
-				glFunc.Rotate(render.minimapRotation * 180 / math.pi, 0, 0, 1)
-				glFunc.Translate(-centerX, -centerY, 0)
-			end
-
-			-- Draw circle showing area
-			local radius = 200
-			local segments = 32
-			glFunc.Color(1, 1, 0, 0.3)
-			glFunc.LineWidth(2)
-			glFunc.BeginEnd(glConst.LINE_LOOP, function()
-				for i = 0, segments do
-					local angle = (i / segments) * 2 * math.pi
-					local x = wx + radius * math.cos(angle)
-					local z = wz + radius * math.sin(angle)
-					local cx, cy = WorldToPipCoords(x, z)
-					glFunc.Vertex(cx, cy)
-				end
-			end)
-			glFunc.LineWidth(1)
-			glFunc.Color(1, 1, 1, 1)
-
-			-- Draw preview icons for all spots in area
-			local mexBuildings = WG.resource_spot_builder and WG.resource_spot_builder.GetMexBuildings()
-			if mexBuildings then
-				if not frameSel then
-					frameSel = Spring.GetSelectedUnits()
-				end
-				local selectedUnits = frameSel
-				local mexConstructors = WG.resource_spot_builder and WG.resource_spot_builder.GetMexConstructors()
-				local selectedMex = WG.resource_spot_builder
-					and WG.resource_spot_builder.GetBestExtractorFromBuilders(
-						selectedUnits,
-						mexConstructors,
-						mexBuildings
-					)
-
-				if selectedMex then
-					local buildIcon = cache.unitIcon[selectedMex]
-					if buildIcon then
-						local resScale = render.contentScale or 1
-						local unitBaseSize = gl4Icons.GetIconBaseSize()
-						local iconRadiusZoomDistMult = unitBaseSize
-							* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
-							* math.sqrt(cameraState.zoom)
-							* resScale
-						local iconSize = iconRadiusZoomDistMult * buildIcon.size * 0.8
-						local mapRotDeg = render.minimapRotation ~= 0 and (-render.minimapRotation * 180 / math.pi) or 0
-
-						for i = 1, #metalSpots do
-							local spot = metalSpots[i]
-							local dist = math.sqrt((spot.x - wx) ^ 2 + (spot.z - wz) ^ 2)
-							if dist < radius then
-								local cx, cy = WorldToPipCoords(spot.x, spot.z)
-								glFunc.Color(1, 1, 1, 0.3)
-								glFunc.Texture(buildIcon.bitmap)
-								if mapRotDeg ~= 0 then
-									glFunc.PushMatrix()
-									glFunc.Translate(cx, cy, 0)
-									glFunc.Rotate(mapRotDeg, 0, 0, 1)
-									glFunc.TexRect(-iconSize, -iconSize, iconSize, iconSize)
-									glFunc.PopMatrix()
-								else
-									glFunc.TexRect(cx - iconSize, cy - iconSize, cx + iconSize, cy + iconSize)
-								end
-							end
-						end
-						glFunc.Texture(false)
-					end
-				end
-			end
-
-			if render.minimapRotation ~= 0 then
-				glFunc.PopMatrix()
-			end
-		end
-		return
 	end
 
 	-- Only handle build commands from here
@@ -18481,9 +19319,7 @@ local function DrawBuildCursorWithRotation()
 		end
 	else
 		-- Regular building - snap to build grid
-		local gridSize = 16
-		wx = math.floor(wx / gridSize + 0.5) * gridSize
-		wz = math.floor(wz / gridSize + 0.5) * gridSize
+		wx, wz = pools.SnapBuildPos(buildDefID, wx, wz)
 		wy = spFunc.GetGroundHeight(wx, wz)
 	end
 
@@ -18580,7 +19416,7 @@ local function DrawBuildCursorWithRotation()
 		lineR, lineG, lineB, lineA = 1.0, 0.5, 0.5, 0.9
 	end
 	glFunc.Color(lineR, lineG, lineB, lineA)
-	glFunc.LineWidth(1.5)
+	glFunc.LineWidth(gl4Prim.OverlayLineWidth(1.5))
 
 	for gx = gridLeft, gridRight, cellSize do
 		local x1, y1 = WorldToPipCoords(gx, gridTop)
@@ -19599,6 +20435,9 @@ local function RenderPipContents()
 
 	-- Draw ground decals (before units so they appear below)
 	DrawDecalsOverlay()
+	if not miscState.hist.mode then
+		pools.DrawCursorGlow(WG.allycursors, 1)
+	end
 
 	-- Measure draw time for performance monitoring
 	local drawStartTime = os.clock()
@@ -19774,9 +20613,246 @@ local function DrawAreaCommand()
 	glFunc.Color(1, 1, 1, 1)
 end
 
+-- The area l, b, r, t without the part inL, inB, inR, inT
+function pools.DrawQuadsAround(l, b, r, t, inL, inB, inR, inT)
+	local vertex = glFunc.Vertex
+	vertex(l, b) -- below
+	vertex(r, b)
+	vertex(r, inB)
+	vertex(l, inB)
+	vertex(l, inT) -- above
+	vertex(r, inT)
+	vertex(r, t)
+	vertex(l, t)
+	vertex(l, inB) -- left
+	vertex(inL, inB)
+	vertex(inL, inT)
+	vertex(l, inT)
+	vertex(inR, inB) -- right
+	vertex(r, inB)
+	vertex(r, inT)
+	vertex(inR, inT)
+end
+
+-- How far along the line from 0, 0 to x, y (1 = its end) it enters the box l, b, r, t; huge when it doesn't
+function pools.LineEntersBox(x, y, l, b, r, t)
+	local x1, x2, y1, y2 = l / x, r / x, b / y, t / y
+	local enter = math.max(math.min(x1, x2), math.min(y1, y2))
+	local leave = math.min(math.max(x1, x2), math.max(y1, y2))
+	return enter > 0 and enter < leave and enter or math.huge
+end
+
+-- Arrows at the PIP's edge towards the map markers outside its view, in their player's colour
+pools.markerArrows = {}
+function pools.DrawMarkerArrows()
+	local markers = miscState.shownMarkers
+	local cfg = config.mapMarker
+	if #markers == 0 or cfg.arrowSize <= 0 then
+		return
+	end
+	local size = cfg.arrowSize * render.widgetScale
+	local gap = size * 0.25
+	local halfW, halfH = (render.dim.r - render.dim.l) / 2, (render.dim.t - render.dim.b) / 2
+	local centerX, centerY = render.dim.l + halfW, render.dim.b + halfH
+	local cosR, sinR = math.cos(render.minimapRotation), math.sin(render.minimapRotation)
+	local corner = interactionState.pipMinimapBounds
+	local now = os.clock()
+	local arrows, n = pools.markerArrows, 0
+	for i = 1, #markers do
+		local marker = markers[i]
+		local px, py = WorldToPipCoords(marker.x, marker.z)
+		px, py = px - centerX, py - centerY
+		local x, y = px * cosR - py * sinR, px * sinR + py * cosR
+		local outside = math.max(math.abs(x) - halfW, math.abs(y) - halfH)
+		if outside > 0 and not marker.hidden then
+			local r, g, b, alpha = pools.MapMarkerColor(marker, now)
+			alpha = alpha * math.min(1, outside / size)
+			if alpha > 0 then
+				-- its tip stops short of the PIP's edge and of the corner minimap
+				local reach = math.min((halfW - gap) / math.abs(x), (halfH - gap) / math.abs(y))
+				if corner then
+					local l, b2 = corner.l - gap - centerX, corner.b - gap - centerY
+					local r2, t = corner.r + gap - centerX, corner.t + gap - centerY
+					reach = math.min(reach, pools.LineEntersBox(x, y, l, b2, r2, t))
+				end
+				local age = now - marker.time
+				local dist = math.sqrt(x * x + y * y)
+				local pull = 0 -- it draws back and pokes once per beat
+				if cfg.beatTime > 0 then
+					pull = 0.2 * size * math.sin(math.pi * math.min(1, (age / cfg.beatTime % 1) * 2))
+				end
+				local start = math.max(0, 1 - age / 0.4)
+				n = n + 1
+				local a = arrows[n] or {}
+				arrows[n] = a
+				a.dx, a.dy = x / dist, y / dist
+				a.x, a.y = centerX + x * reach - a.dx * pull, centerY + y * reach - a.dy * pull
+				a.size = size * (1 + 0.8 * start * start)
+				a.r, a.g, a.b, a.alpha = r, g, b, alpha
+			end
+		end
+	end
+	if n > 0 then
+		glFunc.Texture(false)
+		glFunc.BeginEnd(GL.TRIANGLES, pools.MarkerArrowVertices, arrows, n)
+		glFunc.Color(1, 1, 1, 1)
+	end
+end
+
+-- The arrow's outlines for a length of 1: how far ahead of its tip the front is, the back corners' and the
+-- notch's distance behind it and the half width
+pools.markerArrowLayers = {
+	{ 0.199, 1.177, 0.605, 0.86 }, -- dark backing
+	{ 0, 1, 0.44, 0.77 }, -- light rim
+	{ -0.137, 0.879, 0.326, 0.708 }, -- the colour
+}
+function pools.MarkerArrowVertices(arrows, n)
+	local vertex, color = glFunc.Vertex, glFunc.Color
+	for i = 1, n do
+		local a = arrows[i]
+		local x, y, size = a.x, a.y, a.size
+		local dx, dy = a.dx * size, a.dy * size
+		for layer = 1, 3 do
+			local shape = pools.markerArrowLayers[layer]
+			local front, back, side, notch = shape[1], shape[2], shape[3], shape[4]
+			if layer == 1 then
+				color(0, 0, 0, a.alpha * 0.65)
+			elseif layer == 2 then
+				color(a.r + (1 - a.r) * 0.6, a.g + (1 - a.g) * 0.6, a.b + (1 - a.b) * 0.6, a.alpha)
+			else
+				color(a.r, a.g, a.b, a.alpha)
+			end
+			vertex(x + dx * front, y + dy * front)
+			vertex(x - dx * back - dy * side, y - dy * back + dx * side)
+			vertex(x - dx * notch, y - dy * notch)
+			vertex(x + dx * front, y + dy * front)
+			vertex(x - dx * notch, y - dy * notch)
+			vertex(x - dx * back + dy * side, y - dy * back - dx * side)
+		end
+	end
+end
+
+-- The map markers on the corner minimap: diamonds in their player's colour, large in the first moment
+function pools.CornerMarkerVertices(left, bottom, width, height)
+	local vertex = glFunc.Vertex
+	local markers = miscState.shownMarkers
+	local now = os.clock()
+	for i = 1, #markers do
+		local marker = markers[i]
+		local r, g, b, alpha = pools.MapMarkerColor(marker, now)
+		if alpha > 0 and not marker.hidden then
+			local start = math.max(0, 1 - (now - marker.time) / 0.4)
+			local size = math.max(3, math.min(width, height) * 0.045) * (1 + 1.5 * start * start)
+			local x = left + math.max(size, math.min(width - size, marker.x / mapInfo.mapSizeX * width))
+			local y = bottom + math.max(size, math.min(height - size, (1 - marker.z / mapInfo.mapSizeZ) * height))
+			for layer = 1, 2 do
+				local half = layer == 1 and size * 1.5 or size
+				if layer == 1 then
+					glFunc.Color(0, 0, 0, alpha * 0.7)
+				else
+					glFunc.Color(r, g, b, alpha)
+				end
+				vertex(x - half, y)
+				vertex(x, y - half)
+				vertex(x + half, y)
+				vertex(x, y + half)
+			end
+		end
+	end
+end
+
 -- Helper function to draw a minimap overlay in PIP corner when tracking a player camera
 -- Shows map with LOS overlay and a rectangle indicating the current PIP view
 -- Also shown for players (not just spectators tracking others) and when hovering
+-- Setting PipMinimapUnits: the engine draws every unit icon onto the pip minimap, from the same view as the PIP.
+-- They render into a small texture a few times a second: a whole-map icon pass every frame costs about what the
+-- engine minimap does. `left`, `bottom`, `width`, `height`: the unrotated map inside the rotation matrix.
+pools.cornerUnits = {}
+function pools.DrawCornerUnits(left, bottom, width, height)
+	if not config.minimapShowUnits or not gl4Icons.engineIconsAvailable or not gl.R2tHelper then
+		if pools.cornerUnitsTex then
+			gl.DeleteTexture(pools.cornerUnitsTex)
+			pools.cornerUnitsTex = nil
+		end
+		return
+	end
+	if miscState.hist.mode then
+		return -- live units on a rewound picture
+	end
+	local state = pools.cornerUnits
+	local w, h = math.floor(width + 0.5), math.floor(height + 0.5)
+	if w < 8 or h < 8 then
+		return
+	end
+	if pools.cornerUnitsTex and (state.w ~= w or state.h ~= h) then
+		gl.DeleteTexture(pools.cornerUnitsTex)
+		pools.cornerUnitsTex = nil
+	end
+	if not pools.cornerUnitsTex then
+		pools.cornerUnitsTex = gl.CreateTexture(w, h, {
+			target = GL.TEXTURE_2D,
+			format = GL.RGBA8,
+			fbo = true,
+			min_filter = GL.LINEAR,
+			mag_filter = GL.LINEAR,
+			wrap_s = GL.CLAMP_TO_EDGE,
+			wrap_t = GL.CLAMP_TO_EDGE,
+		})
+		if not pools.cornerUnitsTex then
+			return
+		end
+		state.w, state.h, state.nextTime = w, h, 0
+	end
+
+	-- the perspective the PIP's own engine icons use (DrawEngineIcons)
+	local _, fullview = Spring.GetSpectatingState()
+	local viewAllyTeam = miscState.pipViewAllyTeamID
+	if viewAllyTeam and not fullview and viewAllyTeam ~= Spring.GetLocalAllyTeamID() then
+		viewAllyTeam = nil
+	end
+	local highlight = interactionState.trackingPlayerID == nil
+	local rotation = render.minimapRotation or 0
+	local now = os.clock()
+	if
+		now >= state.nextTime
+		or state.view ~= viewAllyTeam
+		or state.fullview ~= fullview
+		or state.rotation ~= rotation
+		or state.highlight ~= highlight
+	then
+		local _, _, paused = Spring.GetGameSpeed()
+		local interval = 1 / config.minimapUnitsUpdateRate
+		state.nextTime = now + (paused and math.max(interval, config.pausedUpdateInterval) or interval)
+		state.view, state.fullview, state.rotation, state.highlight = viewAllyTeam, fullview, rotation, highlight
+
+		-- sized like the PIP's icons at this scale (pixels grow with the root of the zoom), at least 1.5 px
+		local zoom = w / mapInfo.mapSizeX
+		local resBoost = 1.0 + 0.18 * math.min(math.max((render.vsy - 1080) / (2880 - 1080), 0), 1)
+		local iconSize = gl4Icons.GetIconBaseSize()
+			* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
+			* resBoost
+			* config.minimapUnitIconScale
+			/ math.sqrt(zoom)
+		state.iconSize = math.max(iconSize, 1.5 / zoom)
+		gl.R2tHelper.RenderToTexture(pools.cornerUnitsTex, pools.CornerUnitsR2TDraw, true)
+	end
+	gl.R2tHelper.BlendTexRect(pools.cornerUnitsTex, left, bottom, left + width, bottom + height, true)
+end
+
+function pools.CornerUnitsR2TDraw()
+	local state = pools.cornerUnits
+	-- (left, top) of the map to the top left
+	glFunc.Translate(-1, 1, 0)
+	glFunc.Scale(2, -2, 1)
+	gl.BlendFuncSeparate(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA, GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+	local sizeX, sizeZ = mapInfo.mapSizeX, mapInfo.mapSizeZ
+	if state.view then
+		gl.DrawMiniMapIcons(0, 0, sizeX, sizeZ, state.iconSize, state.view, false, state.highlight, state.rotation)
+	else
+		gl.DrawMiniMapIcons(0, 0, sizeX, sizeZ, state.iconSize, nil, nil, state.highlight, state.rotation)
+	end
+end
+
 local function DrawTrackedPlayerMinimap()
 	-- In minimap mode, don't show the pip-minimap overlay (we ARE the minimap)
 	-- Exception: when tracking a player camera or TV mode, the minimap is zoomed in so we need the overview
@@ -19825,8 +20901,14 @@ local function DrawTrackedPlayerMinimap()
 	-- Calculate minimap dimensions - use hover size if hovering or TV/activity active, otherwise normal size
 	local pipWidth = render.dim.r - render.dim.l
 	local pipHeight = render.dim.t - render.dim.b
-	local useEnlargedSize = showForHover or showForTV or showForActivityFocus
-	local heightPercent = useEnlargedSize and config.minimapHoverHeightPercent or config.minimapHeightPercent
+	-- (following a player's camera it can't be clicked, so hovering doesn't enlarge it)
+	local useEnlargedSize = (showForHover and not showForTracking) or showForTV or showForActivityFocus
+	local heightPercent
+	if config.minimapShowUnits and gl4Icons.engineIconsAvailable then
+		heightPercent = useEnlargedSize and config.minimapUnitsHoverHeightPercent or config.minimapUnitsHeightPercent
+	else
+		heightPercent = useEnlargedSize and config.minimapHoverHeightPercent or config.minimapHeightPercent
+	end
 	local minimapHeight = math.floor(pipHeight * heightPercent)
 
 	-- Check if map is rotated 90°/270° — swap aspect ratio so minimap container matches rotated content
@@ -19990,11 +21072,7 @@ local function DrawTrackedPlayerMinimap()
 		cLeft = mmCenterX - cWidth / 2
 		cRight = mmCenterX + cWidth / 2
 		cBottom = mmCenterY - cHeight / 2
-		_frag.uvx1 = 0
-		_frag.uvy1 = 1
-		_frag.uvx2 = 1
-		_frag.uvy2 = 0
-		glFunc.BeginEnd(glConst.QUADS, drawRotatedFragQuad)
+		cTop = mmCenterY + cHeight / 2
 	else
 		cLeft, cRight, cBottom, cTop = mmLeft, mmRight, mmBottom, mmTop
 		cWidth = minimapWidth
@@ -20069,6 +21147,13 @@ local function DrawTrackedPlayerMinimap()
 		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 	end
 
+	-- Shroud over ground never seen (premultiplied)
+	gl.Blending(GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+	pools.DrawShroud(cLeft, cBottom, cRight, cTop)
+	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+
+	pools.DrawCornerUnits(cLeft, cBottom, cWidth, cHeight)
+
 	-- Draw view rectangle (dynamic, updates every frame)
 	local worldL = math.max(0, math.min(mapInfo.mapSizeX, render.world.l))
 	local worldR = math.max(0, math.min(mapInfo.mapSizeX, render.world.r))
@@ -20080,9 +21165,15 @@ local function DrawTrackedPlayerMinimap()
 	local viewT = cTop - (worldT / mapInfo.mapSizeZ) * cHeight
 	local viewB = cTop - (worldB / mapInfo.mapSizeZ) * cHeight
 
+	-- Darken what is outside the view
+	if config.minimapOutsideDarken > 0 then
+		glFunc.Color(0, 0, 0, config.minimapOutsideDarken)
+		glFunc.BeginEnd(GL.QUADS, pools.DrawQuadsAround, cLeft, cBottom, cRight, cTop, viewL, viewB, viewR, viewT)
+	end
+
 	-- Draw dark shadow outline behind view rectangle
 	glFunc.Color(0, 0, 0, 0.33)
-	glFunc.LineWidth(3)
+	glFunc.LineWidth(gl4Prim.OverlayLineWidth(3))
 	pools.scratchQuad.x1 = viewL
 	pools.scratchQuad.y1 = viewB
 	pools.scratchQuad.x2 = viewR
@@ -20091,7 +21182,7 @@ local function DrawTrackedPlayerMinimap()
 
 	-- Draw white view rectangle on top
 	glFunc.Color(1, 1, 1, 0.9)
-	glFunc.LineWidth(1.5)
+	glFunc.LineWidth(gl4Prim.OverlayLineWidth(1.5))
 	pools.scratchQuad.x1 = viewL
 	pools.scratchQuad.y1 = viewB
 	pools.scratchQuad.x2 = viewR
@@ -20104,6 +21195,10 @@ local function DrawTrackedPlayerMinimap()
 	pools.scratchQuad.x2 = viewR
 	pools.scratchQuad.y2 = viewT
 	glFunc.BeginEnd(GL.QUADS, DrawScratchQuad)
+
+	if #miscState.shownMarkers > 0 then
+		glFunc.BeginEnd(GL.QUADS, pools.CornerMarkerVertices, cLeft, cBottom, cWidth, cHeight)
+	end
 
 	if render.minimapRotation ~= 0 then
 		glFunc.PopMatrix()
@@ -20154,6 +21249,55 @@ local function CalculateDynamicUpdateRate()
 
 	pipR2T.contentCurrentUpdateRate = dynamicUpdateRate
 	return dynamicUpdateRate
+end
+
+-- Whether the PIP can idle: while the game is paused only the player changes the picture. Camera moves,
+-- selecting, orders, hovering and the key that shows all orders redraw at once. (The camera outline, pings
+-- and other widgets' minimap drawings are not part of the cached layers and keep drawing every frame.)
+function miscState.PausedIdle()
+	local _, _, paused = Spring.GetGameSpeed()
+	if not paused or config.pausedUpdateInterval <= 0 or Spring.GetGameFrame() <= 0 or miscState.hist.mode then
+		return false
+	end
+	local _, _, meta, shift = Spring.GetModKeyState()
+	local showAllOrders = meta and shift
+	if
+		miscState.pausedChange
+		or miscState.pausedHover ~= drawData.hoveredUnitID
+		or miscState.pausedShowAllOrders ~= showAllOrders
+	then
+		miscState.pausedChange = false
+		miscState.pausedHover = drawData.hoveredUnitID
+		miscState.pausedShowAllOrders = showAllOrders
+		pipR2T.unitsNeedsUpdate = true
+	end
+	-- these move or blink in real time: a tracked player's cursor, fading orders, self-destructing and takeable
+	-- units, and the icon effects of the GL4 path (which takes over from the engine just before the zoom shows
+	-- unitpics)
+	if
+		interactionState.trackingPlayerID
+		or gl4Icons.statusBlinks
+		or commandFX.count > 0
+		or cmdQueueCache.pending
+		or interactionState.areBuildDragging
+		or not gl4Icons.engineIconsAvailable
+		or (
+			config.showUnitpics
+			and not gl4Icons.unitpicsActive
+			and cameraState.targetZoom >= config.unitpicZoomThreshold - config.unitpicWarmupRange
+		)
+	then
+		return false
+	end
+	-- the camera rests where both layers were drawn (within half a pixel)
+	local zoom = cameraState.zoom
+	local tolerance = 0.5 / zoom
+	return math.abs(cameraState.wcx - pipR2T.unitsWcx) < tolerance
+		and math.abs(cameraState.wcz - pipR2T.unitsWcz) < tolerance
+		and math.abs(cameraState.wcx - pipR2T.contentWcx) < tolerance
+		and math.abs(cameraState.wcz - pipR2T.contentWcz) < tolerance
+		and math.abs(zoom / pipR2T.unitsZoom - 1) < 0.001
+		and math.abs(zoom / pipR2T.contentZoom - 1) < 0.001
 end
 
 -- Helper function to update the oversized units texture at throttled rate
@@ -20336,6 +21480,110 @@ pools.ComputeFeatureFade = function()
 	return fade
 end
 
+-- Shroud over ground never seen, between the features and the units of the composite: it hides
+-- ground, water, decals and features; units and radar dots stay on top. Height Fog GL4 owns the
+-- mask (doc/AtmosphereFog.md): our own allyteam only. Asked every frame, two masks swap.
+-- With a rect (the corner minimap): the whole map on it, inside the caller's rotation.
+pools.shroudState = {}
+pools.DrawShroud = function(mapL, mapB, mapR, mapT)
+	local fog = WG.heightfog
+	local mask = fog and shaders.shroud and fog.getFowMask()
+	if not mask then
+		return
+	end
+	-- kept while rewinding: ground never seen now was not seen then either
+	local show, allyTeam = miscState.hist.LosView()
+	if not show or allyTeam ~= Spring.GetLocalAllyTeamID() then
+		return
+	end
+	local look = pools.shroudState
+	local revision = fog.getRevision()
+	if look.revision ~= revision then
+		local params = fog.getParams()
+		look.revision = revision
+		look.amount, look.round, look.soft = params.fowShroud, params.fowRound, params.fowEdge
+		look.r, look.g, look.b = params.fowShroudColor[1], params.fowShroudColor[2], params.fowShroudColor[3]
+		-- wisps: only the weather layer erodes the never seen edge
+		look.erosion = (params.fowLayer and params.fowErodeSeen) and params.fowErosion or 0
+		look.zoomNear = math.log(math.max(params.fowZoomNear, 1))
+		look.zoomFar = math.log(math.max(params.fowZoomFar, params.fowZoomNear + 1))
+		look.texture = params.fowTexture
+		look.tile, look.detail = 1 / params.fowScale, params.fowDetailTiling
+		look.turbulence, look.stretch = params.fowTurbulence, math.max(params.fowStretch, 0.05)
+		local angle = math.rad(params.fowFlowAngle)
+		look.windX, look.windZ = math.cos(angle), math.sin(angle)
+		look.flowSpeed = params.fowFlowSpeed * params.fowMotion
+	end
+	-- scripted fade of the whole fog of war
+	local amount = look.amount * (fog.getFowStrength and fog.getFowStrength() or 1)
+	if amount <= 0 then
+		return
+	end
+	-- the look by zoom, as the world's by camera distance: the distance that shows the ground at this scale
+	local erosion = 0
+	if look.erosion > 0 then
+		local _, vsy = Spring.GetViewGeometry()
+		local zoom = mapL and (mapR - mapL) / mapInfo.mapSizeX or cameraState.zoom
+		local distance = vsy / (0.8284 * zoom) -- 2 tan(fov / 2) at 45 degrees
+		local far = (math.log(distance) - look.zoomNear) / (look.zoomFar - look.zoomNear)
+		far = math.min(math.max(far, 0), 1)
+		erosion = look.erosion * (1 - far * far * (3 - 2 * far))
+	end
+
+	-- a square around the window centre that covers it at any rotation, in map uv
+	local cx = (render.dim.l + render.dim.r) * 0.5
+	local cy = (render.dim.b + render.dim.t) * 0.5
+	local half = 0.5 * math.diag(render.dim.r - render.dim.l, render.dim.t - render.dim.b)
+	local reach = half / cameraState.zoom
+	local rotated = not mapL and render.minimapRotation ~= 0
+	if rotated then
+		glFunc.PushMatrix()
+		glFunc.Translate(cx, cy, 0)
+		glFunc.Rotate(render.minimapRotation * 180 / math.pi, 0, 0, 1)
+		glFunc.Translate(-cx, -cy, 0)
+	end
+	gl.UseShader(shaders.shroud)
+	gl.Uniform(shaders.shroudLoc, look.r, look.g, look.b, amount)
+	gl.Uniform(shaders.shroudEdgeLoc, look.round, look.soft, 0, erosion)
+	if erosion > 0 then
+		local driftX, driftZ = fog.getDrift()
+		gl.Uniform(shaders.shroudCloudLoc, look.tile, look.detail, look.turbulence, look.stretch)
+		gl.Uniform(
+			shaders.shroudFlowLoc,
+			look.windX,
+			look.windZ,
+			(Spring.GetGameFrame() + Spring.GetFrameTimeOffset()) / 30 * look.flowSpeed,
+			0
+		)
+		gl.Uniform(shaders.shroudDriftLoc, driftX, driftZ, mapInfo.mapSizeX, mapInfo.mapSizeZ)
+		glFunc.Texture(1, look.texture)
+	end
+	glFunc.Texture(0, mask)
+	-- world z grows down the screen
+	if mapL then
+		gl.TexRect(mapL, mapB, mapR, mapT, 0, 1, 1, 0)
+	else
+		gl.TexRect(
+			cx - half,
+			cy - half,
+			cx + half,
+			cy + half,
+			(cameraState.wcx - reach) / mapInfo.mapSizeX,
+			(cameraState.wcz + reach) / mapInfo.mapSizeZ,
+			(cameraState.wcx + reach) / mapInfo.mapSizeX,
+			(cameraState.wcz - reach) / mapInfo.mapSizeZ
+		)
+	end
+	glFunc.Texture(0, false)
+	if erosion > 0 then
+		glFunc.Texture(1, false)
+	end
+	gl.UseShader(0)
+	if rotated then
+		glFunc.PopMatrix()
+	end
+end
+
 -- Draw the feature models (two-pass premultiplied trick) into the bound features FBO.
 -- Runs inside featuresR2TDraw's oversized coordinate space. Rendered at FULL opacity:
 -- the zoom fade multiplies at composite time, so fading needs no re-render.
@@ -20456,6 +21704,28 @@ pools.featuresR2TDraw = function()
 	RecalculateGroundTextureCoordinates()
 end
 
+-- Count, id sum and filter config of miscState.pipFeatures. `queried`: the list is new since the last call.
+-- A rewind filters the list in place each time, so it always sums again.
+pools.FeaturesFingerprint = function(queried)
+	local pipFeatures = miscState.pipFeatures
+	local histMode = miscState.hist.mode
+	local histKey = histMode and miscState.hist.FilterFeatures(pipFeatures) or 0
+	local featureCount = #pipFeatures
+	local seed = featureCount * 4
+		+ (config.hideUnreclaimableFeatures and 1 or 0)
+		+ (hideEnergyOnlyFeatures and 2 or 0)
+		+ histKey
+	if queried or histMode or seed ~= pipR2T.featuresListSeed then
+		local sum = seed
+		for i = 1, featureCount do
+			sum = sum + pipFeatures[i]
+		end
+		pipR2T.featuresListSeed = seed
+		pipR2T.featuresListFingerprint = sum
+	end
+	return pipR2T.featuresListFingerprint
+end
+
 -- Update the cached features texture. Features are static world content, so this
 -- re-renders only when the visible feature set changes, the camera drifts/zooms
 -- beyond what the composite blit compensates, rotation changes, or the pip
@@ -20548,17 +21818,8 @@ function UpdateR2TFeatures(currentTime, pipWidth, pipHeight, unitsJustRendered)
 		miscState.featureRectNeedsUpdate = false
 	end
 
-	-- Fingerprint the set (count + id sum + filter config): re-render only on change
-	local pipFeatures = miscState.pipFeatures
-	local histKey = miscState.hist.mode and miscState.hist.FilterFeatures(pipFeatures) or 0
-	local featureCount = #pipFeatures
-	local fingerprint = featureCount * 4
-		+ (config.hideUnreclaimableFeatures and 1 or 0)
-		+ (hideEnergyOnlyFeatures and 2 or 0)
-		+ histKey
-	for i = 1, featureCount do
-		fingerprint = fingerprint + pipFeatures[i]
-	end
+	-- Fingerprint the set: re-render only on change
+	local fingerprint = pools.FeaturesFingerprint(featureQueryNeedsUpdate)
 
 	local shouldUpdate = fingerprint ~= pipR2T.featuresFingerprint
 		or rotChanged
@@ -20627,16 +21888,7 @@ function UpdateR2TFeatures(currentTime, pipWidth, pipHeight, unitsJustRendered)
 		miscState.featureRectNeedsUpdate = false
 		-- Recompute the fingerprint from the final rendered set so the next
 		-- stored-rect requery compares against exactly what was rendered
-		local pf = miscState.pipFeatures
-		local pfKey = miscState.hist.mode and miscState.hist.FilterFeatures(pf) or 0
-		local pfCount = #pf
-		fingerprint = pfCount * 4
-			+ (config.hideUnreclaimableFeatures and 1 or 0)
-			+ (hideEnergyOnlyFeatures and 2 or 0)
-			+ pfKey
-		for i = 1, pfCount do
-			fingerprint = fingerprint + pf[i]
-		end
+		fingerprint = pools.FeaturesFingerprint(true)
 
 		local fctx = pools.featuresR2T
 		if not fctx then
@@ -21068,14 +22320,20 @@ local function UpdateDecalTexture()
 		return
 	end
 
-	-- Rate-limit: only run every N game frames (~1 sec)
-	local frame = Spring.GetGameFrame()
-	if (frame - pipR2T.decalLastCheckFrame) < pipR2T.decalCheckInterval then
+	local now = os.clock()
+	if now < pipR2T.decalNextTime then
 		return
 	end
-	pipR2T.decalLastCheckFrame = frame
-
 	local decalsAPI = WG.decalsgl4
+	local version = decalsAPI and decalsAPI.GetVersion and decalsAPI.GetVersion()
+	local frame = Spring.GetGameFrame()
+	if version == pipR2T.decalVersion and frame - pipR2T.decalLastFrame < pipR2T.decalFadeInterval then
+		return
+	end
+	pipR2T.decalNextTime = now + pipR2T.decalMinInterval
+	pipR2T.decalLastFrame = frame
+	pipR2T.decalVersion = version
+
 	local vboTables = decalsAPI and decalsAPI.GetVBOData and decalsAPI.GetVBOData()
 	if not vboTables then
 		decalGL4.ReleaseSources()
@@ -21301,23 +22559,37 @@ function UpdateLOSTexture(currentTime)
 	tracy.ZoneEnd()
 end
 
+-- What this PIP shows in the info panel. WG.guiPip.hoverOwner keeps it from clearing another PIP's hover
+pools.SetInfoHover = function(hoverType, id)
+	WG.info.setCustomHover(hoverType, id)
+	WG.guiPip.hoverOwner = pipNumber
+end
+
+pools.ClearInfoHover = function()
+	if WG.guiPip and WG.guiPip.hoverOwner == pipNumber then
+		WG.guiPip.hoverOwner = nil
+		if WG.info and WG.info.clearCustomHover then
+			WG.info.clearCustomHover()
+		end
+	end
+end
+
 -- Helper function to handle hover and cursor updates
 local function HandleHoverAndCursor(mx, my)
 	if interactionState.arePanning then
 		return
 	end
 
+	-- In rewind the picture is not of the units that are there now
 	if
-		not (
+		miscState.hist.mode
+		or not (
 			interactionState.areBoxSelecting
 			or (mx >= render.dim.l and mx <= render.dim.r and my >= render.dim.b and my <= render.dim.t)
 		)
 	then
-		if WG.info and WG.info.clearCustomHover then
-			WG.info.clearCustomHover()
-		end
-		interactionState.lastHoveredUnitID = nil
-		interactionState.lastHoveredFeatureID = nil
+		pools.ClearInfoHover()
+		interactionState.hoverDefaultCmd = nil
 		return
 	end
 
@@ -21329,113 +22601,87 @@ local function HandleHoverAndCursor(mx, my)
 	if shouldCheckUnit and not isZooming then
 		interactionState.lastHoverCursorCheckTime = currentTime
 
+		local hasInfo = WG.info and WG.info.setCustomHover
+		local wantsDefaultCmd = frameSelCount > 0
+		local wx, wz, uID
+		if hasInfo or wantsDefaultCmd then
+			wx, wz = PipToWorldCoords(mx, my)
+			uID = GetUnitAtPoint(wx, wz)
+		end
+
 		-- Update info widget with custom hover
-		if WG.info and WG.info.setCustomHover then
-			local wx, wz = PipToWorldCoords(mx, my)
-			local uID = GetUnitAtPoint(wx, wz)
+		if hasInfo then
 			if uID then
-				WG.info.setCustomHover("unit", uID)
-				interactionState.lastHoveredUnitID = uID
-				interactionState.lastHoveredFeatureID = nil
+				pools.SetInfoHover("unit", uID)
 			else
-				-- Only check features if zoom level is high enough to render them
-				if cameraState.zoom >= config.zoomFeatures then
-					local fID = GetFeatureAtPoint(wx, wz)
-					if fID then
-						WG.info.setCustomHover("feature", fID)
-						interactionState.lastHoveredFeatureID = fID
-						interactionState.lastHoveredUnitID = nil
-					else
-						WG.info.clearCustomHover()
-						interactionState.lastHoveredUnitID = nil
-						interactionState.lastHoveredFeatureID = nil
-					end
+				local fID = GetFeatureAtPoint(wx, wz)
+				if fID then
+					pools.SetInfoHover("feature", fID)
 				else
-					WG.info.clearCustomHover()
-					interactionState.lastHoveredUnitID = nil
-					interactionState.lastHoveredFeatureID = nil
+					pools.ClearInfoHover()
 				end
 			end
 		end
+
+		local defaultCmd = wantsDefaultCmd and pools.ResolveDefaultCommand(wx, wz, uID or false) or nil
+		if defaultCmd == CMD.MOVE and not Spring.GetCmdDescIndex(CMD.MOVE) then
+			defaultCmd = nil -- nothing selected can move
+		end
+		interactionState.hoverDefaultCmd = defaultCmd
 	end
 
 	-- Handle cursor - this runs every frame for smooth cursor updates
 	-- Don't change cursor for spectators (unless config allows it)
 	local isSpec = Spring.GetSpectatingState()
 	local canGiveCommands = not isSpec or config.allowCommandsWhenSpectating
-	local lastHoveredUnitID = interactionState.lastHoveredUnitID
 	if canGiveCommands then
 		local _, activeCmdID = Spring.GetActiveCommand()
-		if not activeCmdID then
-			local defaultCmd = Spring.GetDefaultCommand()
+		local cursorName = cmdCursors[activeCmdID or (frameSelCount > 0 and interactionState.hoverDefaultCmd)]
+		if cursorName then
+			Spring.SetMouseCursor(cursorName)
+		end
+	end
+end
 
-			if not defaultCmd or defaultCmd == 0 then
-				if frameSelCount > 0 then
-					if not frameSel then
-						frameSel = Spring.GetSelectedUnits()
-					end
-					local selectedUnits = frameSel
-					-- Check if hovering over an enemy unit with units that can attack
-					-- But don't show attack cursor for neutral units
-					if lastHoveredUnitID and not Spring.IsUnitAllied(lastHoveredUnitID) then
-						local allyTeam = Spring.GetUnitAllyTeam(lastHoveredUnitID)
-						local isNeutral = (allyTeam == cache.gaiaAllyTeamID)
-
-						-- Check if unit is visible (LOS or radar)
-						local checkAllyTeamID = cameraState.myAllyTeamID
-						if interactionState.trackingPlayerID and cameraState.mySpecState then
-							local _, _, _, teamID = spFunc.GetPlayerInfo(interactionState.trackingPlayerID, false)
-							checkAllyTeamID = select(6, spFunc.GetTeamInfo(teamID, false))
-						end
-						local losState = spFunc.GetUnitLosState(lastHoveredUnitID, checkAllyTeamID)
-						local isVisibleOrRadar = losState and (losState.los or losState.radar)
-
-						if not isNeutral and isVisibleOrRadar then
-							if CanSelectedUnitsAttackTarget(selectedUnits, lastHoveredUnitID) then
-								Spring.SetMouseCursor("Attack")
-								return
-							end
-						end
-					end
-
-					-- Check if we have a transport and are hovering over a transportable unit
-					-- Use cached result from throttled check above
-					if lastHoveredUnitID and Spring.IsUnitAllied(lastHoveredUnitID) then
-						-- Check if any transport in selection can load this unit
-						for i = 1, #selectedUnits do
-							if CanTransportLoadUnit(selectedUnits[i], lastHoveredUnitID) then
-								Spring.SetMouseCursor("Load")
-								return
-							end
-						end
-					end
-
-					-- Default to Move cursor if units can move (using cache)
-					for i = 1, #selectedUnits do
-						local uDefID = spFunc.GetUnitDefID(selectedUnits[i])
-						if uDefID and (cache.canMove[uDefID] or cache.canFly[uDefID]) then
-							Spring.SetMouseCursor("Move")
-							return
+-- The buildings of a team that another allyteam has seen become its ghosts, the team's other ghosts go
+pools.ScanTeamGhosts = function(teamID, scanAllyTeam)
+	tracy.ZoneBeginN("W:PIP:Maintenance:SpecGhostScan")
+	local stale = pools.liveSet
+	for gID in pairs(stale) do
+		stale[gID] = nil
+	end
+	for gID, ghost in pairs(ghostBuildings) do
+		if ghost.teamID == teamID then
+			stale[gID] = true
+		end
+	end
+	if Spring.GetTeamAllyTeamID(teamID) ~= scanAllyTeam then
+		local units = Spring.GetTeamUnits(teamID)
+		for i = 1, #units do
+			local uID = units[i]
+			local defID = spFunc.GetUnitDefID(uID)
+			if defID and cache.isBuilding[defID] then
+				local losBits = spFunc.GetUnitLosState(uID, scanAllyTeam, true)
+				if losBits and (losBits % 2 >= 1 or losBits % 8 >= 4) then
+					stale[uID] = nil
+					local x, _, z = spFunc.GetUnitBasePosition(uID)
+					if x then
+						local g = ghostBuildings[uID]
+						if g then
+							g.defID, g.x, g.z, g.teamID = defID, x, z, teamID
+						else
+							ghostBuildings[uID] = { defID = defID, x = x, z = z, teamID = teamID }
 						end
 					end
 				end
-			elseif defaultCmd == CMD.ATTACK and lastHoveredUnitID and not Spring.IsUnitAllied(lastHoveredUnitID) then
-				-- Hovering over enemy unit with units that can attack
-				if not frameSel then
-					frameSel = Spring.GetSelectedUnits()
-				end
-				if CanSelectedUnitsAttackTarget(frameSel, lastHoveredUnitID) then
-					Spring.SetMouseCursor("Attack")
-					return
-				end
-			end
-		else
-			local cursorName = cmdCursors[activeCmdID]
-			if cursorName then
-				Spring.SetMouseCursor(cursorName)
 			end
 		end
 	end
+	for gID in pairs(stale) do
+		ghostBuildings[gID] = nil
+		stale[gID] = nil
+	end
+	tracy.ZoneEnd()
 end
 
 pools.RunDeferredPipMaintenance = function(dt)
@@ -21491,7 +22737,9 @@ pools.RunDeferredPipMaintenance = function(dt)
 		end
 	end
 
-	do
+	cache.ghostCapTimer = (cache.ghostCapTimer or 0) + dt
+	if cache.ghostCapTimer >= 2.0 then
+		cache.ghostCapTimer = 0
 		local maxGhosts = 4000
 		local n = 0
 		for _ in pairs(ghostBuildings) do
@@ -21522,52 +22770,23 @@ pools.RunDeferredPipMaintenance = function(dt)
 
 	local specState, fullviewState = Spring.GetSpectatingState()
 	if specState and fullviewState then
+		-- One team per turn, all of them within two seconds. All at once after a pause or a change of view.
 		local now = os.clock()
-		if now - miscState.specGhostScanTime >= 2.0 then
-			tracy.ZoneBeginN("W:PIP:Maintenance:SpecGhostScan")
+		local teams = pools.ghostScanTeams
+		if not teams then
+			teams = Spring.GetTeamList()
+			pools.ghostScanTeams = teams
+		end
+		local scanAllyTeam = (state.losViewEnabled and state.losViewAllyTeam) or Spring.GetLocalAllyTeamID()
+		if now - miscState.specGhostScanTime >= 2.0 or miscState.specGhostScanAlly ~= scanAllyTeam then
+			miscState.specGhostScanTime, miscState.specGhostScanAlly = now, scanAllyTeam
+			for i = 1, #teams do
+				pools.ScanTeamGhosts(teams[i], scanAllyTeam)
+			end
+		elseif now - miscState.specGhostScanTime >= 2.0 / #teams then
 			miscState.specGhostScanTime = now
-			local scanAllyTeam = (state.losViewEnabled and state.losViewAllyTeam) or Spring.GetLocalAllyTeamID()
-			local stale = pools.liveSet
-			for gID in pairs(stale) do
-				stale[gID] = nil
-			end
-			for gID in pairs(ghostBuildings) do
-				stale[gID] = true
-			end
-			local allUnits = Spring.GetAllUnits()
-			for i = 1, #allUnits do
-				local uID = allUnits[i]
-				local defID = Spring.GetUnitDefID(uID)
-				if defID and cache.isBuilding[defID] then
-					local uTeam = Spring.GetUnitTeam(uID)
-					if uTeam then
-						local uAllyTeam = Spring.GetTeamAllyTeamID(uTeam)
-						if uAllyTeam ~= scanAllyTeam then
-							local losBits = Spring.GetUnitLosState(uID, scanAllyTeam, true)
-							if losBits and (losBits % 2 >= 1 or losBits % 8 >= 4) then
-								stale[uID] = nil
-								local x, _, z = Spring.GetUnitBasePosition(uID)
-								if x then
-									local g = ghostBuildings[uID]
-									if g then
-										g.defID = defID
-										g.x = x
-										g.z = z
-										g.teamID = uTeam
-									else
-										ghostBuildings[uID] = { defID = defID, x = x, z = z, teamID = uTeam }
-									end
-								end
-							end
-						end
-					end
-				end
-			end
-			for gID in pairs(stale) do
-				ghostBuildings[gID] = nil
-				stale[gID] = nil
-			end
-			tracy.ZoneEnd()
+			miscState.specGhostScanTurn = (miscState.specGhostScanTurn or 0) % #teams + 1
+			pools.ScanTeamGhosts(teams[miscState.specGhostScanTurn], scanAllyTeam)
 		end
 	end
 	tracy.ZoneEnd()
@@ -21647,6 +22866,7 @@ function widget:DrawScreen()
 	-- In minimap mode, honour MinimapMinimize to hide the PIP minimap
 	-- Draw a small maximize button so the user can unfold it again
 	if isMinimapMode and miscState.minimapMinimized then
+		pools.ClearInfoHover()
 		pipView.DrawMinimized(mx, my)
 		tracy.ZoneEnd()
 		return
@@ -21654,6 +22874,7 @@ function widget:DrawScreen()
 
 	-- In minimap mode, never show minimized state (skip this whole section)
 	if uiState.inMinMode and not uiState.isAnimating and not isMinimapMode then
+		pools.ClearInfoHover()
 		-- Use display list for minimized mode (static graphics with relative coordinates)
 		pipView.DrawMinimized(mx, my)
 		tracy.ZoneEnd()
@@ -21875,6 +23096,13 @@ function widget:DrawScreen()
 		local currentTime = os.clock()
 		local dynamicUpdateRate = CalculateDynamicUpdateRate()
 		local pipUpdateInterval = dynamicUpdateRate > 0 and (1 / dynamicUpdateRate) or 0
+		local pausedIdle = miscState.PausedIdle()
+		if pausedIdle then
+			pipUpdateInterval = math.max(pipUpdateInterval, config.pausedUpdateInterval)
+		elseif miscState.pausedIdle then
+			pipR2T.unitsNextUpdateTime, pipR2T.contentNextUpdateTime = 0, 0 -- don't wait out the long interval
+		end
+		miscState.pausedIdle = pausedIdle
 		local runR2TUpdates = true
 		-- live content only changes per sim frame, so updates are spread over the render-only
 		-- draws; a rewind advances its view every draw and needs every one of them
@@ -21948,27 +23176,8 @@ function widget:DrawScreen()
 			-- sampled when the cheap-layers content re-renders, so refreshing it every
 			-- frame here was wasted work)
 
-			-- Update decal overlay texture (~once per second, game-frame based). If other
-			-- R2T layers are already due, let decals slip one interval to avoid stacked hitches.
-			do
-				local unitsTimerDue = pipUpdateInterval == 0
-					or pipR2T.unitsNextUpdateTime <= 0
-					or currentTime >= pipR2T.unitsNextUpdateTime
-				local contentTimerDue = pipUpdateInterval == 0
-					or pipR2T.contentNextUpdateTime <= 0
-					or currentTime >= pipR2T.contentNextUpdateTime
-				local r2tWorkDue = pipR2T.forceRefreshFrames > 0
-					or pipR2T.unitsNeedsUpdate
-					or pipR2T.contentNeedsUpdate
-					or not pipR2T.unitsTex
-					or not pipR2T.contentTex
-					or unitsTimerDue
-					or contentTimerDue
-				local decalFramesSince = Spring.GetGameFrame() - pipR2T.decalLastCheckFrame
-				if not (r2tWorkDue and decalFramesSince < pipR2T.decalCheckInterval * 2) then
-					UpdateDecalTexture()
-				end
-			end
+			-- Update decal overlay texture (when decals were added or removed, or have faded)
+			UpdateDecalTexture()
 
 			-- Update oversized units texture at throttled rate (expensive layers)
 			local drawStartTime = os.clock()
@@ -21985,7 +23194,8 @@ function widget:DrawScreen()
 			-- units texture just rendered so a timer-driven cheap-layers render can be
 			-- staggered onto the next frame instead of stacking both passes in one frame.
 			local prevContentTime = pipR2T.contentLastUpdateTime
-			UpdateR2TCheapLayers(currentTime, pipUpdateInterval, pipWidth, pipHeight, unitsJustRendered)
+			local groundUpdateInterval = math.max(pipUpdateInterval, 1 / config.groundMaxUpdateRate)
+			UpdateR2TCheapLayers(currentTime, groundUpdateInterval, pipWidth, pipHeight, unitsJustRendered)
 
 			-- Only record draw time when actual rendering occurred (not throttled no-ops)
 			local didRender = pipR2T.unitsLastUpdateTime ~= prevUnitsTime
@@ -22135,6 +23345,13 @@ function widget:DrawScreen()
 					)
 					glFunc.Color(1, 1, 1, 1)
 				end
+			end
+
+			pools.DrawShroud()
+
+			-- Not part of the units texture, which is redrawn less often than a cursor needs
+			if interactionState.trackingPlayerID and not miscState.hist.mode then
+				pools.DrawLiveCursorGlow()
 			end
 
 			-- Blit oversized units texture (expensive layers: units, features, projectiles)
@@ -22333,6 +23550,7 @@ function widget:DrawScreen()
 	-- Drawn after DrawInMiniMap overlays so they appear on top of everything
 	tracy.ZoneBeginN("W:PIP:DrawScreen:MinimapOverlays")
 	local histMarks = miscState.hist.mode
+	miscState.shownMarkers = histMarks and miscState.hist.markList or miscState.mapMarkers
 	if
 		histMarks
 		or isMinimapMode
@@ -22399,7 +23617,7 @@ function widget:DrawScreen()
 
 	tracy.ZoneBeginN("W:PIP:DrawScreen:DynamicOverlays")
 	if not uiState.isAnimating then
-		-- Display tracked player name at top-center of PIP (only when hovering)
+		-- Display tracked player name at top-center of PIP (when hovering or just after switching player)
 		pipView.DrawTrackedName()
 
 		-- Display resource bars when tracking a player camera (hidden when PIP is hovered)
@@ -22407,6 +23625,8 @@ function widget:DrawScreen()
 
 		-- Display minimap overlay when tracking a player camera (hidden when PIP is hovered)
 		DrawTrackedPlayerMinimap()
+
+		pools.DrawMarkerArrows()
 
 		-- Draw box selection rectangle
 		DrawBoxSelection()
@@ -22416,6 +23636,8 @@ function widget:DrawScreen()
 
 		-- Draw build cursor with rotation applied
 		DrawBuildCursorWithRotation()
+
+		DrawAimRing()
 
 		-- Draw formation dots overlay (command queues are now in R2T)
 		DrawFormationDotsOverlay()
@@ -22453,6 +23675,11 @@ function widget:DrawScreen()
 	-- minimap terrain on top of our PIP. The engine minimap is minimized instead.
 	-- DrawInMiniMap overlays from other widgets are handled in RenderPipContents() during R2T.
 	-- Widgets can check WG['minimap'].isPipMinimapActive() or WG['minimap'].isDrawingInPip to adapt.
+
+	-- a look with something to draw over all of it (optional)
+	if pipView.EndDraw then
+		pipView.EndDraw()
+	end
 
 	glFunc.Color(1, 1, 1, 1)
 	tracy.ZoneEnd()
@@ -22865,20 +24092,14 @@ function widget:Update(dt)
 	end
 
 	-- Sync lava/water level for R2T redraw triggers
+	-- (the ground layer's own update rate animates the water and lava)
 	if mapInfo.isLava then
-		-- Force R2T content refresh on lava maps so the lava overlay animates
-		pipR2T.contentNeedsUpdate = true
-		-- Also sync dynamic water level from computed tide level
+		-- Sync dynamic water level from computed tide level
 		local lrs = mapInfo.lavaRenderState
 		if lrs and lrs.level then
 			mapInfo.dynamicWaterLevel = lrs.level
 		end
 	elseif mapInfo.hasWater then
-		-- Force R2T content refresh on water maps so the water overlay animates
-		-- (Perlin noise waves + caustics need gameFrames to advance)
-		if not mapInfo.voidWater then
-			pipR2T.contentNeedsUpdate = true
-		end
 		-- Non-lava water: poll base water level from game rules
 		local lavaLevel = Spring.GetGameRulesParam("lavaLevel")
 		if lavaLevel and lavaLevel ~= -99999 then
@@ -22930,6 +24151,7 @@ function widget:Update(dt)
 			Spring.SendCommands("minimap minimize 1")
 			-- Update guishader blur: remove when hidden, re-add when shown
 			if wantMinimized then
+				pools.CancelFormationDrag()
 				pipView.RemoveBlur()
 			else
 				-- Delete stale R2T textures and force full recreation
@@ -23023,14 +24245,21 @@ function widget:Update(dt)
 		or mouseMovedSignificantly
 	local isZooming = interactionState.areIncreasingZoom or interactionState.areDecreasingZoom
 
-	if interactionState.isMouseOverPip and shouldCheckHover and not isZooming then
+	if miscState.hist.mode then
+		-- The units there now are not those of the picture
+		drawData.hoveredUnitID = nil
+	elseif interactionState.isMouseOverPip and shouldCheckHover and not isZooming then
 		interactionState.lastHoverCheckTime = currentTime
 		interactionState.lastHoverCheckX = mx
 		interactionState.lastHoverCheckY = my
 
 		local _, cmdID = Spring.GetActiveCommand()
-		local wx, wz = PipToWorldCoords(mx, my)
-		local unitID = GetUnitAtPoint(wx, wz)
+		-- With no command to give, no unit is highlighted
+		local wx, wz, unitID
+		if cmdID or spFunc.GetSelectedUnitsCount() > 0 then
+			wx, wz = PipToWorldCoords(mx, my)
+			unitID = GetUnitAtPoint(wx, wz)
+		end
 
 		-- Only highlight units when there's an active command that can target units
 		if cmdID and cmdID > 0 then -- Positive cmdID means it's a command (not a build command)
@@ -23041,10 +24270,15 @@ function widget:Update(dt)
 			elseif unitID then
 				local isValidTarget = true
 				local isAlly = Spring.IsUnitAllied(unitID)
-				local setTargetCmd = GameCMD and GameCMD.UNIT_SET_TARGET_NO_GROUND
 
 				-- Commands that can only target enemy units
-				if cmdID == CMD.ATTACK or (setTargetCmd and cmdID == setTargetCmd) or cmdID == CMD.CAPTURE then
+				if
+					cmdID == CMD.ATTACK
+					or cmdID == CMD.MANUALFIRE
+					or cmdID == GameCMD.UNIT_SET_TARGET
+					or cmdID == GameCMD.UNIT_SET_TARGET_NO_GROUND
+					or cmdID == CMD.CAPTURE
+				then
 					isValidTarget = not isAlly
 				-- Commands that can only target allied units
 				elseif cmdID == CMD.GUARD or cmdID == CMD.REPAIR or cmdID == CMD.LOAD_UNITS then
@@ -23058,27 +24292,10 @@ function widget:Update(dt)
 			end
 		-- No active command - check if we should highlight for transport loading or attack
 		elseif unitID then
-			if not frameSel then
-				frameSel = Spring.GetSelectedUnits()
-			end
-			local selectedUnits = frameSel
-			local shouldHighlight = false
-			local isAlly = Spring.IsUnitAllied(unitID)
+			local defaultCmd = pools.ResolveDefaultCommand(wx, wz, unitID)
+			local shouldHighlight = defaultCmd == CMD.LOAD_UNITS or defaultCmd == CMD.LOAD_ONTO
 
-			if isAlly then
-				-- Check if any transport in selection can load this target unit
-				for i = 1, #selectedUnits do
-					if CanTransportLoadUnit(selectedUnits[i], unitID) then
-						shouldHighlight = true
-						break
-					end
-				end
-			else
-				-- Enemy unit - check if any selected unit can attack
-				-- But don't highlight neutral units
-				local allyTeam = Spring.GetUnitAllyTeam(unitID)
-				local isNeutral = (allyTeam == cache.gaiaAllyTeamID)
-
+			if defaultCmd == CMD.ATTACK or defaultCmd == GameCMD.UNIT_SET_TARGET then
 				-- Check if unit is visible (LOS or radar)
 				local checkAllyTeamID = cameraState.myAllyTeamID
 				if interactionState.trackingPlayerID and cameraState.mySpecState then
@@ -23086,11 +24303,7 @@ function widget:Update(dt)
 					checkAllyTeamID = select(6, spFunc.GetTeamInfo(teamID, false))
 				end
 				local losState = spFunc.GetUnitLosState(unitID, checkAllyTeamID)
-				local isVisibleOrRadar = losState and (losState.los or losState.radar)
-
-				if not isNeutral and isVisibleOrRadar then
-					shouldHighlight = CanSelectedUnitsAttackTarget(selectedUnits, unitID)
-				end
+				shouldHighlight = losState and (losState.los or losState.radar)
 			end
 
 			drawData.hoveredUnitID = shouldHighlight and unitID or nil
@@ -23165,6 +24378,9 @@ function widget:Update(dt)
 	if not middleButton and interactionState.middleMousePressed then
 		interactionState.middleMousePressed = false
 	end
+	if not leftButton and not middleButton and interactionState.worldCameraDragging then
+		interactionState.worldCameraDragging = false
+	end
 
 	-- If no buttons are actually pressed but we think we're panning with left+right, stop panning
 	if
@@ -23175,6 +24391,19 @@ function widget:Update(dt)
 		and not middleButton
 	then
 		interactionState.arePanning = false
+	end
+
+	if
+		miscState.minimizePending
+		and not uiState.isAnimating
+		and not (leftButton or rightButton or middleButton) -- let a drag finish first
+	then
+		miscState.minimizePending = false
+		if not miscState.hist.mode and not uiState.inMinMode then
+			interactionState.arePanning, interactionState.panToggleMode = false, false
+			miscState.gameEndMinimized = true
+			StartMinimizeAnimation()
+		end
 	end
 
 	-- Handle minimize/maximize animation
@@ -23300,7 +24529,10 @@ function widget:Update(dt)
 		elseif pipTV.camera.lastUserInteraction and (os.clock() - pipTV.camera.lastUserInteraction) < 0.6 then
 			-- Resume delay: wait 0.6s after user stops interacting
 		else
-			pipTV.camera.lastUserInteraction = nil
+			if pipTV.camera.lastUserInteraction then
+				pipTV.camera.lastUserInteraction = nil
+				cameraState.easedX, cameraState.easedZoom = nil, nil -- The view stood still, ease in again
+			end
 			pipTV.CameraUpdate(dt)
 			-- NOTE: We intentionally do NOT set pipR2T.contentNeedsUpdate = true here.
 			-- The oversized texture + UV-drift system handles camera movement smoothly,
@@ -23310,11 +24542,16 @@ function widget:Update(dt)
 		end
 	end
 
-	-- Smooth zoom and camera center interpolation
-	local zoomStopThreshold = interactionState.trackingPlayerID and config.playerTrackingZoomStopThreshold or 0.001
-	local zoomNeedsUpdate = math.abs(cameraState.zoom - cameraState.targetZoom) > zoomStopThreshold
-	local centerNeedsUpdate = math.abs(cameraState.wcx - cameraState.targetWcx) > 0.1
-		or math.abs(cameraState.wcz - cameraState.targetWcz) > 0.1
+	-- Keep the targets reachable (the zoom floor can go stale after a PIP resize or rotation change)
+	cameraState.targetZoom = math.max(cameraState.targetZoom, GetEffectiveZoomMin())
+	if IsAtMinimumZoom(cameraState.targetZoom) then
+		cameraState.targetWcx, cameraState.targetWcz = mapInfo.mapSizeX / 2, mapInfo.mapSizeZ / 2
+	end
+
+	-- Smooth zoom and camera center interpolation, until less than about a tenth of a pixel is left
+	local zoomNeedsUpdate = math.abs(cameraState.zoom / cameraState.targetZoom - 1) > 0.0005
+	local centerNeedsUpdate = math.abs(cameraState.wcx - cameraState.targetWcx) * cameraState.zoom > 0.1
+		or math.abs(cameraState.wcz - cameraState.targetWcz) * cameraState.zoom > 0.1
 	local apiTransitionActive = miscState.apiTransitionEndTime and miscState.apiTransitionEndTime > os.clock()
 	if not apiTransitionActive then
 		miscState.apiTransitionEndTime = 0
@@ -23330,6 +24567,30 @@ function widget:Update(dt)
 			-- Zoom-out animation complete
 			miscState.gameOverZoomingOut = false
 		end
+	end
+
+	-- Two kinds of moves take the gentler easing: a tracked player's camera, which arrives in coarse steps a few
+	-- times a second, and zooming out, which brings map edges into view
+	local easeSpeed
+	if miscState.gameOverZoomingOut then
+		easeSpeed = config.gameOverZoomSpeed
+	elseif miscState.isSwitchingViews then
+		cameraState.zoomOutSpeed = nil
+	elseif interactionState.trackingPlayerID then
+		easeSpeed = miscState.apiTransitionCenterSmoothness or config.playerTrackingSpeed
+		cameraState.zoomOutSpeed = nil
+	elseif zoomNeedsUpdate and cameraState.targetZoom > cameraState.zoom then
+		cameraState.zoomOutSpeed = nil
+	elseif zoomNeedsUpdate or centerNeedsUpdate then
+		if zoomNeedsUpdate and not cameraState.zoomOutSpeed then
+			cameraState.zoomOutSpeed = miscState.apiTransitionZoomSmoothness or config.zoomSmoothness
+		end
+		easeSpeed = cameraState.zoomOutSpeed
+	else
+		cameraState.zoomOutSpeed = nil
+	end
+	if easeSpeed then
+		cameraState.zoomToCursorActive = false
 	end
 
 	-- If zoom-to-cursor is active, continuously recalculate target center to keep world position under cursor
@@ -23372,33 +24633,22 @@ function widget:Update(dt)
 		centerNeedsUpdate = true -- Force center update
 	end
 
-	if zoomNeedsUpdate or centerNeedsUpdate then
-		-- Game-over zoom-out uses a much slower smoothness for a dramatic pull-back (~4 seconds)
-		local gameOverSlow = miscState.gameOverZoomingOut and 1.2 or nil
-
+	if easeSpeed then
+		local goalX, goalZ, goalZoom = cameraState.targetWcx, cameraState.targetWcz, cameraState.targetZoom
+		if EaseCameraTo(goalX, goalZ, goalZoom, dt, easeSpeed, easeSpeed, nil, true) then
+			RecalculateWorldCoordinates()
+			RecalculateGroundTextureCoordinates()
+		end
+	elseif zoomNeedsUpdate or centerNeedsUpdate then
 		if zoomNeedsUpdate then
-			local zoomSmooth = gameOverSlow
-				or (interactionState.trackingPlayerID and config.playerTrackingSmoothness or config.zoomSmoothness)
-			if not gameOverSlow and apiTransitionActive and miscState.apiTransitionZoomSmoothness then
-				zoomSmooth = miscState.apiTransitionZoomSmoothness
-			end
+			local zoomSmooth = miscState.apiTransitionZoomSmoothness or config.zoomSmoothness
 			cameraState.zoom = cameraState.zoom
 				+ (cameraState.targetZoom - cameraState.zoom) * math.min(dt * zoomSmooth, 1)
 			-- Snap to target when close enough to end asymptotic interpolation.
-			-- Player tracking uses a finer threshold so overview zoom eases to a stop.
-			local zoomSnapThreshold = interactionState.trackingPlayerID and config.playerTrackingZoomStopThreshold
-				or 0.002
-			if math.abs(cameraState.zoom - cameraState.targetZoom) < zoomSnapThreshold then
+			if math.abs(cameraState.zoom / cameraState.targetZoom - 1) < 0.001 then
 				cameraState.zoom = cameraState.targetZoom
 			end
-			-- Enforce zoom floor (can go stale after PIP resize / rotation change)
-			local zoomMin = GetEffectiveZoomMin()
-			if cameraState.zoom < zoomMin then
-				cameraState.zoom = zoomMin
-			end
-			if cameraState.targetZoom < zoomMin then
-				cameraState.targetZoom = zoomMin
-			end
+			cameraState.zoom = math.max(cameraState.zoom, GetEffectiveZoomMin())
 		end
 
 		-- Calculate bounds for CURRENT zoom level
@@ -23477,15 +24727,11 @@ function widget:Update(dt)
 		if centerNeedsUpdate then
 			-- Use different smoothness values depending on context
 			local smoothnessToUse = config.centerSmoothness -- Default for zoom-to-cursor and panning
-			if gameOverSlow then
-				smoothnessToUse = gameOverSlow -- Slow dramatic pan to center during game-over
-			elseif apiTransitionActive and miscState.apiTransitionCenterSmoothness then
+			if apiTransitionActive and miscState.apiTransitionCenterSmoothness then
 				smoothnessToUse = miscState.apiTransitionCenterSmoothness
 			else
 				if miscState.isSwitchingViews then
 					smoothnessToUse = config.switchSmoothness -- Fast transition for view switching
-				elseif interactionState.trackingPlayerID then
-					smoothnessToUse = config.playerTrackingSmoothness -- Slower, smoother tracking for player camera
 				elseif interactionState.areTracking then
 					-- When tracking units and also zooming, use zoom smoothness for the center animation
 					-- so that both animations stay in sync (otherwise panning lags behind zooming near edges)
@@ -23516,7 +24762,7 @@ function widget:Update(dt)
 						cameraState.wcx = currentMinWcx
 					else
 						-- Approaching edge - smoothly transition toward it
-						local edgeSmooth = gameOverSlow or config.zoomSmoothness
+						local edgeSmooth = config.zoomSmoothness
 						local edgeFactor = math.min(dt * edgeSmooth * 0.5, 1)
 						cameraState.wcx = cameraState.wcx + (currentMinWcx - cameraState.wcx) * edgeFactor
 					end
@@ -23525,7 +24771,7 @@ function widget:Update(dt)
 					if atCurrentRightEdge then
 						cameraState.wcx = currentMaxWcx
 					else
-						local edgeSmooth = gameOverSlow or config.zoomSmoothness
+						local edgeSmooth = config.zoomSmoothness
 						local edgeFactor = math.min(dt * edgeSmooth * 0.5, 1)
 						cameraState.wcx = cameraState.wcx + (currentMaxWcx - cameraState.wcx) * edgeFactor
 					end
@@ -23538,7 +24784,7 @@ function widget:Update(dt)
 					if atCurrentTopEdge then
 						cameraState.wcz = currentMinWcz
 					else
-						local edgeSmooth = gameOverSlow or config.zoomSmoothness
+						local edgeSmooth = config.zoomSmoothness
 						local edgeFactor = math.min(dt * edgeSmooth * 0.5, 1)
 						cameraState.wcz = cameraState.wcz + (currentMinWcz - cameraState.wcz) * edgeFactor
 					end
@@ -23547,7 +24793,7 @@ function widget:Update(dt)
 					if atCurrentBottomEdge then
 						cameraState.wcz = currentMaxWcz
 					else
-						local edgeSmooth = gameOverSlow or config.zoomSmoothness
+						local edgeSmooth = config.zoomSmoothness
 						local edgeFactor = math.min(dt * edgeSmooth * 0.5, 1)
 						cameraState.wcz = cameraState.wcz + (currentMaxWcz - cameraState.wcz) * edgeFactor
 					end
@@ -23900,133 +25146,13 @@ function widget:UnitSeismicPing(x, y, z, strength, allyTeam, unitID, unitDefID)
 	end
 end
 
--- Helper function to create icon shatter effect for a unit
--- unitVelX, unitVelZ are optional velocity components to add to fragments
-RebuildAllUnitsCache = function()
-	local allUnits = Spring.GetAllUnits()
-	local cacheList = miscState.allUnitsCache
-	local cacheIndex = miscState.allUnitsIndex
-
-	for i = #cacheList, 1, -1 do
-		cacheList[i] = nil
-	end
-	for unitID in pairs(cacheIndex) do
-		cacheIndex[unitID] = nil
-	end
-
-	for i = 1, #allUnits do
-		local unitID = allUnits[i]
-		cacheList[i] = unitID
-		cacheIndex[unitID] = i
-	end
-
-	miscState.allUnitsDirty = false
-end
-
-AddUnitToAllUnitsCache = function(unitID)
-	local cacheIndex = miscState.allUnitsIndex
-	if cacheIndex[unitID] then
-		return
-	end
-	local cacheList = miscState.allUnitsCache
-	cacheList[#cacheList + 1] = unitID
-	cacheIndex[unitID] = #cacheList
-end
-
-RemoveUnitFromAllUnitsCache = function(unitID)
-	local cacheIndex = miscState.allUnitsIndex
-	local idx = cacheIndex[unitID]
-	if not idx then
-		return
-	end
-
-	local cacheList = miscState.allUnitsCache
-	local last = #cacheList
-	if idx ~= last then
-		local movedID = cacheList[last]
-		cacheList[idx] = movedID
-		cacheIndex[movedID] = idx
-	end
-	cacheList[last] = nil
-	cacheIndex[unitID] = nil
-end
-
-local function CreateIconShatter(unitID, unitDefID, unitTeam, unitVelX, unitVelZ)
-	if uiState.inMinMode then
-		return
-	end
-	if not gl4Prim.enabled or #miscState.pipUnits >= 1000 then
-		return
-	end
-	-- Performance: limit max simultaneous shatters
-	if #cache.iconShatters >= cache.maxIconShatters then
-		return
-	end
-
-	-- Only shatter if unit has an icon
-	if not cache.unitIcon[unitDefID] then
-		return
-	end
-
-	-- Skip unfinished/under-construction units
-	local _, _, _, _, buildProg = spFunc.GetUnitHealth(unitID)
-	if buildProg and buildProg < 1 then
-		return
-	end
-
-	-- Get unit position
-	local ux, uy, uz = spFunc.GetUnitPosition(unitID)
-	if not ux then
-		return
-	end
-	if
-		ux < render.world.l - 600
-		or ux > render.world.r + 600
-		or uz < render.world.t - 600
-		or uz > render.world.b + 600
-	then
-		return
-	end
-
-	-- LOS view filter: skip shatters for units outside the viewed allyteam's LOS
-	if state.losViewEnabled and state.losViewAllyTeam then
-		if not spFunc.IsPosInLos(ux, 0, uz, state.losViewAllyTeam) then
-			return
-		end
-	end
-
-	-- Capture damage flash intensity at death time (for white flash on fragments)
-	local flashIntensity = 0
-	local flash = damageFlash[unitID]
-	if flash then
-		local flashAge = gameTime - flash.time
-		if flashAge < DAMAGE_FLASH_DURATION then
-			flashIntensity = flash.intensity * (1 - flashAge / DAMAGE_FLASH_DURATION)
-		end
-	end
-
-	local shatter =
-		miscState.hist.BuildShatter(unitDefID, unitTeam, ux, uz, unitVelX, unitVelZ, flashIntensity, math.random)
-	if shatter then
-		shatter.startTime = gameTime
-		table.insert(cache.iconShatters, shatter)
-	end
-end
-
 -- Called by unit_crashing_aircraft gadget when an aircraft starts crashing
 function widget:CrashingAircraft(unitID, unitDefID, teamID)
 	miscState.crashingUnits[unitID] = true
 	selfDUnits[unitID] = nil
-
-	-- Create shatter effect with unit's current velocity (skip when minimized)
-	if not uiState.inMinMode then
-		local vx, vy, vz = Spring.GetUnitVelocity(unitID)
-		CreateIconShatter(unitID, unitDefID, teamID, vx, vz)
-	end
 end
 
 function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
-	RemoveUnitFromAllUnitsCache(unitID)
 	local histStore = miscState.hist.Feeds()
 	if histStore then
 		local hx, _, hz = spFunc.GetUnitBasePosition(unitID)
@@ -24056,13 +25182,6 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
 		end
 	end
 
-	-- Create shatter effect for non-crashing units (crashing units already shattered in CrashingAircraft)
-	-- Skip when minimized — nothing is being drawn, shatters would be wasted
-	if not miscState.crashingUnits[unitID] and not uiState.inMinMode then
-		-- Get unit velocity so shatter fragments carry the unit's momentum
-		local vx, vy, vz = Spring.GetUnitVelocity(unitID)
-		CreateIconShatter(unitID, unitDefID, unitTeam, vx, vz)
-	end
 	-- Stamp with the death frame instead of clearing immediately.
 	-- The unit may still appear in GetUnitsInRectangle during the same frame's DrawScreen,
 	-- so we keep it suppressed. The keysort will clear entries older than 1 frame,
@@ -24077,6 +25196,8 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	-- Clear damage flash and self-destruct tracking
 	damageFlash[unitID] = nil
 	selfDUnits[unitID] = nil
+	commandFX.newUnits[unitID] = nil
+	commandFX.lastTarget[unitID] = nil
 
 	-- Clear ghost building: only remove if we have LOS on the position (or no LOS filtering active)
 	-- For spectators with LOS view, the ghost should persist if the position is in FoW
@@ -24099,7 +25220,6 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
 end
 
 function widget:UnitGiven(unitID, unitDefID, newTeamID, oldTeamID)
-	AddUnitToAllUnitsCache(unitID)
 	local histStore = miscState.hist.Feeds()
 	if histStore then
 		histStore:OnUnitTeamChanged(unitID, newTeamID)
@@ -24123,7 +25243,6 @@ function widget:UnitGiven(unitID, unitDefID, newTeamID, oldTeamID)
 end
 
 function widget:UnitTaken(unitID, unitDefID, oldTeamID, newTeamID)
-	AddUnitToAllUnitsCache(unitID)
 	local histStore = miscState.hist.Feeds()
 	if histStore then
 		histStore:OnUnitTeamChanged(unitID, newTeamID)
@@ -24143,7 +25262,9 @@ function widget:UnitTaken(unitID, unitDefID, oldTeamID, newTeamID)
 end
 
 function widget:UnitCreated(unitID, unitDefID, unitTeam)
-	AddUnitToAllUnitsCache(unitID)
+	if Spring.GetUnitIsBeingBuilt(unitID) then
+		miscState.unfinishedUnits[unitID] = unitDefID
+	end
 end
 
 -- Handle buildings being picked up by transports — invalidate cached position
@@ -24180,6 +25301,12 @@ end
 -- Self-destruct tracking + Command FX
 function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOpts, cmdTag)
 	miscState.hist.LogCommand(unitID, unitTeam, cmdID, cmdParams, cmdOpts)
+	local route = cmdQueueCache.waypoints[unitID]
+	if route then
+		route.stale = true
+		queuedBuildCache.ordered = true
+		miscState.pausedChange = true
+	end
 	-- Self-destruct tracking (event-driven, avoids per-frame GetUnitSelfDTime calls)
 	if cmdID == CMD.SELFD then
 		-- SELFD toggles: if already counting down, this cancels it; otherwise starts it
@@ -24193,9 +25320,10 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 		-- Stop cancels self-destruct
 		selfDUnits[unitID] = nil
 
-		-- The command-queue overlay refreshes units in batches, so discard this
-		-- unit's stale waypoints instead of waiting for its next cache refresh.
-		cmdQueueCache.waypoints[unitID] = nil
+		-- Nowhere to go: hide the route even if its refresh has to wait
+		if route then
+			route.n = 0
+		end
 
 		-- Stop also invalidates this unit's pending command-path effects.
 		commandFX.lastTarget[unitID] = nil
@@ -24263,7 +25391,7 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 	if config.commandFXIgnoreNewUnits then
 		local finishTime = commandFX.newUnits[unitID]
 		if finishTime then
-			if (gameTime - finishTime) < 0.3 then
+			if (wallClockTime - finishTime) < 0.3 then
 				return
 			else
 				commandFX.newUnits[unitID] = nil
@@ -24449,6 +25577,9 @@ function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer)
 end
 
 function widget:UnitEnteredLos(unitID, unitTeam)
+	if Spring.GetUnitIsBeingBuilt(unitID) then
+		miscState.unfinishedUnits[unitID] = spFunc.GetUnitDefID(unitID)
+	end
 	-- Skip for fullview spectators (they see everything, ghosts are recorded in processUnit)
 	if cameraState.mySpecState then
 		local _, fullview = Spring.GetSpectatingState()
@@ -24556,41 +25687,6 @@ function widget:VisibleExplosion(px, py, pz, weaponID, ownerID)
 	end
 end
 
-function widget:DefaultCommand()
-	if uiState.inMinMode or miscState.apiInteractionLocked or Spring.IsGUIHidden() then
-		return
-	end
-	if isMinimapMode and miscState.minimapMinimized then
-		return
-	end
-	if not render.dim.l or not render.dim.r or not render.dim.b or not render.dim.t then
-		return
-	end
-	local mx, my, _, _, _, _, cameraPanMode = spFunc.GetMouseState()
-	if cameraPanMode then
-		return
-	end
-	if mx >= render.dim.l and mx <= render.dim.r and my >= render.dim.b and my <= render.dim.t then
-		local wx, wz = PipToWorldCoords(mx, my)
-		local uID = GetUnitAtPoint(wx, wz)
-		if uID then
-			if Spring.IsUnitAllied(uID) then
-				return CMD.GUARD
-			else
-				if CanSelectedUnitsAttackTarget(Spring.GetSelectedUnits(), uID) then
-					return CMD.ATTACK
-				end
-				return CMD.MOVE
-			end
-		end
-		local fID = GetFeatureAtPoint(wx, wz)
-		if fID then
-			return CMD.RECLAIM
-		end
-		return CMD.MOVE
-	end
-end
-
 pools.GetMapDrawPlayerInfo = function(playerID)
 	local playerInfo = miscState.mapDrawPlayerInfo[playerID]
 	if playerInfo then
@@ -24651,8 +25747,15 @@ pools.EraseMapLinesAt = function(x, z, radius)
 end
 
 function widget:MapDrawCmd(playerID, cmdType, mx, my, mz, a, b, c)
-	-- same filter as the map: ignored players' marks are dropped, their erases still apply
-	if cmdType ~= "erase" and WG.ignoreList and WG.ignoreList.isPlayerIgnored(playerID) then
+	-- same filter as the map: hidden marks and those of ignored players are dropped, erases still apply
+	if
+		cmdType ~= "erase"
+		and (
+			WG.continuouslyClearMapmarks
+			or (WG.clearmapmarks and WG.clearmapmarks.continuous)
+			or (WG.ignoreList and WG.ignoreList.isPlayerIgnored(playerID))
+		)
+	then
 		return
 	end
 	miscState.hist.LogMapDraw(playerID, cmdType, mx, mz, a, c)
@@ -25145,10 +26248,15 @@ function widget:MousePress(mx, my, mButton)
 		return true
 	end
 
-	-- Handle click/drag on pip-minimap (if visible and not tracking player camera)
+	-- Handle click/drag on pip-minimap (if visible)
 	local mmBounds = interactionState.pipMinimapBounds
-	if mButton == 1 and mmBounds and not interactionState.trackingPlayerID and not uiState.inMinMode then
+	if mmBounds and not uiState.inMinMode and not interactionState.panToggleMode then
 		if mx >= mmBounds.l and mx <= mmBounds.r and my >= mmBounds.b and my <= mmBounds.t then
+			-- Only left click does something here, other clicks must not reach the map behind it
+			if mButton ~= 1 or interactionState.trackingPlayerID then
+				return true
+			end
+
 			-- Convert screen position to world position and move camera there
 			local mmWidth = mmBounds.drawR - mmBounds.drawL
 			local mmHeight = mmBounds.drawT - mmBounds.drawB
@@ -25234,9 +26342,7 @@ function widget:MousePress(mx, my, mButton)
 					WG.SmartSelect_ClearReference()
 				end
 			end
-			if interactionState.areFormationDragging then
-				interactionState.areFormationDragging = false
-			end
+			pools.CancelFormationDrag()
 
 			-- Start panning (but not when tracking player camera or at minimum zoom)
 			if not interactionState.trackingPlayerID and not IsAtMinimumZoom(cameraState.zoom) then
@@ -25327,7 +26433,7 @@ function widget:MousePress(mx, my, mButton)
 
 		-- Start tracking middle mouse for toggle vs hold-drag
 		if mx >= render.dim.l and mx <= render.dim.r and my >= render.dim.b and my <= render.dim.t then
-			-- Cancel any ongoing build drag when middle mouse is pressed
+			-- Cancel any ongoing order drag when middle mouse is pressed
 			if interactionState.areBuildDragging then
 				interactionState.areBuildDragging = false
 				interactionState.buildDragPositions = {}
@@ -25335,6 +26441,7 @@ function widget:MousePress(mx, my, mButton)
 			if interactionState.areAreaDragging then
 				interactionState.areAreaDragging = false
 			end
+			pools.CancelFormationDrag()
 
 			interactionState.middleMousePressed = true
 			interactionState.middleMouseMoved = false
@@ -25400,61 +26507,7 @@ function widget:MousePress(mx, my, mButton)
 				end
 
 				-- Normal minimize (no ALT, left click only)
-				local sw, sh = Spring.GetWindowGeometry()
-
-				-- Save current dimensions before minimizing
-				uiState.savedDimensions = {
-					l = render.dim.l,
-					r = render.dim.r,
-					b = render.dim.b,
-					t = render.dim.t,
-				}
-
-				-- Calculate where the minimize button will end up
-				local targetL, targetB
-				if render.dim.l < sw * 0.5 then
-					targetL = render.dim.l
-				else
-					targetL = render.dim.r - math.floor(render.usedButtonSize * config.maximizeSizemult)
-				end
-				if render.dim.b < sh * 0.25 then
-					targetB = render.dim.b
-				else
-					targetB = render.dim.t - math.floor(render.usedButtonSize * config.maximizeSizemult)
-				end
-
-				-- Store the target position
-				uiState.minModeL = targetL
-				uiState.minModeB = targetB
-
-				-- Start minimize animation
-				local buttonSize = math.floor(render.usedButtonSize * config.maximizeSizemult)
-				uiState.animStartDim = {
-					l = render.dim.l,
-					r = render.dim.r,
-					b = render.dim.b,
-					t = render.dim.t,
-				}
-				uiState.animEndDim = {
-					l = targetL,
-					r = targetL + buttonSize,
-					b = targetB,
-					t = targetB + buttonSize,
-				}
-				uiState.animationProgress = 0
-				uiState.isAnimating = true
-				uiState.inMinMode = true
-
-				-- Clean up R2T textures when minimizing to prevent them from being drawn
-				if pipR2T.contentTex then
-					gl.DeleteTexture(pipR2T.contentTex)
-					pipR2T.contentTex = nil
-				end
-				if pipR2T.unitsTex then
-					gl.DeleteTexture(pipR2T.unitsTex)
-					pipR2T.unitsTex = nil
-				end
-				pipView.ReleaseFrame()
+				StartMinimizeAnimation()
 
 				return true
 			end
@@ -25506,10 +26559,7 @@ function widget:MousePress(mx, my, mButton)
 					-- Fall through to allow panning
 				elseif allowBuildDrag then
 					-- Alt+Shift+BuildCommand - start build dragging
-					-- Snap to 16-elmo build grid
-					local gridSize = 16
-					wx = math.floor(wx / gridSize + 0.5) * gridSize
-					wz = math.floor(wz / gridSize + 0.5) * gridSize
+					wx, wz = pools.SnapBuildPos(-cmdID, wx, wz)
 
 					interactionState.areBuildDragging = true
 					interactionState.buildDragStartX = mx
@@ -25519,10 +26569,7 @@ function widget:MousePress(mx, my, mButton)
 				elseif not alt then
 					if cmdID < 0 and shift then
 						-- Start drag-to-build for buildings with shift modifier
-						-- Snap to 16-elmo build grid
-						local gridSize = 16
-						wx = math.floor(wx / gridSize + 0.5) * gridSize
-						wz = math.floor(wz / gridSize + 0.5) * gridSize
+						wx, wz = pools.SnapBuildPos(-cmdID, wx, wz)
 
 						interactionState.areBuildDragging = true
 						interactionState.buildDragStartX = mx
@@ -25531,7 +26578,6 @@ function widget:MousePress(mx, my, mButton)
 						return true
 					elseif cmdID > 0 then
 						-- Check if command supports area mode
-						local setTargetCmd = GameCMD and GameCMD.UNIT_SET_TARGET_NO_GROUND
 						local supportsArea = (
 							cmdID == CMD.ATTACK
 							or cmdID == CMD.RECLAIM
@@ -25540,7 +26586,9 @@ function widget:MousePress(mx, my, mButton)
 							or cmdID == CMD.CAPTURE
 							or cmdID == CMD.RESTORE
 							or cmdID == CMD.LOAD_UNITS
-							or (setTargetCmd and cmdID == setTargetCmd)
+							or cmdID == GameCMD.AREA_MEX
+							or cmdID == GameCMD.UNIT_SET_TARGET
+							or cmdID == GameCMD.UNIT_SET_TARGET_NO_GROUND
 						)
 						if supportsArea then
 							-- Don't allow area commands as spectator (unless config allows it)
@@ -25551,6 +26599,7 @@ function widget:MousePress(mx, my, mButton)
 								interactionState.areAreaDragging = true
 								interactionState.areaCommandStartX = mx
 								interactionState.areaCommandStartY = my
+								interactionState.areaDefaultTarget = nil
 								return true
 							end
 						else
@@ -25567,10 +26616,7 @@ function widget:MousePress(mx, my, mButton)
 						end
 					else
 						-- Build command without shift (single build)
-						-- Snap to 16-elmo build grid
-						local gridSize = 16
-						wx = math.floor(wx / gridSize + 0.5) * gridSize
-						wz = math.floor(wz / gridSize + 0.5) * gridSize
+						wx, wz = pools.SnapBuildPos(-cmdID, wx, wz)
 
 						IssueCommandAtPoint(cmdID, wx, wz, false, false)
 
@@ -25646,96 +26692,52 @@ function widget:MousePress(mx, my, mButton)
 				return true
 			end
 
-			-- Start formation dragging (if customformations widget is available)
+			-- No orders as spectator (unless config allows it)
+			if Spring.GetSpectatingState() and not config.allowCommandsWhenSpectating then
+				return true
+			end
+
+			local wx, wz = PipToWorldCoords(mx, my)
+			local defaultCmd, defaultTarget
+			if not activeCmd then
+				defaultCmd, defaultTarget = pools.ResolveDefaultCommand(wx, wz)
+				if not defaultCmd then
+					return true
+				end
+				if defaultCmd == CMD.LOAD_UNITS then
+					-- Start area LOAD_UNITS drag instead of formation
+					interactionState.areAreaDragging = true
+					interactionState.areaCommandStartX = mx
+					interactionState.areaCommandStartY = my
+					interactionState.areaDefaultTarget = defaultTarget
+					interactionState.areaCommandIsTemporary = true
+					-- Temporarily set LOAD_UNITS as active command for area drag
+					Spring.SetActiveCommand(Spring.GetCmdDescIndex(CMD.LOAD_UNITS))
+					return true
+				end
+			end
+
+			-- Whether this is a click or a drag shows later: a click gives the default command, a drag draws a
+			-- formation, with the active command or a move
+			interactionState.areFormationDragging = true
+			interactionState.formationDragged = false
+			interactionState.formationPathDrawn = false
+			interactionState.formationDragStartX = mx
+			interactionState.formationDragStartY = my
+			interactionState.formationStartWX = wx
+			interactionState.formationStartWZ = wz
+			interactionState.formationActiveCmd = activeCmd
+			interactionState.formationDefaultCmd = defaultCmd
+			interactionState.formationDefaultTarget = defaultTarget
+			-- A single unit queues the points it is dragged over. pipForceShift is only set after the first node is
+			-- added (in MouseMove): the first command should replace, not queue
+			interactionState.formationDragShouldQueue = spFunc.GetSelectedUnitsCount() == 1
 			if WG.customformations and WG.customformations.StartFormation then
-				local wx, wz = PipToWorldCoords(mx, my)
-				local wy = spFunc.GetGroundHeight(wx, wz)
-
-				-- Determine the command to use
-				local cmdID = activeCmd -- Start with active command (might be FIGHT, ATTACK, or PATROL)
-				local overrideTarget = nil
-
-				-- If no active command, determine default based on what's under cursor
-				if not cmdID then
-					local uID = GetUnitAtPoint(wx, wz)
-					if uID then
-						if Spring.IsUnitAllied(uID) then
-							-- Check if we should use LOAD_UNITS command
-							local selectedUnits = Spring.GetSelectedUnits()
-							local canLoadTarget = false
-
-							-- Check if any transport in selection can load this target unit
-							for i = 1, #selectedUnits do
-								if CanTransportLoadUnit(selectedUnits[i], uID) then
-									canLoadTarget = true
-									break
-								end
-							end
-
-							if canLoadTarget then
-								-- Don't allow area LOAD_UNITS as spectator (unless config allows it)
-								local isSpec = Spring.GetSpectatingState()
-								local canGiveCommands = not isSpec or config.allowCommandsWhenSpectating
-								if canGiveCommands then
-									-- Start area LOAD_UNITS drag instead of formation
-									interactionState.areAreaDragging = true
-									interactionState.areaCommandStartX = mx
-									interactionState.areaCommandStartY = my
-									-- Temporarily set LOAD_UNITS as active command for area drag
-									Spring.SetActiveCommand(Spring.GetCmdDescIndex(CMD.LOAD_UNITS))
-									return true
-								end
-							else
-								cmdID = CMD.GUARD
-								overrideTarget = uID
-							end
-						else
-							if CanSelectedUnitsAttackTarget(Spring.GetSelectedUnits(), uID) then
-								cmdID = CMD.ATTACK
-								overrideTarget = uID
-							else
-								cmdID = CMD.MOVE
-							end
-						end
-					else
-						local fID = GetFeatureAtPoint(wx, wz)
-						if fID then
-							cmdID = CMD.RECLAIM
-						else
-							cmdID = CMD.MOVE
-						end
-					end
-				end
-
-				-- For formation drags starting on units, use MOVE but remember the original target
-				-- The customformations widget will check if we release on the same target
-				local actualCmd = cmdID
-				if overrideTarget and (cmdID == CMD.GUARD or cmdID == CMD.ATTACK) then
-					actualCmd = CMD.MOVE
-				end
-
-				if actualCmd then
-					-- Don't allow formation dragging as spectator (unless config allows it)
-					local isSpec = Spring.GetSpectatingState()
-					local canGiveCommands = not isSpec or config.allowCommandsWhenSpectating
-					if canGiveCommands then
-						-- Start formation with world position
-						-- Note: third parameter is fromMinimap, not shift behavior
-						-- Check if we should queue commands (only for single unit)
-						local selectedUnits = Spring.GetSelectedUnits()
-						local shouldQueue = selectedUnits and #selectedUnits == 1
-
-						-- Don't set pipForceShift yet - first command should replace, not queue
-						-- We'll set it after the first node is added (in MouseMove)
-						if WG.customformations.StartFormation({ wx, wy, wz }, actualCmd, false) then
-							interactionState.areFormationDragging = true
-							interactionState.formationDragStartX = mx
-							interactionState.formationDragStartY = my
-							interactionState.formationDragShouldQueue = shouldQueue
-							return true
-						end
-					end
-				end
+				WG.customformations.StartFormation(
+					{ wx, spFunc.GetGroundHeight(wx, wz), wz },
+					activeCmd or CMD.MOVE,
+					false -- fromMinimap
+				)
 			end
 
 			return true
@@ -25762,12 +26764,9 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 		return miscState.hist.HandleMove(mx)
 	end
 
-	-- Handle world camera dragging (leftButtonPansCamera mode in minimap mode)
+	-- Handle world camera dragging (left or middle button, minimap mode fully zoomed out)
 	if interactionState.worldCameraDragging then
-		-- Convert PIP coordinates to world coordinates and move world camera
-		local wx, wz = PipToWorldCoords(mx, my)
-		local groundHeight = spFunc.GetGroundHeight(wx, wz) or 0
-		Spring.SetCameraTarget(wx, groundHeight, wz, 0.04)
+		pools.DragWorldCamera(mx, my)
 		return true
 	end
 
@@ -25904,9 +26903,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 					WG.SmartSelect_ClearReference()
 				end
 			end
-			if interactionState.areFormationDragging then
-				interactionState.areFormationDragging = false
-			end
+			pools.CancelFormationDrag()
 
 			-- Start panning (cancel player tracking if config allows, otherwise block)
 			if interactionState.trackingPlayerID then
@@ -25940,7 +26937,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 		local totalDy = my - interactionState.middleMousePressY
 		if math.abs(totalDx) > dragThreshold or math.abs(totalDy) > dragThreshold then
 			interactionState.middleMouseMoved = true
-			-- Start hold-drag panning (cancel player tracking if config allows, otherwise block)
+			-- Start the hold-drag (cancel player tracking if config allows, otherwise block)
 			if interactionState.trackingPlayerID then
 				if config.cancelPlayerTrackingOnPan then
 					interactionState.trackingPlayerID = nil
@@ -25951,8 +26948,17 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 					return -- Don't pan when tracking player camera
 				end
 			end
-			-- Don't pan when at minimum zoom in minimap mode
-			if not IsAtMinimumZoom(cameraState.zoom) then
+			-- Fully zoomed out the drag moves the world camera, zoomed in it pans the view
+			-- While the view is still zooming out (player tracking just ended) the drag waits for the full map
+			local atMinimumZoom = IsAtMinimumZoom(cameraState.zoom)
+			local toMinimumZoom = IsAtMinimumZoom(cameraState.targetZoom)
+			if config.middleDragMovesCamera and atMinimumZoom and toMinimumZoom then
+				Spring.SendCommands("track off") -- the engine's unit tracking would pull the camera back
+				interactionState.worldCameraDragging = true
+				interactionState.worldCameraEaseEnd = os.clock() + 0.2
+				pools.DragWorldCamera(mx, my)
+				return true
+			elseif not atMinimumZoom and not toMinimumZoom then
 				interactionState.arePanning = true
 				interactionState.areTracking = nil
 				-- Cancel any ongoing smooth animation by setting target to current position
@@ -26002,9 +27008,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 						WG.SmartSelect_ClearReference()
 					end
 				end
-				if interactionState.areFormationDragging then
-					interactionState.areFormationDragging = false
-				end
+				pools.CancelFormationDrag()
 			end
 
 			-- Start panning (cancel player tracking if config allows, otherwise block)
@@ -26228,8 +27232,15 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 			end
 		end
 	elseif interactionState.areFormationDragging then
+		-- Still a click until the mouse has moved a few pixels: zoomed out, those are enough elmos to give orders
+		if
+			math.abs(mx - interactionState.formationDragStartX) > 5
+			or math.abs(my - interactionState.formationDragStartY) > 5
+		then
+			interactionState.formationDragged = true
+		end
 		-- Add formation nodes as we drag
-		if WG.customformations and WG.customformations.AddFormationNode then
+		if interactionState.formationDragged and WG.customformations and WG.customformations.AddFormationNode then
 			if mx >= render.dim.l and mx <= render.dim.r and my >= render.dim.b and my <= render.dim.t then
 				local wx, wz = PipToWorldCoords(mx, my)
 				local wy = spFunc.GetGroundHeight(wx, wz)
@@ -26237,8 +27248,14 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 
 				-- After the first node is added, enable queuing for subsequent nodes
 				-- (if shouldQueue is true - only for single unit selection)
-				if interactionState.formationDragShouldQueue and not WG.pipForceShift then
+				if interactionState.formationDragShouldQueue then
 					WG.pipForceShift = true
+					-- Path orders come at points 50 elmos apart: none yet while all are within 25 of the press
+					local dx = wx - interactionState.formationStartWX
+					local dz = wz - interactionState.formationStartWZ
+					if dx * dx + dz * dz >= 25 * 25 then
+						interactionState.formationPathDrawn = true
+					end
 				end
 			end
 		end
@@ -26300,6 +27317,7 @@ function widget:MouseRelease(mx, my, mButton)
 		return
 	end
 	if Spring.IsGUIHidden() then
+		pools.CancelFormationDrag()
 		return
 	end
 	if mButton == 1 and miscState.hist.dragging then
@@ -26338,61 +27356,7 @@ function widget:MouseRelease(mx, my, mButton)
 				interactionState.isMouseOverPip = false
 			else
 				-- Minimize (we were in maximized mode)
-				local sw, sh = Spring.GetWindowGeometry()
-
-				-- Save current dimensions before minimizing
-				uiState.savedDimensions = {
-					l = render.dim.l,
-					r = render.dim.r,
-					b = render.dim.b,
-					t = render.dim.t,
-				}
-
-				-- Calculate where the minimize button will end up
-				local targetL, targetB
-				if render.dim.l < sw * 0.5 then
-					targetL = render.dim.l
-				else
-					targetL = render.dim.r - math.floor(render.usedButtonSize * config.maximizeSizemult)
-				end
-				if render.dim.b < sh * 0.25 then
-					targetB = render.dim.b
-				else
-					targetB = render.dim.t - math.floor(render.usedButtonSize * config.maximizeSizemult)
-				end
-
-				-- Store the target position
-				uiState.minModeL = targetL
-				uiState.minModeB = targetB
-
-				-- Start minimize animation
-				local buttonSize = math.floor(render.usedButtonSize * config.maximizeSizemult)
-				uiState.animStartDim = {
-					l = render.dim.l,
-					r = render.dim.r,
-					b = render.dim.b,
-					t = render.dim.t,
-				}
-				uiState.animEndDim = {
-					l = targetL,
-					r = targetL + buttonSize,
-					b = targetB,
-					t = targetB + buttonSize,
-				}
-				uiState.animationProgress = 0
-				uiState.isAnimating = true
-				uiState.inMinMode = true
-
-				-- Clean up R2T textures when minimizing
-				if pipR2T.contentTex then
-					gl.DeleteTexture(pipR2T.contentTex)
-					pipR2T.contentTex = nil
-				end
-				if pipR2T.unitsTex then
-					gl.DeleteTexture(pipR2T.unitsTex)
-					pipR2T.unitsTex = nil
-				end
-				pipView.ReleaseFrame()
+				StartMinimizeAnimation()
 			end
 		end
 		return -- Don't process further
@@ -26606,51 +27570,24 @@ function widget:MouseRelease(mx, my, mButton)
 			local _, cmdID = Spring.GetActiveCommand()
 
 			if cmdID and cmdID > 0 then
-				-- Check if this is a set target command
-				local setTargetCmd = GameCMD and GameCMD.UNIT_SET_TARGET_NO_GROUND
-				local isSetTarget = setTargetCmd and cmdID == setTargetCmd
+				-- Calculate radius in world coordinates
+				local dx = wx - startWX
+				local dz = wz - startWZ
+				local radius = math.sqrt(dx * dx + dz * dz)
 
-				if isSetTarget then
-					-- Set target requires a unit at the center point
-					local targetID = GetUnitAtPoint(startWX, startWZ)
-					if targetID then
-						-- Calculate radius in world coordinates
-						local dx = wx - startWX
-						local dz = wz - startWZ
-						local radius = math.sqrt(dx * dx + dz * dz)
-
-						if dragDistX > minDragDistance or dragDistY > minDragDistance then
-							-- It's a drag - issue area set target command
-							local alt, ctrl, meta, shift = Spring.GetModKeyState()
-							local cmdOpts = GetCmdOpts(alt, ctrl, meta, shift, false)
-							GiveNotifyingOrder(
-								cmdID,
-								{ targetID, startWX, spFunc.GetGroundHeight(startWX, startWZ), startWZ, radius },
-								cmdOpts
-							)
-						else
-							-- It's a click - issue single set target command
-							local alt, ctrl, meta, shift = Spring.GetModKeyState()
-							local cmdOpts = GetCmdOpts(alt, ctrl, meta, shift, false)
-							GiveNotifyingOrder(cmdID, { targetID }, cmdOpts)
-						end
-					end
+				if dragDistX > minDragDistance or dragDistY > minDragDistance then
+					-- It's a drag - issue area command with radius
+					IssueCommandAtPoint(cmdID, startWX, startWZ, false, false, radius)
 				else
-					-- Regular area command
-					-- Calculate radius in world coordinates
-					local dx = wx - startWX
-					local dz = wz - startWZ
-					local radius = math.sqrt(dx * dx + dz * dz)
-
-					if dragDistX > minDragDistance or dragDistY > minDragDistance then
-						-- It's a drag - issue area command with radius
-						IssueCommandAtPoint(cmdID, startWX, startWZ, false, false, radius)
-					else
-						-- It's a click - issue single command without radius
-						IssueCommandAtPoint(cmdID, startWX, startWZ, false, false)
+					-- It's a click - issue single command without radius
+					local targetID = interactionState.areaDefaultTarget
+					if targetID and not pools.TargetExists(targetID) then
+						targetID = nil
 					end
+					IssueCommandAtPoint(cmdID, startWX, startWZ, false, false, nil, targetID)
 				end
 
+				interactionState.areaCommandIsTemporary = false
 				local _, _, _, shift = Spring.GetModKeyState()
 				if not shift then
 					Spring.SetActiveCommand(0)
@@ -26660,97 +27597,44 @@ function widget:MouseRelease(mx, my, mButton)
 			end
 		end
 
+		pools.CancelLoadDrag() -- released outside the PIP
 		interactionState.areAreaDragging = false
 	elseif interactionState.areFormationDragging then
 		-- End formation drag
-		-- Check if it was a short click vs an actual drag
-		local minDragDistance = 5 -- Minimum pixels to consider it a drag
-		local dragDistX = math.abs(mx - interactionState.formationDragStartX)
-		local dragDistY = math.abs(my - interactionState.formationDragStartY)
-		local isDrag = dragDistX > minDragDistance or dragDistY > minDragDistance
+		-- Check if it was a short click vs an actual drag (the last MouseMove before this can be missing)
+		local isClick = not interactionState.formationDragged
+			and math.abs(mx - interactionState.formationDragStartX) <= 5
+			and math.abs(my - interactionState.formationDragStartY) <= 5
 
-		local formationHandled = false
-		if WG.customformations and WG.customformations.EndFormation then
-			-- Add final position if still within PIP bounds
-			local finalPos = nil
-			if mx >= render.dim.l and mx <= render.dim.r and my >= render.dim.b and my <= render.dim.t then
-				local wx, wz = PipToWorldCoords(mx, my)
-				local wy = spFunc.GetGroundHeight(wx, wz)
-				finalPos = { wx, wy, wz }
-			end
-			formationHandled = WG.customformations.EndFormation(finalPos)
-
-			if formationHandled then
-				local _, _, _, shift = Spring.GetModKeyState()
-				if not shift then
-					Spring.SetActiveCommand(0)
-				else
-					interactionState.commandIssuedWithShift = true
-				end
-			end
-		end
-
-		-- Clear the force shift flag
-		WG.pipForceShift = nil
-		interactionState.formationDragShouldQueue = false
-
-		-- If it was just a click (not a drag) and EndFormation didn't already issue the command,
-		-- issue the command ourselves (EndFormation handles MOVE single-clicks internally)
-		if
-			not isDrag
-			and not formationHandled
-			and mx >= render.dim.l
-			and mx <= render.dim.r
-			and my >= render.dim.b
-			and my <= render.dim.t
-		then
+		local finalPos = nil
+		if mx >= render.dim.l and mx <= render.dim.r and my >= render.dim.b and my <= render.dim.t then
 			local wx, wz = PipToWorldCoords(mx, my)
-
-			-- Determine the original command
-			local cmdID = nil
-			local uID = GetUnitAtPoint(wx, wz)
-			if uID then
-				if Spring.IsUnitAllied(uID) then
-					-- Check if we should use LOAD_UNITS command
-					local selectedUnits = Spring.GetSelectedUnits()
-					local canLoadTarget = false
-
-					-- Check if any transport in selection can load this target unit
-					for i = 1, #selectedUnits do
-						if CanTransportLoadUnit(selectedUnits[i], uID) then
-							canLoadTarget = true
-							break
-						end
-					end
-
-					if canLoadTarget then
-						cmdID = CMD.LOAD_UNITS
-					else
-						cmdID = CMD.GUARD
-					end
-				else
-					if CanSelectedUnitsAttackTarget(Spring.GetSelectedUnits(), uID) then
-						cmdID = CMD.ATTACK
-					else
-						cmdID = CMD.MOVE
-					end
-				end
-			else
-				local fID = GetFeatureAtPoint(wx, wz)
-				if fID then
-					cmdID = CMD.RECLAIM
-				else
-					cmdID = CMD.MOVE
-				end
-			end
-
-			if cmdID then
-				-- Simple right-click (not a drag) should work normally, not queue
-				IssueCommandAtPoint(cmdID, wx, wz, true, false)
-			end
+			finalPos = { wx, spFunc.GetGroundHeight(wx, wz), wz }
 		end
 
-		interactionState.areFormationDragging = false
+		-- Back on the unit or wreck it started from, a drag is no formation either, unless a single unit may have
+		-- its path orders by now
+		local targetID = interactionState.formationDefaultTarget
+		local isOnTarget = targetID
+			and finalPos
+			and not interactionState.formationPathDrawn
+			and GetIDAtPoint(finalPos[1], finalPos[3]) == targetID
+
+		local hasFormations = WG.customformations and WG.customformations.EndFormation
+		if isClick or isOnTarget or not hasFormations then
+			pools.CancelFormationDrag()
+			pools.IssueRightClick()
+		else
+			-- Add final position if still within PIP bounds
+			local formationHandled = WG.customformations.EndFormation(finalPos)
+			local _, _, _, shift = Spring.GetModKeyState()
+			if not shift then
+				Spring.SetActiveCommand(0)
+			elseif formationHandled then
+				interactionState.commandIssuedWithShift = true
+			end
+			pools.CancelFormationDrag()
+		end
 	elseif interactionState.areBuildDragging then
 		-- End build drag - issue all build commands
 		local minDragDistance = 5
@@ -26868,8 +27752,11 @@ function widget:MouseRelease(mx, my, mButton)
 				end
 			end
 
-			-- Stop panning
+			-- Stop panning, or dragging the world camera
 			interactionState.arePanning = false
+			if not wasClick then
+				interactionState.worldCameraDragging = false
+			end
 			interactionState.middleMousePressed = false
 			interactionState.middleMouseMoved = false
 			interactionState.middleMousePressX = 0

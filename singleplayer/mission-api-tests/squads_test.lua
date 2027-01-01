@@ -18,18 +18,23 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'defineSquadsCountdown', 'cancelReservesCountdown' },
+	},
+
 	defineSquads = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'defineSquads',
 		},
 		actions = { 'defineRaiders', 'defineReserves', 'messageDefineSquads' },
 	},
 
 	cancelReserves = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 15,
+			countdownID = 'cancelReserves',
 		},
 		actions = { 'cancelReserves', 'messageCancelReserves' },
 	},
@@ -60,6 +65,16 @@ local triggers = {
 }
 
 local actions = {
+
+	defineSquadsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'defineSquads', seconds = 5, displayed = false },
+	},
+
+	cancelReservesCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'cancelReserves', seconds = 15, displayed = false },
+	},
 
 	defineRaiders = {
 		type = actionTypes.DefineSquad,

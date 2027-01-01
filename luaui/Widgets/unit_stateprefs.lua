@@ -23,7 +23,7 @@ local spEcho = Spring.Echo
 --[[------------------------------------------------------------------------------
 
 Usage:
-Bind actions to a key of your choice in /Beyond-All-Reason/data/uikeys.txt
+Bind actions to a key of your choice in Settings > Keybinds, or in /Beyond-All-Reason/data/uikeys.txt
 stateprefs_record 		will save the preferred state for the selected unit/units for the selected command.
 stateprefs_clear 		will clears the preferred state for the selected unit/units for the selected command.
 stateprefs_clearunit 	will clears all saved states for the selected unit/units for all commands.
@@ -42,6 +42,17 @@ for udid, ud in pairs(UnitDefs) do
 end
 
 local unitSet = {}
+
+-- the English state names, by user fire state (modules/custom_firestate_defs.lua)
+local fireStateNames = { [0] = "Hold fire", "Defend", "Return fire", "Fire at will", "Fire at all" }
+
+local function echoPref(message, name, state, value)
+	spEcho(BAR.I18N("ui.statePrefs." .. message, {
+		unit = UnitDefNames[name].translatedHumanName,
+		state = state,
+		value = value and BAR.I18N("commands." .. value, { default = tostring(value) }),
+	}))
+end
 
 local function pruneUnitPrefs(name)
 	if unitSet[name] and next(unitSet[name]) == nil then
@@ -171,7 +182,7 @@ local function handleStockpilePref(unitID, name)
 		if prefs and prefs[CMD_STOCKPILE] ~= nil then
 			prefs[CMD_STOCKPILE] = nil
 			pruneUnitPrefs(name)
-			spEcho("State pref removed: " .. name .. ", Stockpile")
+			echoPref("removed", name, BAR.I18N("ui.statePrefs.stockpile"))
 		end
 		return true
 	end
@@ -185,7 +196,7 @@ local function handleStockpilePref(unitID, name)
 		prefs = prefs or {}
 		prefs[CMD_STOCKPILE] = target
 		unitSet[name] = prefs
-		spEcho("State pref changed:  " .. name .. ",  Stockpile " .. target)
+		echoPref("saved", name, BAR.I18N("ui.statePrefs.stockpile"), target)
 	end
 	return true
 end
@@ -206,13 +217,13 @@ local function recordUserFirestateChanged(unitID, userState)
 			if prefs and prefs[CMD.FIRE_STATE] ~= nil then
 				prefs[CMD.FIRE_STATE] = nil
 				pruneUnitPrefs(name)
-				spEcho("State pref removed: " .. name .. ", Fire state")
+				echoPref("removed", name, BAR.I18N("ui.orderMenu.fireState"))
 			end
 		elseif not prefs or prefs[CMD.FIRE_STATE] ~= userState then
 			prefs = prefs or {}
 			prefs[CMD.FIRE_STATE] = userState
 			unitSet[name] = prefs
-			spEcho("State pref changed:  " .. name .. ",  Fire state " .. userState)
+			echoPref("saved", name, BAR.I18N("ui.orderMenu.fireState"), fireStateNames[userState])
 		end
 	end
 end
@@ -261,8 +272,10 @@ function doClearUnit()
 		local unitID = selectedUnits[i]
 		local unitDefID = spGetUnitDefID(unitID)
 		local name = unitName[unitDefID]
-		unitSet[name] = nil
-		spEcho("All state prefs removed for unit: " .. name)
+		if unitSet[name] then
+			unitSet[name] = nil
+			echoPref("cleared", name)
+		end
 	end
 	Spring.PlaySoundFile(clearSound, 0.6, "ui")
 	return true
@@ -305,14 +318,14 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 			if prefs and prefs[cmdID] ~= nil then
 				prefs[cmdID] = nil
 				pruneUnitPrefs(name)
-				spEcho("State pref removed: " .. name .. ", " .. command.name)
+				echoPref("removed", name, command.name)
 			end
 		elseif #cmdParams == 1 then
 			prefs = prefs or {}
 			if prefs[cmdID] ~= cmdParams[1] then
 				prefs[cmdID] = cmdParams[1]
 				unitSet[name] = prefs
-				spEcho("State pref changed:  " .. name .. ",  " .. command.name .. " " .. cmdParams[1])
+				echoPref("saved", name, command.name, command.params[cmdParams[1] + 2] or cmdParams[1])
 			end
 		end
 	end

@@ -47,10 +47,12 @@ local getCentroid = BAR.Utilities.GetObjectCentroid
 local splitRivers = require("modules/split_targets").Rivers
 
 local isObject = {}
+local canReceiveAttack = {} -- `canAttack` alone is also true for unarmed units, which refuse ATTACK but accept STOP
 local canFight = {} -- excludes static units and bombers, which generally cannot execute FIGHT
 for unitDefID, unitDef in pairs(UnitDefs) do
 	isObject[unitDefID] = unitDef.customParams.objectify ~= nil
 	local weapon = unitDef.weapons[1]
+	canReceiveAttack[unitDefID] = unitDef.canAttack and (weapon or unitDef.canKamikaze or unitDef.isFactory)
 	canFight[unitDefID] = unitDef.canFight
 		and not unitDef.isImmobile
 		and weapon
@@ -112,7 +114,7 @@ function gadget:CommandNotify(cmdID, cmdParams, cmdOpts)
 		return
 	end
 
-	local attackers = spGetSelectedUnits()
+	local selectedUnits = spGetSelectedUnits()
 
 	-- Preserve command options
 	local opts = 0
@@ -143,12 +145,24 @@ function gadget:CommandNotify(cmdID, cmdParams, cmdOpts)
 				targets[i], targets[total] = targets[total], targetID
 			end
 		end
-		if #attackers * total <= COMMAND_LIMIT then
+		-- Counts the whole selection because cmd_exclude_walls_area_attacks.lua defers to this limit the same way.
+		if #selectedUnits * total <= COMMAND_LIMIT then
 			return
 		end
 
 		isReissuing = true
 		handled = true
+
+		local attackers = {} ---@type UnitID[]
+		for i = 1, #selectedUnits do
+			local unitID = selectedUnits[i]
+			if canReceiveAttack[spGetUnitDefID(unitID)] then
+				attackers[#attackers + 1] = unitID
+			end
+		end
+		if not attackers[1] then
+			return
+		end
 
 		-- Ctrl copies the engine for now and removes targets in the area.
 		-- TODO: Remove this behavior. This modifier is badly overloaded with area commands and causes the current stupid modifier combinations.

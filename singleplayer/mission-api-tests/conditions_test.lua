@@ -49,9 +49,9 @@ local objectives = {
 		textKey = "wait_3_seconds",
 
 		-- Event type, no count: completes on the first occurrence.
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'wait3secs',
 		},
 
 		nextStage = 'secondStage',
@@ -94,6 +94,11 @@ local objectives = {
 -- the stage, so no separate ChangeStage trigger is needed.
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'wait3secsCountdown' },
+	},
+
 	-- Fired by the buildBots objective through its onCompleted hook.
 	buildBotsCompleted = {
 		type = conditionTypes.Event,
@@ -107,8 +112,7 @@ local triggers = {
 		actions = { 'spawnBot', 'restartBotCountdown' },
 	},
 
-	-- TimeElapsed fires only once, so a bot every two seconds is a countdown that
-	-- restarts itself each time it runs out.
+	-- A bot every two seconds is a countdown that restarts itself each time it runs out.
 	spawnNextBot = {
 		type = conditionTypes.CountdownFinished,
 		parameters = {
@@ -154,6 +158,15 @@ local triggers = {
 }
 
 local actions = {
+
+	wait3secsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'wait3secs',
+			seconds = 3,
+			displayed = false,
+		},
+	},
 
 	spawnBot = {
 		type = actionTypes.SpawnUnits,

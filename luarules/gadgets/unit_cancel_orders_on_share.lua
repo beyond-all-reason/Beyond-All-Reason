@@ -2,8 +2,8 @@ local gadget = gadget ---@type Gadget
 
 function gadget:GetInfo()
 	return {
-		name = "Cancel orders on share",
-		desc = "Prevents units carrying on with orders once shared/taken and turns on mexes and targeting facilities that have been captured",
+		name = "Turn on given units",
+		desc = "Turns on mexes and targeting facilities that have been shared, taken or captured, and turns targeting facilities off before they change ally team",
 		author = "Bluestone, Beherith",
 		date = "Jan 2015",
 		license = "GNU GPL, v2 or later",
@@ -12,22 +12,7 @@ function gadget:GetInfo()
 	}
 end
 
-if not gadgetHandler:IsSyncedCode() then
-	function gadget:UnitGiven(unitID, unitDefID, unitTeam, oldTeam)
-		-- give all shared units a stop command
-		Spring.GiveOrderToUnit(unitID, CMD.STOP, {}, 0)
-
-		-- remove their build queue
-		local buildQ = Spring.GetFullBuildQueue(unitID) or {}
-		for _, buildOrder in pairs(buildQ) do
-			for uDID, count in pairs(buildOrder) do
-				for i = 1, count do
-					Spring.GiveOrderToUnit(unitID, -uDID, {}, { "right" })
-				end
-			end
-		end
-	end
-else -- SYNCED
+if gadgetHandler:IsSyncedCode() then
 	local unitsToTurnOn = {}
 
 	local isTargetingFacility = {}

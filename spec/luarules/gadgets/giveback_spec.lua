@@ -27,6 +27,9 @@ local function setup()
 		gadget = {},
 		BAR = {
 			Utilities = {
+				IsPvETeam = function()
+					return false
+				end,
 				Gametype = {
 					IsSinglePlayer = function()
 						return false
@@ -65,6 +68,9 @@ local function setup()
 			end,
 			GetGaiaTeamID = function()
 				return 99
+			end,
+			GetAllyTeamList = function()
+				return { 1, 2 }
 			end,
 			GetTeamList = function(ally)
 				if ally == 1 then
@@ -193,7 +199,7 @@ local function setup()
 	local dynamic = loadGadget("luarules/gadgets/game_dynamic_maxunits.lua")
 	local function refresh()
 		for id in pairs(players) do
-			idle:RecvLuaMsg(env.validationIdle .. "idleplayers 0", id)
+			idle:RecvLuaMsg(env.authTokenIdle .. "idleplayers 0", id)
 		end
 		idle:GameFrame(30)
 	end
@@ -530,6 +536,7 @@ describe("Taken units completed with construction helpers", function()
 		local env, sp = t.env, t.env.Spring
 		local defs = { [10] = 1, [11] = 4, [20] = 4 }
 		local created, attachments = {}, {}
+		env.FeatureDefs = {}
 		env.UnitDefs = {
 			{
 				id = 1,

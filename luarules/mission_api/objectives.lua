@@ -2,7 +2,7 @@
 --- Objective lifecycle for the Mission API: activation, progress, completion, failure,
 --- cancellation, and visibility. Stage state lives in stages.lua.
 ---
---- An objective with a condition is watched by its condition record (see
+--- An objective with a condition is watched by its trigger's condition (see
 --- objectives_loader); this module only decides what activation, progress and
 --- completion mean. Objectives without a condition are driven by actions alone.
 ---
@@ -18,7 +18,7 @@ local function activateEventTrigger(triggerID)
 	if not triggerID then
 		return
 	end
-	GG["MissionAPI"].ActivateTrigger(GG["MissionAPI"].Triggers[triggerID])
+	GG["MissionAPI"].ActivateTrigger(triggerID)
 end
 
 -- placeholder until UI widget exists
@@ -55,8 +55,9 @@ local function setObjectiveActive(objectiveID, active)
 
 	-- A metric only reports when its value changes. One that was already in range
 	-- while the objective was inactive would otherwise wait for the next change.
-	if active and trigger.lastValue ~= nil then
-		GG["MissionAPI"].EvaluateMetric(trigger, trigger.lastValue)
+	local lastValue = trigger.condition.lastValue
+	if active and lastValue ~= nil then
+		GG["MissionAPI"].EvaluateMetric(triggerID, lastValue)
 	end
 end
 
@@ -139,16 +140,19 @@ local function tryAdvanceStage(objective)
 	stages.ChangeStage(nextStage)
 end
 
---- Run the stage's exit routes for an objective that has completed or failed.
---- This runs in a fixed order: the objective's event trigger, then nextStage,
---- unless the event trigger already changed the stage itself.
-local function runExitRoutes(objective, eventTriggerID)
-	local stages = getStages()
-	local changesBefore = stages.GetChangeCount()
-	activateEventTrigger(eventTriggerID)
-	if stages.GetChangeCount() == changesBefore then
+local function tryAdvanceStageUnchanged(objective, changesBefore)
+	if getStages().GetChangeCount() == changesBefore then
 		tryAdvanceStage(objective)
 	end
+end
+
+--- Run the stage's exit routes for an objective that has completed or failed.
+--- This runs in a fixed order: the objective's event trigger, then nextStage,
+--- unless a trigger has changed the stage since the objective ended.
+local function runExitRoutes(objective, eventTriggerID)
+	local changesBefore = getStages().GetChangeCount()
+	activateEventTrigger(eventTriggerID)
+	GG["MissionAPI"].Modules.Scheduler.Defer(tryAdvanceStageUnchanged, objective, changesBefore)
 end
 
 local function failObjective(objectiveID)

@@ -37,7 +37,7 @@ local function resolveHotkeyTargetVirtualIndex(optWords)
 	if param ~= nil then
 		return param + 1
 	end
-	local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(selectedUnits[1])
+	local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(OrderMenuFirestate.firestateUnit(selectedUnits))
 	if virtualIndex == nil then
 		return nil
 	end
@@ -152,6 +152,7 @@ local clickCountDown = 2
 
 ---@type LuaFont, number, number, integer?, integer?
 local font, backgroundPadding, widgetSpaceMargin, displayListOrders, displayListGuiShader
+local guiShaderListChanged = false
 ---@type integer?, number?, integer?, number, number
 local clickedCell, clickedCellTime, clickedCellDesiredState, cellWidth, cellHeight
 local buildmenuBottomPosition
@@ -195,6 +196,7 @@ local commandTextCache = {}
 local cachedWaitState = nil
 local hasWaitCommand = false
 local cachedFirstUnit = nil ---@type integer? first selected unit, avoids spGetSelectedUnits() table alloc
+local cachedFirestateUnit = nil ---@type integer? the selected unit the fire state is read from
 
 -- Tooltip lines the FlowUI2 order menu shows too (their strings in commands.json): what a launch fires (its own
 -- tooltip), the self-destruct's countdown and EMP blast, what a stockpiled shot costs, cloaking's energy cost.
@@ -332,6 +334,46 @@ function tipExtras.of(cmd)
 	return text, key
 end
 
+-- what each move state does (the fire state's: OrderMenuFirestate.descrByState)
+local MOVE_STATE_DESCR = {
+	["Hold pos"] = "movestate_hold_pos_descr",
+	Maneuver = "movestate_maneuver_descr",
+	Roam = "movestate_roam_descr",
+}
+
+-- The move and fire state's tooltips (the FlowUI2 order menu's too): the description and hotkeys (text), every
+-- state with what it does in rows (the one in use lit, the others dimmed), the clicks under them. Kept per command
+-- and state: shown every frame while hovered.
+local stanceTips = {} ---@type table<string, table>
+local function stanceTooltip(cmd, text)
+	local fire = cmd.id == CMD.FIRE_STATE
+	local params = cmd.params
+	local current = fire and cmd.virtualIndex or (tonumber(params[1]) or 0) + 1
+	local kept = stanceTips[cmd.action]
+	if kept and kept.current == current and kept.tip.text == text then
+		return kept.tip
+	end
+	local descr = fire and OrderMenuFirestate.descrByState or MOVE_STATE_DESCR
+	local stateRows = {}
+	local function row(label, lit)
+		local key = descr[label]
+		local does = key and getCachedTranslation("commands." .. key) or ""
+		local name = getCachedTranslation("commands." .. label)
+		stateRows[#stateRows + 1] = { name, does, dim = not lit or nil, lit = lit or nil }
+	end
+	for i = 2, #params do
+		row(params[i], i - 1 == current)
+	end
+	-- a fire state the button does not cycle to (a hotkey bound to it): after the ones it does
+	local label = fire and current > #params - 1 and OrderMenuFirestate.stateLabel(cmd)
+	if label then
+		row(label, true)
+	end
+	local tip = { text = text, rows = stateRows, note = getCachedTranslation("ui.orderMenu.stateClicks") }
+	stanceTips[cmd.action] = { current = current, tip = tip }
+	return tip
+end
+
 -- Cancel target button visibility tracking
 ---@type number
 local cancelTargetPollSec = 0
@@ -454,6 +496,7 @@ local function checkGuiShader(force)
 					((posY - height > 0 and posX > 0) and 1 or 0)
 				)
 			end)
+			guiShaderListChanged = true
 		end
 	elseif displayListGuiShader then
 		displayListGuiShader = gl.DeleteList(displayListGuiShader)
@@ -619,8 +662,12 @@ local function refreshCommands()
 					-- intentionally empty, no action to take
 				elseif isStateCommand[command.id] then
 					stateCommandsCount = stateCommandsCount + 1
-					if command.id == CMD.FIRE_STATE and cachedFirstUnit and Spring.ValidUnitID(cachedFirstUnit) then
-						local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(cachedFirstUnit)
+					if
+						command.id == CMD.FIRE_STATE
+						and cachedFirestateUnit
+						and Spring.ValidUnitID(cachedFirestateUnit)
+					then
+						local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(cachedFirestateUnit)
 						stateCommandsTemp[stateCommandsCount] = virtualIndex
 								and OrderMenuFirestate.buildCmdDesc(command, virtualIndex)
 							or command
@@ -857,6 +904,7 @@ local function reloadBindings()
 	actionHotkeys = require("luaui/Include/action_hotkeys")
 	tapHotkeys = require("luaui/Include/action_tap_hotkeys")
 	tapHotkeyLines = {}
+	hotkeyCache = {}
 end
 
 -- "Tap L quickly: 1x Fire at will, 2x Hold fire, 3x Return fire" for a state set by the number of taps;
@@ -970,6 +1018,7 @@ function widget:Initialize()
 		if colorize > 1 then
 			colorize = 1
 		end
+		prevCmdCount = -1 -- the commands are the same, their colors are not
 	end
 	WG.ordermenu.getIsShowing = function()
 		return ordermenuShows
@@ -1644,34 +1693,8 @@ function widget:DrawScreen()
 							end
 							local tapLine = tapHotkeyLine(cmd)
 							local hotkey = tapLine and "" or hotkeyCache[cmd.action]
-							local hotkeyApplied = false
 
-							if cmd.id == CMD.FIRE_STATE then
-								local commandState = OrderMenuFirestate.stateLabel(cmd)
-								local modeDescrKey = commandState and OrderMenuFirestate.descrByState[commandState]
-								if modeDescrKey then
-									local modeDescr = getCachedTranslation("commands." .. modeDescrKey)
-									local generalDescr = tooltip
-									if generalDescr ~= "" and hotkey ~= "" then
-										generalDescr = getCachedTranslation("ui.orderMenu.hotkeyTooltip", {
-											hotkey = hotkey:upper(),
-											tooltip = generalDescr,
-											highlightColor = "\255\255\215\100",
-											textColor = "\255\240\240\240",
-										})
-										hotkeyApplied = true
-									end
-									if modeDescr ~= "" and generalDescr ~= "" then
-										tooltip = modeDescr .. "\n" .. generalDescr
-									elseif modeDescr ~= "" then
-										tooltip = modeDescr
-									elseif generalDescr ~= "" then
-										tooltip = generalDescr
-									end
-								end
-							end
-
-							if tooltip ~= "" and hotkey ~= "" and not hotkeyApplied then
+							if tooltip ~= "" and hotkey ~= "" then
 								tooltip = getCachedTranslation("ui.orderMenu.hotkeyTooltip", {
 									hotkey = hotkey:upper(),
 									tooltip = tooltip,
@@ -1690,12 +1713,15 @@ function widget:DrawScreen()
 							if extra ~= "" then
 								tooltip = tooltip ~= "" and (tooltip .. "\n" .. extra) or extra
 							end
-							if tooltip ~= "" then
+							if cmd.id == CMD.MOVE_STATE or cmd.id == CMD.FIRE_STATE then
+								local title = getCachedTranslation(
+									cmd.id == CMD.FIRE_STATE and "ui.orderMenu.fireState" or "ui.orderMenu.moveState"
+								)
+								WG.tooltip.ShowTooltip("ordermenu", stanceTooltip(cmd, tooltip), nil, nil, title)
+							elseif tooltip ~= "" then
 								local title
 								if isStateCommand[cmd.id] then
-									local commandState = (cmd.id == CMD.FIRE_STATE)
-											and OrderMenuFirestate.stateLabel(cmd)
-										or CustomFirestateDefs.stateLabel(cmd)
+									local commandState = CustomFirestateDefs.stateLabel(cmd)
 									if commandState then
 										title = getCachedTranslation("commands." .. commandState)
 									end
@@ -1755,7 +1781,9 @@ function widget:DrawScreen()
 	else
 		tracy.ZoneBeginN("W:OrderMenu:DrawScreen:Visible")
 		if displayListGuiShader and WG.guishader then
-			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu")
+			-- forced after a rebuild: the new list can get the id of the one deleted
+			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu", guiShaderListChanged)
+			guiShaderListChanged = false
 		end
 		if doUpdate and displayListOrders then
 			displayListOrders = gl.DeleteList(displayListOrders)
@@ -2022,6 +2050,12 @@ function widget:MousePress(x, y, button)
 							end
 							if cmd.id == CMD.FIRE_STATE and clickedCellDesiredState ~= nil then
 								OrderMenuFirestate.giveVirtualIndex(clickedCellDesiredState, 0)
+							elseif
+								cmd.id
+								and not isStateCommand[cmd.id]
+								and select(2, Spring.GetActiveCommand()) == cmd.id
+							then
+								Spring.SetActiveCommand(nil) -- the active command clicked again: cancelled (the engine would keep it)
 							elseif cmd.id and Spring.GetCmdDescIndex(cmd.id) then
 								Spring.SetActiveCommand(
 									Spring.GetCmdDescIndex(cmd.id),
@@ -2077,6 +2111,7 @@ function widget:SelectionChanged(sel)
 
 	-- Cache first selected unit to avoid spGetSelectedUnits() table allocation later
 	cachedFirstUnit = sel[1] or nil
+	cachedFirestateUnit = OrderMenuFirestate.firestateUnit(sel)
 	for action in pairs(tipExtras.lines) do -- (made again for this selection)
 		tipExtras.lines[action] = nil
 	end

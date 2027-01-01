@@ -51,17 +51,18 @@ local spGetSpectatingState = Spring.GetSpectatingState
 -- move font init into initialize instead of load
 -- untie from os.clock that's stupid too
 
-if Spring.GetModOptions().unit_restrictions_noextractorDefs then
+if Spring.GetModOptions().unit_restrictions_noextractors then
 	return
 end
 
-local showValue = false
-local metalViewOnly = false
+local showValue = true -- during the game; before it, and in the metal view, the values always show
+local metalViewOnly = false -- once the game has started
+local gameStarted = spGetGameFrame() > 0
 local lavaWaterLevel = nil
 
 local circleSpaceUsage = 0.62
 local circleInnerOffset = 0.28
-local opacity = 0.5
+local opacity = 0.5 -- of the rings
 
 local innersize = 1.8 -- outersize-innersize = circle width
 local outersize = 1.98 -- outersize-innersize = circle width
@@ -73,6 +74,7 @@ local maxScale = 4 -- ignore spots above this scale (probably metalmap)
 local extractorRadius = Game.extractorRadius * 1.2
 
 local pollFrames = 151 -- every spot is re-checked once per this many frames (enemy extractors fire no callins)
+local shroudGeneration, shroudRevision = 0, 0 -- WG.shroud state last applied
 local pollBatch = 16 -- spots re-checked together: a lone sphere query costs ~3x one inside a batch
 local waterMargin = 32 -- a draw pass is skipped only while every spot is this many elmos on the other side of the water level
 
@@ -154,7 +156,7 @@ local shaderSourceCache = {
 		textAtlas = 1,
 	},
 	uniformFloat = {
-		visibilitycontrols = { 0, 0, 0, 0 },
+		visibilitycontrols = { 1, 1, 0, 0 },
 		drawPass = 0,
 		waterLevel = 0,
 	},
@@ -307,7 +309,13 @@ local function refreshSpotHeight(spot)
 end
 
 -- Returns whether a visible extractor is on the spot (spot.y is kept current by UnsyncedHeightMapUpdate)
+-- A spot on never seen ground under a shroud (WG.shroud) counts as taken too: it is not shown.
 local function IsSpotOccupied(spot)
+	local shroud = WG.shroud
+	spot.hidden = shroud ~= nil and shroud.active and shroud.isHidden(spot.x, spot.z)
+	if spot.hidden then
+		return true
+	end
 	local units = spGetUnitsInSphere(spot.x, spot.y, spot.z, spot.radius)
 	for j = 1, #units do
 		if extractorDefs[spGetUnitDefID(units[j])] then
@@ -576,7 +584,7 @@ function widget:Initialize()
 		widgetHandler:RemoveWidget()
 		return
 	end
-	if not WG.resource_spot_finder.metalSpotsList then
+	if not WG.resource_spot_finder.allMetalSpots then
 		spEcho("<metalspots> This widget requires the 'Metalspot Finder' widget to run.")
 		widgetHandler:RemoveWidget()
 	end
@@ -609,7 +617,7 @@ function widget:Initialize()
 		return
 	end
 
-	local mSpots = WG.resource_spot_finder.metalSpotsList
+	local mSpots = WG.resource_spot_finder.allMetalSpots
 	if not mSpots then
 		return
 	end
@@ -728,6 +736,21 @@ function widget:GameFrame(gf)
 	if pendingCount > 0 then
 		runPendingChecks(gf)
 	end
+	-- shroud: a new generation can hide spots again, a new revision only shows more
+	local shroud = WG.shroud
+	local generation = shroud and shroud.generation or 0
+	if generation ~= shroudGeneration then
+		shroudGeneration = generation
+		shroudRevision = shroud and shroud.revision or 0
+		checkMetalspots()
+	elseif shroud and shroud.revision ~= shroudRevision then
+		shroudRevision = shroud.revision
+		for i = 1, numSpots do
+			if mySpots[i].hidden then
+				updateSpot(mySpots[i], gf)
+			end
+		end
+	end
 	-- round robin in small batches, so a full pass is spread over pollFrames instead of one burst
 	if numSpots > 0 then
 		pollBudget = pollBudget + numSpots / pollFrames
@@ -757,8 +780,18 @@ function widget:LavaRenderState(tideLevel)
 	lavaWaterLevel = tideLevel
 end
 
+function widget:GameStart()
+	gameStarted = true
+end
+
 local function spotsHidden()
-	return chobbyInterface or (metalViewOnly and spGetMapDrawMode() ~= "metal") or spIsGUIHidden()
+	return chobbyInterface or (metalViewOnly and gameStarted and spGetMapDrawMode() ~= "metal") or spIsGUIHidden()
+end
+
+-- needs the shader active
+local function setVisibilityControls()
+	local valuesShown = showValue or not gameStarted or spGetMapDrawMode() == "metal"
+	spotShader:SetUniformFloat("visibilitycontrols", valuesShown and 1 or 0, opacity * 2, 0, 0)
 end
 
 -- Draw above-water metalspots before units (old method, no ghost occlusion)
@@ -783,6 +816,7 @@ function widget:DrawWorldPreUnit()
 	spotShader:Activate()
 	spotShader:SetUniformFloat("drawPass", 0)
 	spotShader:SetUniformFloat("waterLevel", wl)
+	setVisibilityControls()
 	drawInstanceVBO(spotInstanceVBO)
 	spotShader:Deactivate()
 
@@ -814,6 +848,7 @@ function widget:DrawWorld()
 	spotShader:Activate()
 	spotShader:SetUniformFloat("drawPass", 1)
 	spotShader:SetUniformFloat("waterLevel", wl)
+	setVisibilityControls()
 	drawInstanceVBO(spotInstanceVBO)
 	spotShader:Deactivate()
 
@@ -824,20 +859,21 @@ function widget:DrawWorld()
 	gl.Texture(1, false)
 end
 
+-- showValue and opacity had other keys while they did nothing: what was saved under those is ignored
 function widget:GetConfigData(data)
 	return {
-		showValue = showValue,
-		opacity = opacity,
+		showValuesInGame = showValue,
+		ringOpacity = opacity,
 		metalViewOnly = metalViewOnly,
 	}
 end
 
 function widget:SetConfigData(data)
-	if data.showValue ~= nil then
-		showValue = data.showValue
+	if data.showValuesInGame ~= nil then
+		showValue = data.showValuesInGame
 	end
-	if data.opacity ~= nil then
-		opacity = data.opacity
+	if data.ringOpacity ~= nil then
+		opacity = data.ringOpacity
 	end
 	if data.metalViewOnly ~= nil then
 		metalViewOnly = data.metalViewOnly

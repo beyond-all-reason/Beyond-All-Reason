@@ -17,10 +17,15 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'defineRaidersCountdown', 'stopRegatheringCountdown' },
+	},
+
 	defineRaiders = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'defineRaiders',
 		},
 		actions = { 'defineRaiders', 'regatherRaiders' },
 	},
@@ -60,15 +65,25 @@ local triggers = {
 	},
 
 	stopRegathering = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 70,
+			countdownID = 'stopRegathering',
 		},
 		actions = { 'stopRegatheringRaiders', 'messageStopRegathering', 'disbandRaiders' },
 	},
 }
 
 local actions = {
+
+	defineRaidersCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'defineRaiders', seconds = 5, displayed = false },
+	},
+
+	stopRegatheringCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'stopRegathering', seconds = 70, displayed = false },
+	},
 
 	defineRaiders = {
 		type = actionTypes.DefineSquad,

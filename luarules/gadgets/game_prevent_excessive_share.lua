@@ -24,12 +24,13 @@ local pendingUnitCaps = {} ---@type table<UnitID, TeamID[]>
 
 ---@param unitID UnitID
 ---@param teamID TeamID
+---@param given boolean?
 ---@return boolean transferred
-local function forceUnitTransfer(unitID, teamID)
+local function forceUnitTransfer(unitID, teamID, given)
 	local oldTeamID = Spring.GetUnitTeam(unitID) ---@as TeamID
 	local previousForcedTeamID = forcedTeamID
 	forcedTeamID = teamID
-	local ok, transferred = pcall(Spring.TransferUnit, unitID, teamID)
+	local ok, transferred = pcall(Spring.TransferUnit, unitID, teamID, given ~= false)
 	forcedTeamID = previousForcedTeamID
 	if not ok then
 		error(transferred)

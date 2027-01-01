@@ -94,11 +94,11 @@ local commonFunctions = {
 }
 
 if commonFunctions.spring[environment] then
+	VFS.Include("common/constants.lua")
 	local springFunctions = VFS.Include("common/springFunctions.lua")
 	BAR.Utilities = BAR.Utilities or springFunctions.Utilities
 	BAR.Debug = BAR.Debug or springFunctions.Debug
 	VFS.Include("common/platformFunctions.lua")
-	VFS.Include("common/constants.lua")
 end
 
 if commonFunctions.i18n[environment] then
@@ -117,7 +117,3 @@ end
 if commonFunctions.graphics[environment] then
 	VFS.Include("modules/graphics/init.lua").Init(gl)
 end
-
--- we don't want them to run these tests for end users
--- uncomment this only when working on functions in `common/tablefunctions.lua`
--- VFS.Include('common/tableFunctionsTests.lua')
