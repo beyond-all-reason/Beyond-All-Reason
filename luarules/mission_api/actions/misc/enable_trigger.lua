@@ -1,7 +1,17 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 
 local function enableTrigger(triggerID)
-	GG['MissionAPI'].Triggers[triggerID].settings.active = true
+	local trigger = GG['MissionAPI'].Triggers[triggerID] -- nil when limited by difficulty
+	if not trigger then
+		return
+	end
+
+	trigger.settings.active = true
+
+	local lastValue = trigger.condition.lastValue
+	if lastValue ~= nil then
+		GG['MissionAPI'].EvaluateMetric(triggerID, lastValue)
+	end
 end
 
 return {

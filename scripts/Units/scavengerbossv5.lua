@@ -27,7 +27,6 @@ local P = {
 	lbarrel = piece("lbarrel"),
 	lbarrel1 = piece("lbarrel1"),
 	lcannon = piece("lcannon"),
-	leyelight = piece("leyelight"),
 	lflare = piece("lflare"),
 	lflare1 = piece("lflare1"),
 	lhead = piece("lhead"),
@@ -46,7 +45,6 @@ local P = {
 	rbarrel = piece("rbarrel"),
 	rbarrel1 = piece("rbarrel1"),
 	rcannon = piece("rcannon"),
-	reyelight = piece("reyelight"),
 	rflare = piece("rflare"),
 	rflare1 = piece("rflare1"),
 	rgbarrel = piece("rgbarrel"),
@@ -66,9 +64,6 @@ local P = {
 	torsobase = piece("torsobase"),
 	turboglow = piece("turboglow"),
 }
-local pieceMap = Spring.GetUnitPieceMap(unitID) or {}
-P.lflare2 = pieceMap.lflare2 and piece("lflare2") or P.lflare1
-P.rflare2 = pieceMap.rflare2 and piece("rflare2") or P.rflare1
 
 local SIG_WALK = 1
 local ANIM_FRAMES = 5
@@ -1291,8 +1286,6 @@ local ARM = {
 	twinWindow = 30,
 	offset = 75,
 	convergeSign = 1,
-	laserInside = math.rad(70),
-	laserOutside = math.rad(30),
 	toeIn = math.rad(16),
 	yawSign = 1,
 }
@@ -1319,43 +1312,30 @@ local armData = {
 		2,
 		[12] = 1,
 		[13] = 2,
-		[14] = 1,
-		[15] = 2,
 		[21] = 1,
 		[22] = 2,
 		[23] = 1,
 		[24] = 2,
-		[29] = 1,
-		[30] = 2,
 	},
 	kind = {
 		"gauss",
 		"gauss",
-		[12] = "laser",
-		[13] = "laser",
-		[14] = "laser",
-		[15] = "laser",
+		[12] = "volley",
+		[13] = "volley",
 		[21] = "volley",
 		[22] = "volley",
 		[23] = "volley",
 		[24] = "volley",
-		[29] = "volley",
-		[30] = "volley",
 	},
-	weapons = { { 1, 12, 14 }, { 2, 13, 15 } },
 	flare = {
 		P.lflare1,
 		P.rflare1,
 		[12] = P.lflare1,
 		[13] = P.rflare1,
-		[14] = P.lflare2,
-		[15] = P.rflare2,
 		[21] = P.lflare1,
 		[22] = P.rflare1,
 		[23] = P.lflare1,
 		[24] = P.rflare1,
-		[29] = P.lflare1,
-		[30] = P.rflare1,
 	},
 	cannon = { P.lcannon, P.rcannon },
 	yaw = { P.larm, P.rarm },
@@ -1391,18 +1371,6 @@ local torsoOwner, torsoOwnerFrame, torsoHeading = 0, -1000, 0.0
 
 local function WrapAngle(a)
 	return (a + math.pi) % (2 * math.pi) - math.pi
-end
-
-ARM.LaserArc = function(num, heading)
-	local arm = armData.side[num]
-	if Spring.GetGameFrame() >= armData.busyUntil[arm] then
-		return
-	end
-	local _, torsoYaw = GetPieceRotation(P.torsobase)
-	local outward = WrapAngle(heading - torsoYaw) * (arm == 1 and 1 or -1) * ARM.convergeSign
-	if outward > ARM.laserOutside or outward < -ARM.laserInside then
-		Spring.SetUnitWeaponState(unitID, num, "salvoLeft", 0)
-	end
 end
 
 local function RestoreAfterDelay()
@@ -1442,22 +1410,18 @@ local ACT = {
 		[4] = "fire",
 		[12] = "arms",
 		[13] = "arms",
-		[14] = "arms",
-		[15] = "arms",
 		[21] = "arms",
 		[22] = "arms",
 		[23] = "arms",
 		[24] = "arms",
-		[29] = "arms",
-		[30] = "arms",
 		[6] = "barrage",
 		[7] = "barrage",
 		[8] = "rain",
 		[9] = "rain",
 		[10] = "stream",
 		[11] = "stream",
-		[31] = "stream",
-		[32] = "stream",
+		[14] = "stream",
+		[15] = "stream",
 		[20] = "rail",
 		[25] = "rapid",
 		[26] = "beam",
@@ -1529,8 +1493,11 @@ local NAPALM = {
 	seconds = 11,
 	crowd = 10,
 	crowdRange = 700,
-	cooldown = 40,
+	cooldown = 75,
 	ready = 0,
+	booked = false,
+	bookedChance = 0.5,
+	due = false,
 	wedges = 3,
 	wedgeAngle = math.rad(60),
 	rings = 6,
@@ -1538,36 +1505,59 @@ local NAPALM = {
 	outer = 1100,
 	spacing = 250,
 	sound = "sounds/raptors/bigraptorroar.wav",
-	burnRate = 0.08,
+	burnSeconds = 13,
+	burnRate = 0.04,
+	burnDamage = 700,
 	zoneTurn = 90,
 	zonePulses = 2,
-	sparkChance = 0.15,
+	sparkChance = 0.04,
+	sparkEdge = 0.15,
+	sparkEdgeChance = 0.4,
 	sparkTicks = 4,
-	none = {},
-	sparkSize = 1.5,
+	sparkSize = 0.5,
+	sparkStrength = 8,
 	patches = {},
 	spreading = false,
 	running = false,
-	flareEvery = 60,
-	flareEyes = { P.leyelight, P.reyelight },
-	flareTilt = -0.21,
-	flareSpray = 0.03,
-	flareParams = { pos = { 0, 0, 0 }, speed = { 0, 0, 0 }, spread = { 0, 0, 0 }, owner = unitID },
+	cloud = {
+		tickFrames = 5,
+		density = 7,
+		from = 300,
+		to = 1220,
+		puffSpacing = 170,
+		puffLifeTicks = 11,
+		bankShare = 0.35,
+		wispShare = 0.3,
+		height = 140,
+		edgeSpacing = 140,
+		edgeLifeTicks = 9,
+		edgeLift = 0.15,
+		large = { from = 450, to = 1150, behindFront = 380, aheadOfTail = 215, minDepth = 80, sideInset = 200 },
+		bandSideInset = { 75, 125 },
+		growBands = {
+			{ behindFront = 130, size = 0.2, density = 0.35 },
+			{ behindFront = 430, size = 0.4, density = 0.6 },
+		},
+		fadeSize = 0.7,
+		fadeTo = 1000,
+		fadeBands = {
+			{ aheadOfTail = 65, density = 0.35 },
+			{ aheadOfTail = 215, density = 0.6 },
+			{ aheadOfTail = 315, density = 0.8 },
+		},
+		cegs = {
+			body = "scavbossburncloudbody",
+			bank = "scavbossburncloudbank",
+			edge = "scavbossburncloudedge",
+			wisp = "scavbossburncloudwisp",
+		},
+	},
 }
 do
 	local def = WeaponDefNames[UnitDefs[unitDefID].name .. "_napalmarm"]
-	NAPALM.params = {
-		weaponDef = def.id,
-		owner = unitID,
-		ignoreOwner = true,
-		damages = def.damages[Game.armorTypes.default],
-		damageAreaOfEffect = def.damageAreaOfEffect,
-	}
+	NAPALM.weaponDefID = def.id
 	NAPALM.burnRadius = tonumber(def.customParams.area_onhit_range)
-	NAPALM.burnFrames = tonumber(def.customParams.area_onhit_time) * Game.gameSpeed
-	local breath = WeaponDefNames[UnitDefs[unitDefID].name .. "_napalmbreath"]
-	NAPALM.flareWeapon, NAPALM.flareSpeed = breath.id, breath.projectilespeed
-	NAPALM.flareParams.ttl = breath.range / breath.projectilespeed
+	NAPALM.burnFrames = NAPALM.burnSeconds * Game.gameSpeed
 end
 
 ACT.AbilityFree = function()
@@ -1932,7 +1922,7 @@ end
 
 local POD_BARRAGE, POD_RAIN, POD_STREAM = 1, 2, 3
 ---@type table<integer, any>
-local podSide = { [6] = 1, [7] = 2, [8] = 1, [9] = 2, [10] = 1, [11] = 2, [31] = 1, [32] = 2 }
+local podSide = { [6] = 1, [7] = 2, [8] = 1, [9] = 2, [10] = 1, [11] = 2, [14] = 1, [15] = 2 }
 ---@type table<integer, any>
 local podModeOf = {
 	[6] = POD_BARRAGE,
@@ -1941,8 +1931,8 @@ local podModeOf = {
 	[9] = POD_RAIN,
 	[10] = POD_STREAM,
 	[11] = POD_STREAM,
-	[31] = POD_STREAM,
-	[32] = POD_STREAM,
+	[14] = POD_STREAM,
+	[15] = POD_STREAM,
 }
 ---@type table<integer, any>
 local podPiece = { P.lrocketpod, P.rrocketpod }
@@ -2118,7 +2108,7 @@ function script.Shot(num)
 	if ACT.of[num] then
 		ACT.lastShot = Spring.GetGameFrame()
 	end
-	if armData.side[num] and armData.kind[num] ~= "laser" then
+	if armData.side[num] then
 		StartThread(ARM.Recoil, num)
 	end
 	if num == AA.weapon or num == AA.turbo then
@@ -2187,8 +2177,8 @@ local VOLLEY = {
 	right = 22,
 	finaleLeft = 23,
 	finaleRight = 24,
-	turboLeft = 29,
-	turboRight = 30,
+	turboLeft = 12,
+	turboRight = 13,
 	owner = 5,
 }
 ---@type table<string, any>
@@ -2317,21 +2307,7 @@ local function VolleyFired(num)
 	Spring.SetUnitWeaponState(unitID, volley.turn, "reloadFrame", frame + math.floor(VOLLEY.interval * Game.gameSpeed))
 end
 
-local function ArmOwnerKind(arm)
-	local bestKind, bestReady = nil, math.huge
-	for _, w in ipairs(armData.weapons[arm]) do
-		local ready = Spring.GetUnitWeaponState(unitID, w, "reloadFrame") or 0
-		if ready < bestReady then
-			bestKind, bestReady = armData.kind[w], ready
-		end
-	end
-	return bestKind
-end
-
 function script.AimWeapon(num, heading, pitch)
-	if armData.kind[num] == "laser" then
-		ARM.LaserArc(num, heading)
-	end
 	if eating then
 		return false
 	end
@@ -2343,8 +2319,12 @@ function script.AimWeapon(num, heading, pitch)
 	local act = ACT.of[num]
 	if act == "fire" then
 		local frame = Spring.GetGameFrame()
-		if frame >= NAPALM.ready and ACT.AbilityFree() then
-			ACT.want.fire = frame
+		if frame >= NAPALM.ready then
+			if ACT.AbilityFree() then
+				ACT.want.fire = frame
+			elseif TURBO.glows > 0 then
+				NAPALM.booked = true
+			end
 		end
 		return false
 	end
@@ -2391,9 +2371,6 @@ function script.AimWeapon(num, heading, pitch)
 		return false
 	end
 	if armData.kind[num] ~= ARM.phaseKind and frame < ARM.phaseUntil + ARM.gap then
-		return false
-	end
-	if armData.kind[num] ~= ArmOwnerKind(arm) then
 		return false
 	end
 	Signal(SigOf(num))
@@ -2500,14 +2477,11 @@ local DGUN = {
 	spin = math.rad(5),
 	spinning = false,
 	showing = false,
-	beamWeapon = WeaponDefNames[UnitDefs[unitDefID].name .. "_devourline"].id,
-	beamParams = { pos = { 0, 0, 0 }, ["end"] = { 0, 0, 0 }, owner = unitID, ttl = 4, startAlpha = 220, endAlpha = 220 },
-	beamEvery = 100,
-	beamPieces = 8,
-	beamLift = 25,
-	markCegs = {},
-	markTurn = 45,
-	markEvery = 5,
+	armEvery = 100,
+	lockLayers = 2,
+	armTurn = 270,
+	armCeg = "scavbossstararm",
+	lockCeg = "scavbossstarlock",
 }
 local BLAST_WEAPON = WeaponDefNames[UnitDefs[unitDefID].name .. "_eaterblast"].id
 ---@type table<string, any>
@@ -2527,9 +2501,6 @@ do
 	DGUN.id, DGUN.speed, DGUN.range = def.id, def.projectilespeed, def.range
 	local mapSizeShare = math.min(1, (GG.ScavBossMapSizeShare or 0) / DGUN.fullCountShare)
 	DGUN.count = math.floor(DGUN.count + (DGUN.countLargeMap - DGUN.count) * mapSizeShare + 0.5)
-	for segment = 1, DGUN.beamPieces do
-		DGUN.markCegs[segment] = "scavbossdgunmark" .. segment
-	end
 end
 ---@type number
 local fedMetal = 0
@@ -2679,44 +2650,30 @@ end
 
 DGUN.Telegraph = function()
 	DGUN.angle = math.random() * 2 * math.pi
-	local params = DGUN.beamParams
-	local from, to = params.pos, params["end"]
-	local tick = 0
+	local wasSpinning = true
 	while DGUN.showing do
-		local x, _, z = Here()
-		local marks = tick % DGUN.markEvery == 0
-		local beams = not DGUN.spinning
-		local baseY = math.max(0, Spring.GetGroundHeight(x, z)) + DGUN.beamLift
-		params.team = Spring.GetUnitTeam(unitID)
-		for i = 1, DGUN.count do
-			local angle = DGUN.angle + i * 2 * math.pi / DGUN.count
-			local sin, cos = math.sin(angle), math.cos(angle)
-			local markRotation = (DGUN.markTurn - math.deg(angle)) % 360
-			from[1], from[2], from[3] = x, baseY, z
-			for segment = 1, DGUN.beamPieces do
-				local dist = DGUN.range * segment / DGUN.beamPieces
-				local nx, nz = x + sin * dist, z + cos * dist
-				local ground = math.max(0, Spring.GetGroundHeight(nx, nz))
-				to[1], to[2], to[3] = nx, ground + DGUN.beamLift, nz
-				if beams then
-					Spring.SpawnProjectile(DGUN.beamWeapon, params)
+		local armCeg = DGUN.spinning and DGUN.armCeg or wasSpinning and DGUN.lockCeg
+		wasSpinning = DGUN.spinning
+		if armCeg then
+			local x, _, z = Here()
+			local groundY = math.max(0, Spring.GetGroundHeight(x, z))
+			local layers = DGUN.spinning and 1 or DGUN.lockLayers
+			for i = 1, DGUN.count do
+				local angle = DGUN.angle + i * 2 * math.pi / DGUN.count
+				for _ = 1, layers do
+					Spring.SpawnCEG(armCeg, x, groundY, z, 0, 1, 0, 0, (DGUN.armTurn - math.deg(angle)) % 360)
 				end
-				if marks then
-					Spring.SpawnCEG(DGUN.markCegs[segment], nx, ground, nz, 0, 1, 0, 0, markRotation)
-				end
-				from[1], from[2], from[3] = to[1], to[2], to[3]
 			end
 		end
-		tick = tick + 1
-		Sleep(DGUN.beamEvery)
+		Sleep(DGUN.armEvery)
 		if DGUN.spinning then
-			DGUN.angle = DGUN.angle + DGUN.spin * DGUN.beamEvery / 1000
+			DGUN.angle = DGUN.angle + DGUN.spin * DGUN.armEvery / 1000
 		end
 	end
 end
 
 HEAL.Mend = function(amount)
-	local health, maxHealth = Spring.GetUnitHealth(unitID)
+	local health, maxHealth = (GG.ScavBossHealth or Spring.GetUnitHealth)(unitID)
 	if health then
 		Spring.SetUnitHealth(unitID, math.min(maxHealth, health + amount))
 	end
@@ -2762,7 +2719,7 @@ HEAL.Watch = function()
 	local panicSamples = HEAL.panicSeconds * 1000 / HEAL.sampleMs
 	while true do
 		Sleep(HEAL.sampleMs)
-		local health, maxHealth = Spring.GetUnitHealth(unitID)
+		local health, maxHealth = (GG.ScavBossHealth or Spring.GetUnitHealth)(unitID)
 		if health then
 			local hasty = health <= maxHealth * HASTE.health
 			if hasty ~= (HASTE.rate > 1) then
@@ -2897,7 +2854,7 @@ HEAT.Vent = function()
 		HEAL.Spark()
 		Sleep(500)
 	end
-	local _, maxHealth = Spring.GetUnitHealth(unitID)
+	local _, maxHealth = (GG.ScavBossHealth or Spring.GetUnitHealth)(unitID)
 	HEAT.venting, HEAT.ventLost, HEAT.ventCap = true, 0, maxHealth * HEAT.ventLossCap
 	Spring.SetUnitRulesParam(unitID, "scavboss_venting", 1)
 	Spring.SetUnitHealth(unitID, { paralyze = maxHealth * 2 })
@@ -3409,7 +3366,8 @@ local function TurboLoop()
 		local kind
 		if not eating and not Spring.GetUnitIsStunned(unitID) then
 			waited = waited + 1
-			if waited >= TURBO.waitBase + TURBO.waitPerHealth * health * 100 and ACT.AbilityFree() then
+			local waitedEnough = waited >= TURBO.waitBase + TURBO.waitPerHealth * health * 100
+			if waitedEnough and ACT.AbilityFree() and not NAPALM.due then
 				kind = TURBO.Pick(health)
 				waited = waited - 3
 			end
@@ -3451,7 +3409,12 @@ local function TurboLoop()
 			TURBO.Set(kind, false)
 			TURBO.kind = ""
 			TURBO.Glow(false)
-			ACT.AbilityDone()
+			NAPALM.due = NAPALM.due or NAPALM.booked and math.random() < NAPALM.bookedChance
+			NAPALM.booked = false
+			-- a due Burnout must not wait out the ability gap
+			if not NAPALM.due then
+				ACT.AbilityDone()
+			end
 			ACT.done = true
 		end
 	end
@@ -3491,36 +3454,54 @@ local function BeamLoop()
 	end
 end
 
+NAPALM.CloudSpan = function(zone)
+	local cloud = NAPALM.cloud
+	local span = cloud.to - cloud.from
+	local front = cloud.from + span * (Spring.GetGameFrame() - zone.start) / zone.growFrames
+	return front, front - span * NAPALM.burnFrames / zone.growFrames
+end
+
+NAPALM.Place = function(zone, x, z)
+	local dx, dz = x - zone.x, z - zone.z
+	local wedgeStep = 2 * math.pi / NAPALM.wedges
+	local turn = ((math.atan2(dx, dz) - zone.firstWedge) / wedgeStep + 0.5) % 1 - 0.5
+	return math.sqrt(dx * dx + dz * dz), math.abs(turn) * wedgeStep / NAPALM.wedgeAngle
+end
+
+NAPALM.NearEdge = function(zone, x, z)
+	local cloud = NAPALM.cloud
+	local distance, across = NAPALM.Place(zone, x, z)
+	local along = (distance - cloud.from) / (cloud.to - cloud.from)
+	local edge = NAPALM.sparkEdge
+	return along < edge or along > 1 - edge or across > 0.5 - edge
+end
+
 NAPALM.Burn = function()
-	local patches = NAPALM.patches
-	local tick = 0
+	local patches, zone = NAPALM.patches, NAPALM.zone
+	local nearest, farthest = NAPALM.inner - NAPALM.burnRadius, NAPALM.outer + NAPALM.burnRadius
 	while NAPALM.spreading or #patches > 0 do
 		Sleep(1000 / NAPALM.sparkTicks)
-		tick = tick + 1
-		local damaging = tick % NAPALM.sparkTicks == 0
 		local frame = Spring.GetGameFrame()
-		local burned = {}
 		for index = #patches, 1, -1 do
 			local patch = patches[index]
 			if frame >= patch[3] then
 				table.remove(patches, index)
-			else
-				if GG.SpawnEnvironmentalLightning and math.random() < NAPALM.sparkChance then
-					local sparkX = patch[1] + (math.random() - 0.5) * NAPALM.burnRadius
-					local sparkZ = patch[2] + (math.random() - 0.5) * NAPALM.burnRadius
-					local groundY = math.max(0, Spring.GetGroundHeight(sparkX, sparkZ))
-					GG.SpawnEnvironmentalLightning("scavradiation", sparkX, groundY, sparkZ, NAPALM.sparkSize)
-				end
-				local victims = damaging and Spring.GetUnitsInCylinder(patch[1], patch[2], NAPALM.burnRadius)
-					or NAPALM.none
-				for _, otherID in ipairs(victims) do
-					local team = Spring.GetUnitTeam(otherID)
-					local def = DEFS.Unit(Spring.GetUnitDefID(otherID))
-					if not burned[otherID] and def and not def.canFly and DEFS.EnemyTeam(team) then
-						burned[otherID] = true
-						local _, maxHealth = Spring.GetUnitHealth(otherID)
-						Spring.AddUnitDamage(otherID, maxHealth * NAPALM.burnRate, 0, unitID, NAPALM.params.weaponDef)
-					end
+			elseif GG.SpawnEnvironmentalLightning and math.random() < patch[4] then
+				local groundY = math.max(0, Spring.GetGroundHeight(patch[1], patch[2]))
+				local size, strength = NAPALM.sparkSize, NAPALM.sparkStrength
+				GG.SpawnEnvironmentalLightning("scavradiation", patch[1], groundY, patch[2], size, strength)
+			end
+		end
+		local front, tail = NAPALM.CloudSpan(zone)
+		for _, otherID in ipairs(Spring.GetUnitsInCylinder(zone.x, zone.z, farthest)) do
+			if DEFS.EnemyTeam(Spring.GetUnitTeam(otherID)) then
+				local x, _, z = Spring.GetUnitPosition(otherID)
+				local distance, across = NAPALM.Place(zone, x, z)
+				local depth = math.max(distance, NAPALM.cloud.from)
+				if across <= 0.5 and distance >= nearest and depth <= front and depth >= tail then
+					local _, maxHealth = Spring.GetUnitHealth(otherID)
+					local damage = (maxHealth * NAPALM.burnRate + NAPALM.burnDamage) / NAPALM.sparkTicks
+					Spring.AddUnitDamage(otherID, damage, 0, unitID, NAPALM.weaponDefID)
 				end
 			end
 		end
@@ -3543,31 +3524,122 @@ NAPALM.Crowded = function()
 	return false
 end
 
-NAPALM.Flare = function()
-	local params = NAPALM.flareParams
-	local from, speed, spread = params.pos, params.speed, params.spread
-	while NAPALM.running do
-		params.team = Spring.GetUnitTeam(unitID)
-		for _, eye in ipairs(NAPALM.flareEyes) do
-			local x, y, z, dirX, dirY, dirZ = Spring.GetUnitPiecePosDir(unitID, eye)
-			from[1], from[2], from[3] = x, y, z
-			speed[1] = dirX * NAPALM.flareSpeed
-			speed[2] = (dirY + NAPALM.flareTilt) * NAPALM.flareSpeed
-			speed[3] = dirZ * NAPALM.flareSpeed
-			for axis = 1, 3 do
-				spread[axis] = (math.random() - 0.5) * NAPALM.flareSpray
-			end
-			Spring.SpawnProjectile(NAPALM.flareWeapon, params)
+NAPALM.CloudCount = function(amount)
+	return math.floor(amount * NAPALM.cloud.density + math.random())
+end
+
+NAPALM.RandomWedge = function(zone)
+	return zone.firstWedge + math.random(0, NAPALM.wedges - 1) * (2 * math.pi / NAPALM.wedges)
+end
+
+NAPALM.CloudPuff = function(zone, kind, distance, angle, height, size, dirX, dirZ)
+	local cloud = NAPALM.cloud
+	local x, z = zone.x + math.sin(angle) * distance, zone.z + math.cos(angle) * distance
+	local y = math.max(0, Spring.GetGroundHeight(x, z)) + height
+	local dirY = kind == "edge" and cloud.edgeLift or 1
+	-- the effects read their size from the damage argument
+	Spring.SpawnCEG(cloud.cegs[kind], x, y, z, dirX or 0, dirY, dirZ or 0, 0, size)
+end
+
+NAPALM.CloudFill = function(zone, front, tail)
+	local cloud = NAPALM.cloud
+	local large = cloud.large
+	local inner = math.max(large.from, tail + large.aheadOfTail)
+	local reach = math.min(large.to, math.max(large.from + large.minDepth, front - large.behindFront))
+	if front - large.behindFront < large.from or reach <= inner then
+		return
+	end
+	local innerSquare, reachSquare = inner ^ 2, reach ^ 2
+	local halfWedge = NAPALM.wedgeAngle / 2
+
+	local area = NAPALM.wedges * halfWedge * (reachSquare - innerSquare)
+	local amount = area / cloud.puffSpacing ^ 2 / cloud.puffLifeTicks
+	local puffs = NAPALM.CloudCount(amount)
+	for i = 1, puffs + NAPALM.CloudCount(amount * cloud.wispShare) do
+		local distance = math.sqrt(innerSquare + math.random() * (reachSquare - innerSquare))
+		local centre = NAPALM.RandomWedge(zone)
+		local angle = centre + (math.random() * 2 - 1) * math.max(0, halfWedge - large.sideInset / distance)
+		if i > puffs then
+			NAPALM.CloudPuff(zone, "wisp", distance, angle, 0, 1)
+		else
+			local kind = math.random() < cloud.bankShare and "bank" or "body"
+			local height = math.random() * math.random() * cloud.height
+			NAPALM.CloudPuff(zone, kind, distance, angle, height, 1)
 		end
-		Sleep(NAPALM.flareEvery)
+	end
+
+	local side, outerArc, innerArc = reach - inner, reach * NAPALM.wedgeAngle, inner * NAPALM.wedgeAngle
+	local outline = 2 * side + outerArc + innerArc
+	for _ = 1, NAPALM.CloudCount(NAPALM.wedges * outline / cloud.edgeSpacing / cloud.edgeLifeTicks) do
+		local centre = NAPALM.RandomWedge(zone)
+		local pick = math.random() * outline
+		if pick < 2 * side then
+			local sign = pick < side and 1 or -1
+			local distance = inner + math.random() * side
+			local angle = centre + sign * math.max(0, halfWedge - large.sideInset / distance)
+			local dirX, dirZ = sign * math.cos(angle), -sign * math.sin(angle)
+			NAPALM.CloudPuff(zone, "edge", distance, angle, 0, 1, dirX, dirZ)
+		else
+			local outward = pick < 2 * side + outerArc
+			local distance = outward and reach or inner
+			local angle = centre + (math.random() * 2 - 1) * math.max(0, halfWedge - large.sideInset / distance)
+			local sign = outward and 1 or -1
+			local dirX, dirZ = sign * math.sin(angle), sign * math.cos(angle)
+			NAPALM.CloudPuff(zone, "edge", distance, angle, 0, 1, dirX, dirZ)
+		end
+	end
+end
+
+NAPALM.CloudBand = function(zone, from, to, size, density)
+	local cloud = NAPALM.cloud
+	local near, far = math.max(cloud.from, from), math.min(cloud.to, to)
+	if far <= near then
+		return
+	end
+	local nearSquare, farSquare = near ^ 2, far ^ 2
+	local halfWedge = NAPALM.wedgeAngle / 2
+	local area = NAPALM.wedges * halfWedge * (farSquare - nearSquare)
+	local spacing = cloud.puffSpacing * size
+	local insetNear, insetFar = cloud.bandSideInset[1] * size, cloud.bandSideInset[2] * size
+	for _ = 1, NAPALM.CloudCount(area / spacing ^ 2 / cloud.puffLifeTicks * density) do
+		local distance = math.sqrt(nearSquare + math.random() * (farSquare - nearSquare))
+		local along = (distance - cloud.from) / (cloud.to - cloud.from)
+		local sideInset = insetNear + (insetFar - insetNear) * along
+		local centre = NAPALM.RandomWedge(zone)
+		local angle = centre + (math.random() * 2 - 1) * math.max(0, halfWedge - sideInset / distance)
+		local height = math.random() * math.random() * cloud.height * size
+		local kind = math.random() < cloud.bankShare and "bank" or "body"
+		NAPALM.CloudPuff(zone, kind, distance, angle, height, size)
+	end
+end
+
+NAPALM.Cloud = function()
+	local cloud, zone = NAPALM.cloud, NAPALM.zone
+	local last = zone.start + zone.growFrames + NAPALM.burnFrames
+	while Spring.GetGameFrame() < last do
+		local front, tail = NAPALM.CloudSpan(zone)
+		NAPALM.CloudFill(zone, front, tail)
+		local ahead = front
+		for _, band in ipairs(cloud.growBands) do
+			local behind = front - band.behindFront
+			NAPALM.CloudBand(zone, behind, ahead, band.size, band.density)
+			ahead = behind
+		end
+		local from = tail
+		for _, band in ipairs(cloud.fadeBands) do
+			local to = math.min(cloud.fadeTo, tail + band.aheadOfTail)
+			NAPALM.CloudBand(zone, from, to, cloud.fadeSize, band.density)
+			from = to
+		end
+		Sleep(cloud.tickFrames * FRAME_MS)
 	end
 end
 
 NAPALM.Run = function()
 	NAPALM.ready, NAPALM.running = math.huge, true
+	Spring.SetUnitRulesParam(unitID, "scavboss_burnout", 1)
 	SHOCK.Run(SHOCK.big)
 	PACE.stopUntil = Spring.GetGameFrame() + (NAPALM.telegraph + NAPALM.seconds) * Game.gameSpeed
-	StartThread(NAPALM.Flare)
 	local x, y, z = Here()
 	Spring.PlaySoundFile(NAPALM.sound, 1, x, y, z)
 	local firstWedge = math.random() * 2 * math.pi
@@ -3579,7 +3651,15 @@ NAPALM.Run = function()
 		Sleep(NAPALM.telegraph * 1000 / NAPALM.zonePulses)
 	end
 	NAPALM.spreading = true
+	NAPALM.zone = {
+		x = x,
+		z = z,
+		firstWedge = firstWedge,
+		start = Spring.GetGameFrame(),
+		growFrames = NAPALM.seconds * (NAPALM.rings - 1) / NAPALM.rings * Game.gameSpeed,
+	}
 	StartThread(NAPALM.Burn)
+	StartThread(NAPALM.Cloud)
 	for ring = 1, NAPALM.rings do
 		ACT.want.fire = Spring.GetGameFrame()
 		local radius = NAPALM.inner + (NAPALM.outer - NAPALM.inner) * (ring - 1) / (NAPALM.rings - 1)
@@ -3589,13 +3669,15 @@ NAPALM.Run = function()
 			for patch = 1, patches do
 				local angle = centre + NAPALM.wedgeAngle * ((patch - 0.5) / patches - 0.5)
 				local px, pz = x + math.sin(angle) * radius, z + math.cos(angle) * radius
-				Spring.SpawnExplosion(px, math.max(0, Spring.GetGroundHeight(px, pz)), pz, 0, 1, 0, NAPALM.params)
-				NAPALM.patches[#NAPALM.patches + 1] = { px, pz, Spring.GetGameFrame() + NAPALM.burnFrames }
+				local edge = NAPALM.NearEdge(NAPALM.zone, px, pz) and NAPALM.sparkEdgeChance or 1
+				local burnsUntil = Spring.GetGameFrame() + NAPALM.burnFrames
+				NAPALM.patches[#NAPALM.patches + 1] = { px, pz, burnsUntil, NAPALM.sparkChance * edge }
 			end
 		end
 		Sleep(NAPALM.seconds * 1000 / NAPALM.rings)
 	end
 	NAPALM.spreading, NAPALM.running = false, false
+	Spring.SetUnitRulesParam(unitID, "scavboss_burnout", 0)
 	ACT.AbilityDone()
 	NAPALM.ready = Spring.GetGameFrame() + NAPALM.cooldown * Game.gameSpeed
 	if ACT.current == "fire" then
@@ -3643,13 +3725,23 @@ local function Director()
 		elseif not eating then
 			local idle = frame - (ACT.want[ACT.current] or -1000) > fresh
 			if ACT.done or idle or frame - ACT.started > (ACT.time[ACT.current] or 0) * Game.gameSpeed then
-				ACT.RunAbilities()
+				local burnoutDue = false
+				if NAPALM.due and ACT.AbilityFree() then
+					burnoutDue = NAPALM.Crowded()
+					NAPALM.due = burnoutDue
+				end
+				if not burnoutDue then
+					ACT.RunAbilities()
+				end
 				frame = Spring.GetGameFrame()
 				local nextAct
 				if TURBO.pending then
 					TURBO.kind, TURBO.pending = TURBO.pending, nil
-				elseif frame - (ACT.want.fire or -1000) <= fresh and ACT.AbilityFree() and NAPALM.Crowded() then
-					nextAct, NAPALM.running = "fire", true
+				elseif
+					burnoutDue
+					or frame - (ACT.want.fire or -1000) <= fresh and ACT.AbilityFree() and NAPALM.Crowded()
+				then
+					nextAct, NAPALM.running, NAPALM.due = "fire", true, false
 				elseif BEAM.due and ACT.current ~= "beam" and frame - (ACT.want.beam or -1000) <= fresh then
 					nextAct = "beam"
 				else

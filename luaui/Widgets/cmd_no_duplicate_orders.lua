@@ -129,8 +129,8 @@ function widget:CommandNotify(id, params, options)
 			local blockUnits = {}
 			for i = 1, #selUnits do
 				local unitID = selUnits[i]
-				local cQueue = GetUnitCommands(unitID, 50) or {}
-				if (#cQueue > 0) and (params[1] == cQueue[1].params[1]) then
+				local cmdID, _, _, cmdParam1 = GetUnitCurrentCommand(unitID)
+				if (cmdID == CMD.ATTACK) and (params[1] == cmdParam1) then
 					blockUnits[unitID] = true
 				end
 			end

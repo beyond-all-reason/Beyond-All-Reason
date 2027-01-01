@@ -71,6 +71,9 @@ end
 
 local scriptUnitTaken = Script.LuaUI.UnitTaken
 function gadget:UnitTaken(unitID, unitDefID, oldTeamID, newTeamID)
+	if spec and specFullView then
+		return
+	end
 	-- we need to notify my team if a unit transfer between two other teams happens, within my radar or los
 	local unitwasandisenemy = not (spAreTeamsAllied(oldTeamID, myTeamID) or spAreTeamsAllied(newTeamID, myTeamID))
 	local unitinmyradarorlos = (spGetUnitLosState(unitID, myAllyTeamID, true) % 4 > 0)
@@ -82,6 +85,9 @@ end
 
 local scriptUnitGiven = Script.LuaUI.UnitGiven
 function gadget:UnitGiven(unitID, unitDefID, newTeamID, oldTeamID)
+	if spec and specFullView then
+		return
+	end
 	-- we need to notify my team if a unit transfer between two other teams happens, within my radar or los
 	local unitwasandisenemy = not (spAreTeamsAllied(oldTeamID, myTeamID) or spAreTeamsAllied(newTeamID, myTeamID))
 	local unitinmyradarorlos = (spGetUnitLosState(unitID, myAllyTeamID, true) % 4 > 0)

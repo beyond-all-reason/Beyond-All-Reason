@@ -19,7 +19,7 @@ end
 
 ---@param objectID integer a unitID, or a featureID with the Game.maxUnits offset when the engine adds one
 local function getObjectPosition(objectID)
-	if objectID <= UNIT_ID_MAX then
+	if objectID < UNIT_ID_MAX then
 		return spGetUnitPosition(objectID)
 	end
 	return getFeaturePosition(objectID)

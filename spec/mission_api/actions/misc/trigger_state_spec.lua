@@ -27,6 +27,12 @@ describe("mission_api.actions.disable_trigger", function()
 			disableAction.actionFunction("t1")
 			assert.is_false(GG["MissionAPI"].Triggers["t1"].settings.active)
 		end)
+
+		it("does nothing for a trigger limited to other difficulties", function()
+			assert.has_no.errors(function()
+				disableAction.actionFunction("removedForDifficulty")
+			end)
+		end)
 	end)
 
 end)
@@ -34,7 +40,7 @@ end)
 describe("mission_api.actions.enable_trigger", function()
 
 	before_each(function()
-		GG["MissionAPI"].Triggers["t2"] = { settings = { active = false } }
+		GG["MissionAPI"].Triggers["t2"] = { settings = { active = false }, condition = {} }
 	end)
 
 	it("declares its type and parameters", function()
@@ -48,6 +54,12 @@ describe("mission_api.actions.enable_trigger", function()
 		it("sets trigger active to true", function()
 			enableAction.actionFunction("t2")
 			assert.is_true(GG["MissionAPI"].Triggers["t2"].settings.active)
+		end)
+
+		it("does nothing for a trigger limited to other difficulties", function()
+			assert.has_no.errors(function()
+				enableAction.actionFunction("removedForDifficulty")
+			end)
 		end)
 	end)
 

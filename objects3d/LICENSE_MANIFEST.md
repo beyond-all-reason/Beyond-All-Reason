@@ -4,7 +4,7 @@
 
 This file lists the recorded license, contributor, and source PR for every art asset under `objects3d/` that has passed through the BAR CLA bot. Assets not yet processed through the CLA flow are not listed here — they fall under the project policy in [legal/POLICY_PROJECT_LICENSE.md](../legal/POLICY_PROJECT_LICENSE.md).
 
-Total assets recorded: **1860**
+Total assets recorded: **1873**
 
 | File | License | Contributor | PR | Date |
 |---|---|---|---|---|
@@ -312,6 +312,7 @@ Total assets recorded: **1860**
 | `Units/armatl_dead.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `Units/armatlas.s3o` | _awaiting license_ | Flaka | manual-audit | 2026-09-01 |
 | `Units/armatlas_dead.s3o` | _awaiting license_ | Flaka | manual-audit | 2026-09-01 |
+| `Units/armatlas_tractorbeam.s3o` | `LicenseRef-BAR-CLA-1.0` | PtaQ | #10031 | 2026-12-09 |
 | `Units/armavp.s3o` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
 | `Units/armavp_dead.s3o` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
 | `Units/armawac.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
@@ -366,6 +367,7 @@ Total assets recorded: **1860**
 | `Units/armdecade_dead.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `Units/armdfly.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `Units/armdfly_dead.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
+| `Units/armdfly_tractorbeam.s3o` | `LicenseRef-BAR-CLA-1.0` | PtaQ | #10031 | 2026-12-09 |
 | `Units/armdl.s3o` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-05-28 |
 | `Units/armdl_dead.s3o` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-05-28 |
 | `Units/armdrag.s3o` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
@@ -464,6 +466,7 @@ Total assets recorded: **1860**
 | `Units/armhp.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `Units/armhp_dead.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `Units/armhvytrans.s3o` | _awaiting license_ | Protar | #3743 | 2026-09-01 |
+| `Units/armhvytrans_tractorbeam.s3o` | `LicenseRef-BAR-CLA-1.0` | PtaQ | #10031 | 2026-12-09 |
 | `Units/armjam.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `Units/armjam_dead.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `Units/armjamt.s3o` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
@@ -530,6 +533,8 @@ Total assets recorded: **1860**
 | `Units/armmship_dead.s3o` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `Units/armmstor.s3o` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
 | `Units/armmstor_dead.s3o` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
+| `Units/armmygalomorph.s3o` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9392 | 2026-12-16 |
+| `Units/armmygalomorph_dead.s3o` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9392 | 2026-12-16 |
 | `Units/armnanot2.s3o` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-09-01 |
 | `Units/armnanotc.s3o` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-05-28 |
 | `Units/armnanotc2plat.s3o` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-09-01 |
@@ -927,6 +932,7 @@ Total assets recorded: **1860**
 | `Units/corhurc.s3o` | _awaiting license_ | Mr Bob | manual-audit | 2026-09-01 |
 | `Units/corhurc_dead.s3o` | _awaiting license_ | Mr Bob | manual-audit | 2026-09-01 |
 | `Units/corhvytrans.s3o` | _awaiting license_ | Protar | #3743 | 2026-09-01 |
+| `Units/corhvytrans_tractorbeam.s3o` | `LicenseRef-BAR-CLA-1.0` | PtaQ | #10031 | 2026-12-09 |
 | `Units/corint.s3o` | _awaiting license_ | Mr Bob | manual-audit | 2026-09-01 |
 | `Units/corint_dead.s3o` | _awaiting license_ | Mr Bob | manual-audit | 2026-09-01 |
 | `Units/corintr.s3o` | _awaiting license_ | Mr Bob | manual-audit | 2026-09-07 |
@@ -1048,6 +1054,7 @@ Total assets recorded: **1860**
 | `Units/corsd_dead.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
 | `Units/corseah.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
 | `Units/corseah_dead.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
+| `Units/corseah_tractorbeam.s3o` | `LicenseRef-BAR-CLA-1.0` | PtaQ | #10031 | 2026-12-09 |
 | `Units/corseal.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
 | `Units/corseal_dead.s3o` | _awaiting license_ | Itanthias | manual-audit | 2026-09-01 |
 | `Units/corseap.s3o` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-05-28 |
@@ -1142,6 +1149,7 @@ Total assets recorded: **1860**
 | `Units/coruwms_dead.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
 | `Units/corvalk.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
 | `Units/corvalk_dead.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
+| `Units/corvalk_tractorbeam.s3o` | `LicenseRef-BAR-CLA-1.0` | PtaQ | #10031 | 2026-12-09 |
 | `Units/corvamp.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
 | `Units/corvamp_dead.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
 | `Units/corveng.s3o` | `LicenseRef-BAR-CLA-1.0` | Mr Bob | manual-audit | 2026-06-16 |
@@ -1303,6 +1311,7 @@ Total assets recorded: **1860**
 | `Units/legassistdrone_land.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #6128 | 2026-11-07 |
 | `Units/legatorpbomber.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #4117 | 2026-11-07 |
 | `Units/legatrans.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #3046 | 2026-11-07 |
+| `Units/legatrans_tractorbeam.s3o` | `LicenseRef-BAR-CLA-1.0` | PtaQ | #10031 | 2026-12-09 |
 | `Units/legavantinuke.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #6545 | 2026-11-07 |
 | `Units/legavantinuke_dead.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #6545 | 2026-11-07 |
 | `Units/legavjam.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #4164 | 2026-11-07 |
@@ -1461,6 +1470,7 @@ Total assets recorded: **1860**
 | `Units/leglrpc.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #3056 | 2026-11-07 |
 | `Units/leglrpc_dead.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #3056 | 2026-11-07 |
 | `Units/leglts.s3o` | _awaiting license_ | Tharsis | #4369 | 2026-09-01 |
+| `Units/leglts_tractorbeam.s3o` | `LicenseRef-BAR-CLA-1.0` | PtaQ | #10031 | 2026-12-09 |
 | `Units/leglupara.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #2999 | 2026-11-07 |
 | `Units/leglupara_dead.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #2999 | 2026-11-07 |
 | `Units/legmech.s3o` | _awaiting license_ | Kremenchuk | manual-audit | 2026-09-01 |
@@ -1574,10 +1584,13 @@ Total assets recorded: **1860**
 | `Units/legstr.s3o` | _awaiting license_ | Tharsis | manual-audit | 2026-09-01 |
 | `Units/legstr_dead.s3o` | _awaiting license_ | Tharsis | manual-audit | 2026-09-01 |
 | `Units/legstronghold.s3o` | _awaiting license_ | Tharsis | manual-audit | 2026-09-01 |
+| `Units/legstronghold_tractorbeam.s3o` | `LicenseRef-BAR-CLA-1.0` | PtaQ | #10031 | 2026-12-09 |
 | `Units/legsy.s3o` | _awaiting license_ | Tharsis | #6123 | 2026-09-01 |
 | `Units/legsy_dead.s3o` | _awaiting license_ | Tharsis | #6123 | 2026-09-01 |
 | `Units/legtarg.s3o` | _awaiting license_ | Protar | #4393 | 2026-09-07 |
 | `Units/legtarg_dead.s3o` | _awaiting license_ | Protar | #4393 | 2026-09-07 |
+| `Units/legterminus.s3o` | `CC-BY-SA-4.0` | Egzothicki | #10310 | 2026-12-10 |
+| `Units/legterminus_dead.s3o` | `CC-BY-SA-4.0` | Egzothicki | #10310 | 2026-12-10 |
 | `Units/legtide.s3o` | _awaiting license_ | Mr Bob | #4951 | 2026-09-01 |
 | `Units/legtide_dead.s3o` | _awaiting license_ | Mr Bob | #4951 | 2026-09-01 |
 | `Units/legtl.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #4909 | 2026-11-07 |

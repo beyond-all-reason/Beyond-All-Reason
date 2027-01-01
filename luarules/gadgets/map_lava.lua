@@ -265,14 +265,8 @@ if gadgetHandler:IsSyncedCode() then
 				local unitDefID = spGetUnitDefID(unitID)
 				if isDecoration[unitDefID] then
 					-- skip decoration units
-				elseif canFly[unitDefID] then
-					if lavaDamageAirUnits then
-						local x, y, z = spGetUnitBasePosition(unitID)
-						if y and y < lavaLevel then
-							spAddUnitDamage(unitID, lavaDamage, nil, nil, DAMAGE_EXTSOURCE_WATER)
-							spSpawnCEG(lavaEffectDamage, x, y + 5, z)
-						end
-					end
+				elseif canFly[unitDefID] and not lavaDamageAirUnits then
+					-- skip air units
 				else
 					local x, y, z = spGetUnitBasePosition(unitID)
 					if y and y < lavaLevel then -- first entry into lava

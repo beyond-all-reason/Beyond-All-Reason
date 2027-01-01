@@ -11,7 +11,7 @@
 -- Output, under `out`:
 --   archive/   what goes into the .sd7: mapinfo.lua, maps/ (textures, skybox), mapconfig/ (one file per
 --              section the game reads at load: tileset, featureplacer, lights, decals, weather, blockout,
---              edge extension, start boxes, grass distribution)
+--              grass distribution; edge extension and start boxes are carried data)
 --   compile/   inputs for the binary step that writes maps/<base>.smf and .smt (heightmap, minimap,
 --              diffuse squares, metal grid) and compile.json describing them; not shipped
 --   export_report.txt
@@ -273,9 +273,25 @@ local FLAT_DETAIL_PNG = "\137\80\78\71\13\10\26\10\0\0\0\13\73\72\68\82\0\0\0\1\
 
 -- A file name part from a map name: lower case, letters, digits and underscores.
 function MapExport.fileBase(name, version)
-	local s = (tostring(name or "map") .. ((version and version ~= "") and ("_" .. version) or ""))
-	s = s:lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
+	local function clean(s)
+		return (s:lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", ""))
+	end
+	name = tostring(name or "map")
+	local part = clean(name)
+	-- a name without ASCII letters gets a number from its bytes, so two such maps do not share files
+	if name:find("[\128-\255]") and not part:find("%a") then
+		local hash = 0
+		for i = 1, #name do
+			hash = (hash * 31 + name:byte(i)) % 65521
+		end
+		part = "map_" .. hash
+	end
+	local s = clean(part .. ((version and version ~= "") and ("_" .. version) or ""))
 	return (s ~= "" and s or "map")
+end
+
+local function folder(path)
+	return (path:gsub("\\", "/"):gsub("/+$", "")) .. "/"
 end
 
 local function basename(path)
@@ -346,8 +362,8 @@ end
 ---@return MapExportReport
 function MapExport.run(opts)
 	local fs = assert(opts.io, "map export: no io adapter")
-	local projectDir = (opts.project:gsub("\\", "/"):gsub("/?$", "/"))
-	local outDir = (opts.out:gsub("\\", "/"):gsub("/?$", "/"))
+	local projectDir = folder(opts.project)
+	local outDir = folder(opts.out)
 	local archiveDir = outDir .. "archive/"
 	local compileDir = outDir .. "compile/"
 
@@ -430,6 +446,18 @@ function MapExport.run(opts)
 		end
 		return emit(dest, data, toCompile)
 	end
+	-- a table file next to a section's image; the project may lack it
+	local function companionTable(section, rel)
+		local tbl, err = projectTable(rel)
+		if not tbl then
+			if err == "missing" then
+				report.missing[#report.missing + 1] = "project file " .. rel
+			else
+				fail(section .. ": " .. tostring(err))
+			end
+		end
+		return tbl
+	end
 	-- a file the project only names (skybox, ramp image): as given, in the project, then by name in assetDirs
 	local function libraryFile(name)
 		local data = fs.read(name) or projectFile(name)
@@ -437,7 +465,7 @@ function MapExport.run(opts)
 			return data
 		end
 		for _, dir in ipairs(opts.assetDirs or {}) do
-			data = fs.read((dir:gsub("\\", "/"):gsub("/?$", "/")) .. basename(name))
+			data = fs.read(folder(dir) .. basename(name))
 			if data then
 				return data
 			end
@@ -629,7 +657,10 @@ function MapExport.run(opts)
 
 	-- Environment: lighting, atmosphere, water, splats, fog, blockout ---------
 	local envFile = sectionFile("environment")
-	local env = envFile and projectTable(envFile) or nil
+	local env, envErr
+	if envFile then
+		env, envErr = projectTable(envFile)
+	end
 	if env then
 		local L = mapinfo.lighting
 		local sd = vec(env.sunDir, 3)
@@ -678,6 +709,10 @@ function MapExport.run(opts)
 				mapinfo.water[colorName] = vec(v, 3)
 			end
 		end
+		-- the engine turns the plane on when planeColor is present (MapInfo.cpp)
+		if mapinfo.water.hasWaterPlane == false then
+			mapinfo.water.planeColor = nil
+		end
 
 		if type(env.heightFog) == "table" then
 			-- the fog widget applies these by the names the panel saves them under
@@ -711,6 +746,8 @@ function MapExport.run(opts)
 		end
 		report.sections.environment = "mapinfo.lua lighting, atmosphere, water, splats"
 			.. (mapinfo.custom.atmosphere and ", custom.atmosphere.heightFog" or "")
+	elseif envFile then
+		fail("environment: " .. tostring(envErr))
 	else
 		note("no environment section: the engine's default lighting, atmosphere and water")
 	end
@@ -774,7 +811,7 @@ function MapExport.run(opts)
 	-- Start positions and boxes -------------------------------------------------
 	local spFile = sectionFile("startpos")
 	if spFile then
-		local positions = projectTable(spFile)
+		local positions, err = projectTable(spFile)
 		if positions then
 			local list = {}
 			for _, p in pairs(positions) do
@@ -803,17 +840,21 @@ function MapExport.run(opts)
 				report.sections.startpos = "empty"
 				note("no start positions: fine for a mission, a skirmish on this map needs them")
 			end
+		else
+			fail("startpos: " .. tostring(err))
 		end
 	end
 	local sbFile = sectionFile("startboxes")
 	if sbFile then
-		local boxes = projectTable(sbFile)
+		local boxes, err = projectTable(sbFile)
 		if boxes and next(boxes) then
 			emitTable("mapconfig/map_startboxes.lua", header, boxes)
 			report.sections.startboxes =
 				"mapconfig/map_startboxes.lua (data for the lobby; the game takes boxes from the start script)"
 		elseif boxes then
 			report.sections.startboxes = "empty"
+		else
+			fail("startboxes: " .. tostring(err))
 		end
 	end
 
@@ -860,7 +901,7 @@ function MapExport.run(opts)
 				then
 					tileset.surface_v4 = "mapconfig/tileset/surface_v4.png"
 				end
-				local meta = type(surf.meta) == "string" and projectTable(surf.meta) or nil
+				local meta = type(surf.meta) == "string" and companionTable("surface", surf.meta) or nil
 				if meta then
 					tileset.surface_slots = meta
 				end
@@ -926,7 +967,7 @@ function MapExport.run(opts)
 	local grass = sections.grass
 	if type(grass) == "table" and type(grass.file) == "string" then
 		if copyFromProject(grass.file, "mapconfig/grass_dist.tga") then
-			local cfgTbl = type(grass.config) == "string" and projectTable(grass.config) or nil
+			local cfgTbl = type(grass.config) == "string" and companionTable("grass", grass.config) or nil
 			local cfg = cfgTbl and cfgTbl.custom and cfgTbl.custom.grassConfig
 			cfg = type(cfg) == "table" and copyTable(cfg) or {}
 			cfg.grassDistTGA = "mapconfig/grass_dist.tga"

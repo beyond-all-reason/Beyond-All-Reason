@@ -22,7 +22,18 @@ function ReadWAV(fname)
 		local BitsPerSample = VFS.UnpackU16(string.sub(data, 35, 36))
 		--Spring.Echo(fname, ChunkID, ChunkSize, Format, NumChannels, SampleRate, BitsPerSample)
 
-		local Length = (ChunkSize - 36) / (SampleRate * NumChannels * (BitsPerSample / 8))
+		local dataSize = ChunkSize - 36
+		local pos = 13
+		while pos + 7 <= #data do
+			local size = VFS.UnpackU32(string.sub(data, pos + 4, pos + 7))
+			if string.sub(data, pos, pos + 3) == "data" then
+				dataSize = size
+				break
+			end
+			pos = pos + 8 + size + size % 2 -- chunks start on even offsets
+		end
+
+		local Length = dataSize / (SampleRate * NumChannels * (BitsPerSample / 8))
 		--Spring.Echo(Length)
 		wavCache[fname] = {
 			NumChannels = NumChannels,

@@ -22,7 +22,8 @@ local spGetGameFrame = Spring.GetGameFrame
 local spGetSpectatingState = Spring.GetSpectatingState
 
 local showValue = false
-local metalViewOnly = false
+local metalViewOnly = false -- once the game has started
+local gameStarted = spGetGameFrame() > 0
 
 local circleSpaceUsage = 0.82
 local circleInnerOffset = 0
@@ -33,6 +34,7 @@ local outersize = 3.32 -- outersize-innersize = circle width
 
 local occupiedRadius = 110 -- a geothermal extractor within this range occupies the spot
 local pollFrames = 151 -- every spot is re-checked this often (enemy extractors fire no callins)
+local shroudGeneration, shroudRevision = 0, 0 -- WG.shroud state last applied
 local fadeFrames = 16 -- a ring fades in or out over 15 frames in the shader
 
 local spIsGUIHidden = Spring.IsGUIHidden
@@ -123,8 +125,8 @@ local uploadElementRange = InstanceVBOTable.uploadElementRange
 local vsSrc = [[
 #version 420
 #line 10000
-uniform float timer;
 uniform sampler2D heightMap;
+uniform float ringOpacity;
 
 layout (location = 0) in vec4 localpos_dir_angle;
 layout (location = 1) in vec4 worldpos_radius;
@@ -153,6 +155,7 @@ void main()
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}
+	circlealpha *= 2.0 * ringOpacity;
 
 	// rotate for animation:
 	vec3 vertexWorldPos = vec3(localpos_dir_angle.x,0,localpos_dir_angle.y);
@@ -304,6 +307,7 @@ local function initGL4()
 		spotShader = LuaShader({
 			vertex = vsSrc,
 			fragment = fsSrc,
+			uniformFloat = { ringOpacity = opacity },
 		}, "geoSpotShader GL4")
 		if not spotShader:Initialize() then
 			goodbye("Failed to compile spotShader GL4 ")
@@ -329,7 +333,12 @@ local function initGL4()
 end
 
 -- Returns whether a visible geothermal extractor is on the spot
+-- A spot on never seen ground under a shroud (WG.shroud) counts as taken too: it is not shown.
 local function isSpotOccupied(spot)
+	local shroud = WG.shroud
+	if shroud and shroud.active and shroud.isHidden(spot.x, spot.z) then
+		return true
+	end
 	local units = spGetUnitsInSphere(spot.x, spot.y, spot.z, occupiedRadius)
 	for j = 1, #units do
 		if extractors[spGetUnitDefID(units[j])] then
@@ -501,9 +510,19 @@ function widget:GameFrame(gf)
 		widget:Initialize()
 		return
 	end
+	local shroud = WG.shroud
+	local generation, revision = shroud and shroud.generation or 0, shroud and shroud.revision or 0
+	if generation ~= shroudGeneration or revision ~= shroudRevision then
+		shroudGeneration, shroudRevision = generation, revision
+		checkspots = true
+	end
 	if checkspots or gf >= sceduledCheckedSpotsFrame then
 		checkGeothermalspots()
 	end
+end
+
+function widget:GameStart()
+	gameStarted = true
 end
 
 function widget:DrawWorld()
@@ -517,7 +536,7 @@ function widget:DrawWorld()
 	if spIsGUIHidden() then
 		return
 	end
-	if metalViewOnly and spGetMapDrawMode() ~= "metal" then
+	if metalViewOnly and gameStarted and spGetMapDrawMode() ~= "metal" then
 		return
 	end
 
@@ -527,6 +546,7 @@ function widget:DrawWorld()
 
 	gl.Texture(0, "$heightmap")
 	spotShader:Activate()
+	spotShader:SetUniformFloat("ringOpacity", opacity)
 	drawInstanceVBO(spotInstanceVBO)
 	spotShader:Deactivate()
 	gl.Texture(0, false)
@@ -538,7 +558,7 @@ end
 function widget:GetConfigData(data)
 	return {
 		showValue = showValue,
-		opacity = opacity,
+		ringOpacity = opacity, -- not "opacity": that was saved while it did nothing
 		metalViewOnly = metalViewOnly,
 	}
 end
@@ -547,8 +567,8 @@ function widget:SetConfigData(data)
 	if data.showValue ~= nil then
 		showValue = data.showValue
 	end
-	if data.opacity ~= nil then
-		opacity = data.opacity
+	if data.ringOpacity ~= nil then
+		opacity = data.ringOpacity
 	end
 	if data.metalViewOnly ~= nil then
 		metalViewOnly = data.metalViewOnly

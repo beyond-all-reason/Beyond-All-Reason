@@ -22,7 +22,6 @@ local spGetTeamInfo = Spring.GetTeamInfo
 local spGetTeamList = Spring.GetTeamList
 local spKillTeam = Spring.KillTeam
 local spGetUnitPosition = Spring.GetUnitPosition
-local spGetTeamLuaAI = Spring.GetTeamLuaAI
 local spGetAllyTeamList = Spring.GetAllyTeamList
 local spGetAllUnits = Spring.GetAllUnits
 local spGetUnitDefID = Spring.GetUnitDefID
@@ -36,8 +35,7 @@ local ignoredTeams = {
 local teamCount = 0
 local teamList = spGetTeamList()
 for i = 1, #teamList do
-	local luaAI = spGetTeamLuaAI(teamList[i])
-	if luaAI and (luaAI:find("Raptors") or luaAI:find("Scavengers")) then
+	if BAR.Utilities.IsPvETeam(teamList[i]) then
 		ignoredTeams[teamList[i]] = true
 
 		-- ignore all other teams in this allyteam as well
@@ -146,18 +144,15 @@ end
 function gadget:Initialize()
 	-- disable gadget when deathmode is "killall" or "none", or scoremode isn't regular
 	local deathmode = Spring.GetModOptions().deathmode
-	if
-		deathmode ~= "com"
-		and deathmode ~= "own_com"
-		and deathmode ~= "dominion"
-		and deathmode ~= "builders"
-	then
+	if deathmode ~= "com" and deathmode ~= "own_com" and deathmode ~= "dominion" and deathmode ~= "builders" then
 		gadgetHandler:RemoveGadget(self)
+		return
 	end
 	-- Map editor sessions (editor_sandbox=1 in the start script) have no
 	-- commanders at all; commander counting has nothing to end.
 	if tostring(Spring.GetModOptions().editor_sandbox or "") == "1" then
 		gadgetHandler:RemoveGadget(self)
+		return
 	end
 
 	local allyTeamList = spGetAllyTeamList()
@@ -173,7 +168,9 @@ function gadget:Initialize()
 	local units = spGetAllUnits()
 	for i = 1, #units do
 		local unitID = units[i]
-		gadget:UnitCreated(unitID, spGetUnitDefID(unitID), spGetUnitTeam(unitID))
+		if not Spring.GetUnitIsDead(unitID) then -- one in its death animation will not be reported again
+			gadget:UnitCreated(unitID, spGetUnitDefID(unitID), spGetUnitTeam(unitID))
+		end
 	end
 
 	-- for debug purpose: destroy comless allyteams (useful when team has no coms because of error and you do luarules reload)
@@ -182,7 +179,9 @@ function gadget:Initialize()
 			if count <= 0 then
 				local allyTeams = GetTeamList(allyTeamID)
 				for i = 1, #allyTeams do
-					commanderDeath(allyTeams[i])
+					if not ignoredTeams[allyTeams[i]] then
+						commanderDeath(allyTeams[i])
+					end
 				end
 			end
 		end

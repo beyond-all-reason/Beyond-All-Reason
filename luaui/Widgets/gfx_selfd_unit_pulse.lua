@@ -23,7 +23,8 @@ end
 local UNIFORM_END = 13 -- unit buffer uniforms the CUS shaders read: userDefined[3].y
 local UNIFORM_LENGTH = 15 -- userDefined[3].w
 local POLL_FRAMES = 8 -- game frames between two looks at the units with a countdown, or one queued
-local FRAMES_PER_STEP = 15 -- a countdown steps once per slow update (UNIT_SLOWUPDATE_RATE)
+-- game frames per unit of GetUnitSelfDTime: seconds, or on older engines slow updates (UNIT_SLOWUPDATE_RATE)
+local FRAMES_PER_STEP = Engine.FeatureSupport.selfDTimeInSeconds and Game.gameSpeed or 15
 local RESYNC_FRAMES = 20 -- written again when the end moved further than this (more than a step's rounding)
 
 local CMD_SELFD = CMD.SELFD
@@ -93,7 +94,7 @@ local function checkUnit(unitID, frame)
 	local left = spGetUnitSelfDTime(unitID)
 	if left and left > 0 then
 		watched[unitID] = true
-		local finish = frame + left * FRAMES_PER_STEP
+		local finish = math.floor(frame + left * FRAMES_PER_STEP + 0.5)
 		local written = endFrames[unitID]
 		if not written then
 			writeUniform(unitID, UNIFORM_LENGTH, countdownSeconds[spGetUnitDefID(unitID)] or 0)

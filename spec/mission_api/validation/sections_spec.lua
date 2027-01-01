@@ -254,7 +254,7 @@ describe("mission_api.validation.sections", function()
 			)
 		end)
 
-		-- The condition record is registered before the difficulty is known.
+		-- The objective's trigger is built before the difficulty is known.
 		it("reports a difficulty-wrapped condition type", function()
 			local result = validateObjective({
 				textKey = "ok",
@@ -492,7 +492,7 @@ describe("mission_api.validation.sections", function()
 		it("passes for a video cutscene and a scripted cutscene", function()
 			V.assertValid(validateCutscenes({
 				intro = { videoFile = "videos/intro.mp4" },
-				landing = { script = "landingParty" },
+				landing = { script = { duration = 10, showRadar = true } },
 			}))
 		end)
 
@@ -505,16 +505,79 @@ describe("mission_api.validation.sections", function()
 
 		it("reports a cutscene with both a videoFile and a script", function()
 			V.assertMessage(
-				validateCutscenes({ intro = { videoFile = "videos/intro.mp4", script = "landingParty" } }),
+				validateCutscenes({ intro = { videoFile = "videos/intro.mp4", script = { duration = 10 } } }),
 				"Cutscene must have either a videoFile or a script, but not both. Cutscene: intro"
 			)
 		end)
 
-		it("reports a script that is not a string", function()
+		it("reports a script that is not a table", function()
 			V.assertMessage(
 				validateCutscenes({ landing = { script = 7 } }),
-				"Unexpected parameter type, expected string, got number. Cutscene: landing, Field: script"
+				"Unexpected parameter type, expected table, got number. Cutscene: landing, Field: script"
 			)
+		end)
+
+		it("reports a script without a duration", function()
+			V.assertMessage(
+				validateCutscenes({ landing = { script = { showRadar = true } } }),
+				"Missing required parameter. Cutscene: landing, Field: script.duration"
+			)
+		end)
+
+		it("reports a script duration that is not positive", function()
+			V.assertMessage(
+				validateCutscenes({ landing = { script = { duration = 0 } } }),
+				"PositiveQuantity must be > 0, got 0. Cutscene: landing, Field: script.duration"
+			)
+		end)
+
+		it("reports an unknown script field", function()
+			V.assertMessage(
+				validateCutscenes({ landing = { script = { duration = 10, pause = true } } }),
+				"Unknown script field 'pause'. Cutscene: landing, Field: script"
+			)
+		end)
+
+		describe("script steps", function()
+			local function validateScript(script)
+				return V.validate(
+					V.mission()
+						:WithTrigger("t", { type = V.conditionTypes.MissionStarted, actions = { "play" } })
+						:WithAction(
+							"play",
+							{ type = V.actionTypes.StartCutscene, parameters = { cutsceneID = "scene" } }
+						)
+						:WithAction("say", { type = V.actionTypes.SendMessage, parameters = { messageKey = "hello" } })
+						:WithCutscene("scene", { script = script })
+				)
+			end
+
+			it("passes steps that run the mission's actions", function()
+				V.assertValid(validateScript({ duration = 10, steps = { { timeElapsed = 2, actions = { "say" } } } }))
+			end)
+
+			it("reports a step naming an action that does not exist", function()
+				V.assertMessage(
+					validateScript({ duration = 10, steps = { { timeElapsed = 2, actions = { "nowhere" } } } }),
+					"Invalid actionID: nowhere. Cutscene: scene, Field: script.steps[1].actions[1]"
+				)
+			end)
+
+			it("reports a step without actions", function()
+				V.assertMessage(
+					validateScript({ duration = 10, steps = { { timeElapsed = 2 } } }),
+					"Missing required parameter. Cutscene: scene, Field: script.steps[1].actions"
+				)
+			end)
+
+			it("warns about a step after the script's end", function()
+				local result = validateScript({ duration = 10, steps = { { timeElapsed = 12, actions = { "say" } } } })
+				V.assertMessage(
+					result,
+					"Step comes after the script's end, so it never runs. Cutscene: scene, Field: script.steps[1].timeElapsed"
+				)
+				assert.is_true(result.ok)
+			end)
 		end)
 
 		it("accepts video file types in any case", function()
@@ -629,6 +692,52 @@ describe("mission_api.validation.sections", function()
 					},
 				})),
 				"ChangeTeam cannot move players to or from Gaia's team. Action: defect, Parameter: newTeamName"
+			)
+		end)
+	end)
+
+	describe("ceasefire actions", function()
+		before_each(function()
+			V.missionAPI().Alliances = { players = 0, [0] = "players", raptors = 1, [1] = "raptors" }
+		end)
+
+		it("passes two different alliances", function()
+			V.assertNoMessageContaining(
+				V.validate(V.mission():WithAction("truce", {
+					type = V.actionTypes.StartCeasefire,
+					parameters = { allianceName = "players", otherAllianceName = "raptors" },
+				})),
+				"both sides of the ceasefire"
+			)
+		end)
+
+		it("rejects the same alliance on both sides", function()
+			local result = V.validate(V.mission()
+				:WithAction("truce", {
+					type = V.actionTypes.StartCeasefire,
+					parameters = { allianceName = "raptors", otherAllianceName = "raptors" },
+				})
+				:WithAction("betrayal", {
+					type = V.actionTypes.EndCeasefire,
+					parameters = { allianceName = "players", otherAllianceName = "players", mutual = false },
+				}))
+
+			assert.are.same({
+				"Alliance 'players' is on both sides of the ceasefire. Action: betrayal, Parameter: otherAllianceName",
+				"Alliance 'raptors' is on both sides of the ceasefire. Action: truce, Parameter: otherAllianceName",
+			}, result.errors)
+		end)
+
+		it("rejects an alliance that can be on both sides at some difficulty", function()
+			V.assertMessage(
+				V.validate(V.mission():WithAction("truce", {
+					type = V.actionTypes.StartCeasefire,
+					parameters = {
+						allianceName = "players",
+						otherAllianceName = { difficulties = { Easy = "raptors", Hard = "players" } },
+					},
+				})),
+				"Alliance 'players' is on both sides of the ceasefire. Action: truce, Parameter: otherAllianceName"
 			)
 		end)
 	end)
@@ -820,6 +929,15 @@ describe("mission_api.validation.sections", function()
 				V.assertMessage(
 					result,
 					"Unexpected parameter type, expected string, got table. Trigger: t, Setting: prerequisites[1]"
+				)
+			end)
+
+			it("reports a table that is not an array", function()
+				local result = validateSettings({ prerequisites = { gate = "t" } })
+
+				V.assertMessage(
+					result,
+					"Expected a list of trigger IDs without gaps. Trigger: t, Setting: prerequisites"
 				)
 			end)
 		end)
@@ -1362,6 +1480,36 @@ describe("mission_api.validation.sections", function()
 			V.assertMessage(
 				V.validate(V.mission():WithObjective("o", { textKey = "ok", type = { variable = "waveSize" } })),
 				"Objective condition type does not support difficulties or variables. Objective: o"
+			)
+		end)
+	end)
+
+	describe("RevealLocation actions", function()
+		local seeBase = {
+			type = V.actionTypes.RevealLocation,
+			parameters = {
+				revealName = "base",
+				position = { x = 0, z = 0 },
+				radius = 300,
+				allianceName = "players",
+			},
+		}
+
+		it("passes when the alliance has a dummy team", function()
+			V.missionAPI().DummyTeams = { [0] = 3 }
+
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertNoMessageContaining(result, "dummy team")
+		end)
+
+		it("rejects an alliance without a dummy team", function()
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertMessage(
+				result,
+				"RevealLocation needs a dummy team in alliance players, the start script gives it none. "
+					.. "Action: seeBase, Parameter: allianceName"
 			)
 		end)
 	end)

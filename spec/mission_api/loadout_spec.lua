@@ -2,7 +2,7 @@ local MissionApiBuilder = VFS.Include("spec/builders/mission_api_builder.lua")
 local MissionSpecEnv = require("mission_api.spec_helper")
 
 local HEADING_EAST = 16384
-local HEADING_NORTH = 32768
+local HEADING_NORTH = 32767
 
 ---@type table<integer, table>
 local createdFeatures
@@ -27,7 +27,7 @@ local env = MissionSpecEnv.new({
 			return 0
 		end,
 		GetHeadingFromFacing = function(facing)
-			return facing * HEADING_EAST
+			return ({ [0] = 0, [1] = HEADING_EAST, [2] = HEADING_NORTH, [3] = -HEADING_EAST })[facing]
 		end,
 		GetFacingFromHeading = function(heading)
 			return math.floor((heading + HEADING_EAST / 2) % (4 * HEADING_EAST) / HEADING_EAST)

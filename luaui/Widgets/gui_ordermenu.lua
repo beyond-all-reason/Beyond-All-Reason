@@ -37,7 +37,7 @@ local function resolveHotkeyTargetVirtualIndex(optWords)
 	if param ~= nil then
 		return param + 1
 	end
-	local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(selectedUnits[1])
+	local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(OrderMenuFirestate.firestateUnit(selectedUnits))
 	if virtualIndex == nil then
 		return nil
 	end
@@ -152,6 +152,7 @@ local clickCountDown = 2
 
 ---@type LuaFont, number, number, integer?, integer?
 local font, backgroundPadding, widgetSpaceMargin, displayListOrders, displayListGuiShader
+local guiShaderListChanged = false
 ---@type integer?, number?, integer?, number, number
 local clickedCell, clickedCellTime, clickedCellDesiredState, cellWidth, cellHeight
 local buildmenuBottomPosition
@@ -195,6 +196,7 @@ local commandTextCache = {}
 local cachedWaitState = nil
 local hasWaitCommand = false
 local cachedFirstUnit = nil ---@type integer? first selected unit, avoids spGetSelectedUnits() table alloc
+local cachedFirestateUnit = nil ---@type integer? the selected unit the fire state is read from
 
 -- Tooltip lines the FlowUI2 order menu shows too (their strings in commands.json): what a launch fires (its own
 -- tooltip), the self-destruct's countdown and EMP blast, what a stockpiled shot costs, cloaking's energy cost.
@@ -494,6 +496,7 @@ local function checkGuiShader(force)
 					((posY - height > 0 and posX > 0) and 1 or 0)
 				)
 			end)
+			guiShaderListChanged = true
 		end
 	elseif displayListGuiShader then
 		displayListGuiShader = gl.DeleteList(displayListGuiShader)
@@ -659,8 +662,12 @@ local function refreshCommands()
 					-- intentionally empty, no action to take
 				elseif isStateCommand[command.id] then
 					stateCommandsCount = stateCommandsCount + 1
-					if command.id == CMD.FIRE_STATE and cachedFirstUnit and Spring.ValidUnitID(cachedFirstUnit) then
-						local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(cachedFirstUnit)
+					if
+						command.id == CMD.FIRE_STATE
+						and cachedFirestateUnit
+						and Spring.ValidUnitID(cachedFirestateUnit)
+					then
+						local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(cachedFirestateUnit)
 						stateCommandsTemp[stateCommandsCount] = virtualIndex
 								and OrderMenuFirestate.buildCmdDesc(command, virtualIndex)
 							or command
@@ -897,6 +904,7 @@ local function reloadBindings()
 	actionHotkeys = require("luaui/Include/action_hotkeys")
 	tapHotkeys = require("luaui/Include/action_tap_hotkeys")
 	tapHotkeyLines = {}
+	hotkeyCache = {}
 end
 
 -- "Tap L quickly: 1x Fire at will, 2x Hold fire, 3x Return fire" for a state set by the number of taps;
@@ -1010,6 +1018,7 @@ function widget:Initialize()
 		if colorize > 1 then
 			colorize = 1
 		end
+		prevCmdCount = -1 -- the commands are the same, their colors are not
 	end
 	WG.ordermenu.getIsShowing = function()
 		return ordermenuShows
@@ -1772,7 +1781,9 @@ function widget:DrawScreen()
 	else
 		tracy.ZoneBeginN("W:OrderMenu:DrawScreen:Visible")
 		if displayListGuiShader and WG.guishader then
-			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu")
+			-- forced after a rebuild: the new list can get the id of the one deleted
+			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu", guiShaderListChanged)
+			guiShaderListChanged = false
 		end
 		if doUpdate and displayListOrders then
 			displayListOrders = gl.DeleteList(displayListOrders)
@@ -2100,6 +2111,7 @@ function widget:SelectionChanged(sel)
 
 	-- Cache first selected unit to avoid spGetSelectedUnits() table allocation later
 	cachedFirstUnit = sel[1] or nil
+	cachedFirestateUnit = OrderMenuFirestate.firestateUnit(sel)
 	for action in pairs(tipExtras.lines) do -- (made again for this selection)
 		tipExtras.lines[action] = nil
 	end
