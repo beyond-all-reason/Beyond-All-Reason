@@ -42,11 +42,11 @@ local function load(buildings, setup)
 	return game
 end
 
--- Four extractors in the base, and the others.
+-- Fourteen extractors in the base, and the others, whose unitIDs count from 26.
 local function withBase(...)
 	local buildings = { { FACTORY, 4000, 4000 } }
-	for i = 1, 4 do
-		buildings[#buildings + 1] = { MEX, 3500, 3000 + 400 * i }
+	for i = 1, 14 do
+		buildings[#buildings + 1] = { MEX, 3300 + 200 * (i % 2), 3350 + 80 * i }
 	end
 	table.append(buildings, { ... })
 	return buildings
@@ -156,7 +156,7 @@ describe("SimpleAI's gun before an outer extractor", function()
 		assert.is_not_nil(postOf(load(withBase(NEAR, FAR, guarded), { dials = { outposts = 1 } })))
 		assert.is_nil(postOf(load(withBase(NEAR, FAR, { MEX, 7400, 3000 }), { dials = { outposts = 0 } })))
 		local game = load(withBase(NEAR, FAR, { MEX, 7020, 5000 }), { dials = { outposts = 0 } })
-		game.remove(18, ENEMY)
+		game.remove(28, ENEMY)
 		assert.is_nil(postOf(game))
 	end)
 
@@ -168,21 +168,24 @@ describe("SimpleAI's gun before an outer extractor", function()
 
 	it("is always one where the side lost an extractor before", function()
 		local game = load(withBase(NEAR, FAR, { GUN, 6400, 4100 }, { MEX, 7020, 5000 }))
-		game.remove(19, ENEMY)
+		game.remove(29, ENEMY)
 		assert.are.same({ 7200, 5000 }, postOf(game))
 		game = load(withBase(NEAR, FAR, { GUN, 6400, 4100 }, { MEX, 7020, 5000 }))
-		game.remove(19) -- replaced, or given up
+		game.remove(29) -- replaced, or given up
 		assert.is_nil(postOf(game))
+		game = load({ { FACTORY, 4000, 4000 }, NEAR, FAR, { MEX, 7020, 5000 } }) -- with few extractors too
+		game.remove(14, ENEMY)
+		assert.are.same({ 7200, 5000 }, postOf(game))
 	end)
 
-	it("waits for six extractors, and is for those more than 1000 from the main factory", function()
-		assert.is_nil(postOf(load({ { FACTORY, 4000, 4000 }, NEAR, FAR })))
+	it("waits for sixteen extractors, and is for those more than 1000 from the main factory", function()
+		assert.is_nil(postOf(load(withBase(NEAR))))
 		assert.is_nil(postOf(load(withBase({ MEX, 4990, 4000 }, { MEX, 4900, 4200 }))))
 		assert.is_not_nil(postOf(load(withBase({ MEX, 5010, 4000 }, { MEX, 4900, 4200 }))))
 	end)
 
 	it("is for builders within 1500, and for no commander", function()
-		for x, expected in pairs({ [4710] = true, [4690] = false }) do
+		for x, expected in pairs({ [4710] = true, [4690] = false }) do -- of NEAR
 			local game = load(withBase(NEAR, FAR))
 			game.units[BUILDER].x = x
 			assert.are.equal(expected, postOf(game) ~= nil)

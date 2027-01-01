@@ -50,6 +50,33 @@ return function(ai)
 	-- One that is under the odds of the dial `leave` in two scans, FRAMES apart, leaves whole. Nobody goes for its target again
 	-- for LEFT_OUT.
 	local LOSING = { FRAMES = 60, LEFT_OUT = 1800 }
+	-- With the dial `lineUp` a wave of UNITS or more forms a line before it attacks, and every attack goes off at once.
+	--  - It does so when more than SHARE of its strength is known at its target or, on its march, within RANGE. Its line is
+	--    MARGIN out of their reach, or up to SLACK more. Units of types that nobody knows reach REACH far, others count with
+	--    MOST_REACH at most.
+	--  - It goes once READY of its strength is NEAR its places, FRAMES after it should be there, or when enemies are CLOSE to
+	--    reaching it. Then all get their order within ORDER_FRAMES, and go at one pace until enemies are MET, or for PACE_FRAMES.
+	local LINE = {
+		UNITS = 4,
+		SHARE = 0.2,
+		RANGE = 1600,
+		CELLS = 4,
+		AHEAD = 0.5, -- cosine: the march turns aside by no more than this for enemies out of contact
+		MARGIN = 300,
+		SLACK = 200,
+		REACH = 500,
+		MOST_REACH = 800,
+		KNOWN_FRAMES = 900, -- older sightings of units do not move the line
+		READY = 0.8,
+		NEAR = 150,
+		FRAMES = 300,
+		CLOSE = 100,
+		MET = 200, -- and CLOSE more
+		LOOK_FRAMES = 15,
+		ORDER_FRAMES = 3,
+		PACE_FRAMES = 600,
+		AGAIN = 900, -- from the start of one line to the next
+	}
 	local WAY_STEP = 512 -- between the places on a way where the enemies known around it are looked up
 	local WAY_NEAR = 600 -- so near to a place on its way around turrets a wave goes on
 	local GUARD_RANGE = 3000 -- from the base: the enemies known there are what home has to be a match for, with the dial `guard`
@@ -94,13 +121,14 @@ return function(ai)
 		return force
 	end
 
-	-- With the dials `lines` or `spread` its members stand in lines, seen from where it comes from.
+	-- With the dials `lines`, `spread` or `lineUp` its members stand in lines, seen from where it comes from.
 	local function SendWave(wave, state, goal, from)
 		SetGoal(wave, state, CMD_FIGHT, goal)
 		local level = levelOf[wave.teamID]
-		if level.lines > 0 or level.spread > 0 then
+		if level.lines > 0 or level.spread > 0 or level.lineUp > 0 then
 			wave.from, wave.lines, wave.inLine = from, {}, {}
 		end
+		wave.closesUp = level.lineUp > 0 and state == "march"
 	end
 
 	-- The turret at its target or beside it that it would meet first.
@@ -137,11 +165,19 @@ return function(ai)
 		return stands
 	end
 
-	local function StartSiege(wave)
+	---@return integer? cell of a turret that some of its members can shoot at from out of its reach
+	---@return table<integer, number?>? stands
+	local function Besieges(wave)
 		local view, centre = viewOf[wave.teamID], wave.centre or wave.place
 		local mayShoot = levelOf[wave.teamID].siege > 0 and wave.kind ~= "air"
 		local cell = mayShoot and FirstTurret(wave, view, centre) ---@type any
 		local stands = cell and StandsOf(wave, view.turretRange[cell])
+		return stands and cell, stands
+	end
+
+	local function StartSiege(wave)
+		local view, centre = viewOf[wave.teamID], wave.centre or wave.place
+		local cell, stands = Besieges(wave) ---@type any, any
 		if not (cell and stands) then
 			return
 		end
@@ -180,15 +216,6 @@ return function(ai)
 		end
 	end
 
-	-- Aircraft wait at home until now, as they would arrive long before the others.
-	local function Attack(army, wave, from)
-		SendWave(wave, "attack", wave.target, from)
-		if wave.kind ~= "air" then
-			MoveMembers(army.home, wave, "air", 0)
-		end
-		StartSiege(wave)
-	end
-
 	-- Aircraft do not count, as the game does not limit them.
 	local function PaceOf(wave)
 		local slowest = math_huge
@@ -218,6 +245,162 @@ return function(ai)
 		end
 		local mobile, fixed = ai.KnownAround(teamID, x, z)
 		return share * (level.marginMobile * mobile + level.marginFixed * fixed), mobile + fixed
+	end
+
+	-- Waves that form a line or go from there, and lists of units that get their orders together: from `first` to `last`.
+	local linedWaves, volleys = {}, { first = 1, last = 0 } ---@type SimpleAIGroup[], any
+
+	local function SendTogether(units)
+		volleys.last = volleys.last + 1
+		volleys[volleys.last] = { units = units, at = 1, perFrame = math_ceil(#units / LINE.ORDER_FRAMES) }
+	end
+
+	local function NoteLined(wave)
+		if not table.contains(linedWaves, wave) then
+			linedWaves[#linedWaves + 1] = wave
+		end
+	end
+
+	local function MayLineUp(wave)
+		local isRecent = wave.linedAt and ai.slotFrame - wave.linedAt < LINE.AGAIN
+		local mayForm = levelOf[wave.teamID].lineUp > 0 and wave.kind ~= "air"
+		return mayForm and wave.count >= LINE.UNITS and not isRecent
+	end
+
+	-- Inside of Look. Of those that are not in sight the type is not known.
+	local function LongestRange(units)
+		local range = 0 ---@type number
+		for _, unit in ipairs(units) do
+			local unitDefID = spGetUnitDefID(unit.unitID)
+			range = max(range, unitDefID and ai.groundRange[unitDefID] or 0)
+		end
+		return range
+	end
+
+	local function ReachAround(teamID, x, z)
+		local view, units = viewOf[teamID], {} ---@type any, SimpleAIRememberedUnit[]
+		for _, unit in ipairs(view.units or {}) do
+			local isNear = distance2d(x, z, unit.x, unit.z) <= LINE.RANGE
+			if isNear and not unit.isDead and view.scannedAt - unit.seenAt <= LINE.KNOWN_FRAMES then
+				units[#units + 1] = unit
+			end
+		end
+		local range = (units[1] and ai.Look(teamID, LongestRange, units) or 0) --[[@as number]]
+		return range > 0 and min(range, LINE.MOST_REACH) or LINE.REACH
+	end
+
+	-- Units that were seen so many frames before the last scan at most, and turrets, in the cells around a place.
+	---@return { x: number, z: number, reach: number, strength: number }[]
+	local function ArmedAround(view, x, z, unitReach, age)
+		local armed, COLUMNS, ROWS, cell = {}, ai.CELLS.COLUMNS, ai.CELLS.ROWS, CellAt(x, z) - 1
+		local column, row = cell % COLUMNS, math_floor(cell / COLUMNS)
+		for rowStart = max(row - LINE.CELLS, 0) * COLUMNS, min(row + LINE.CELLS, ROWS - 1) * COLUMNS, COLUMNS do
+			for other = rowStart + max(column - LINE.CELLS, 0) + 1, rowStart + min(column + LINE.CELLS, COLUMNS - 1) + 1 do
+				local mobile, reach = view.mobile[other], view.turretRange[other]
+				if mobile > 0 and view.scannedAt - view.mobileAt[other] <= age then
+					armed[#armed + 1] =
+						{ x = view.mobileX[other], z = view.mobileZ[other], reach = unitReach, strength = mobile }
+				end
+				if reach > 0 then
+					local strength = view.fixed[other]
+					armed[#armed + 1] =
+						{ x = view.turretX[other], z = view.turretZ[other], reach = reach, strength = strength }
+				end
+			end
+		end
+		return armed
+	end
+
+	-- Strength of those that reach one of the members or nearly do, and the one that is the nearest to that.
+	local function ComingClose(wave, units, armed)
+		local strength, nearest, least = 0, nil, math_huge ---@type number, any, number
+		for _, enemy in ipairs(armed) do
+			local way = math_huge ---@type number
+			for _, unitID in ipairs(units) do
+				local member = groupOf[unitID] == wave and memberOf[unitID]
+				if member and member.x and member.z then
+					way = min(way, distance2d(member.x, member.z, enemy.x, enemy.z) - enemy.reach)
+				end
+			end
+			if way <= LINE.CLOSE then
+				strength = strength + enemy.strength
+				if way < least then
+					nearest, least = enemy, way
+				end
+			end
+		end
+		return strength, nearest
+	end
+
+	local function DirectionTo(from, target)
+		local way = max(distance2d(from.x, from.z, target.x, target.z), 1)
+		return (target.x - from.x) / way, (target.z - from.z) / way
+	end
+
+	-- Whether it forms its line now instead of going to its target: neither for a few enemies nor in reach of them.
+	local function FormsLine(wave, from)
+		if not MayLineUp(wave) or Besieges(wave) then
+			return false
+		end
+		local teamID, target, now = wave.teamID, wave.target, ai.slotFrame
+		local _, known = NeedAt(teamID, target.x, target.z, 0)
+		if known <= LINE.SHARE * wave.present then
+			return false
+		end
+		local view, centre, members = viewOf[teamID], wave.centre or from, {}
+		for _, unitID in ipairs(ai.slotUnits) do
+			members[#members + 1] = groupOf[unitID] == wave and unitID or nil
+		end
+		local reach = ReachAround(teamID, target.x, target.z)
+		local armed = ArmedAround(view, centre.x, centre.z, reach, LINE.KNOWN_FRAMES)
+		if ComingClose(wave, members, armed) > CONTACT.SHARE * wave.present then
+			return false
+		end
+		armed[#armed + 1] = { x = target.x, z = target.z, reach = reach, strength = known }
+		local dirX, dirZ = DirectionTo(centre, target)
+		local step = math_huge ---@type number
+		for _, enemy in ipairs(armed) do
+			local isAhead = (enemy.x - centre.x) * dirX + (enemy.z - centre.z) * dirZ > 0
+			local way, least = distance2d(centre.x, centre.z, enemy.x, enemy.z), enemy.reach + LINE.MARGIN
+			step = isAhead and min(step, way - math.clamp(way, least, least + LINE.SLACK)) or step
+		end
+		step = step < math_huge and step or 0
+		local x, z = centre.x + dirX * step, centre.z + dirZ * step
+		local canStand = IsOnMap(x, z) and IsReachable(wave.kind, centre.x, centre.z, x, z)
+		SetGoal(wave, "attack", CMD_MOVE, canStand and { x = x, z = z } or { x = centre.x, z = centre.z })
+		wave.from, wave.isFormed, wave.linedAt = centre, true, now
+		local pace = PaceOf(wave)
+		wave.muster = {
+			reach = reach,
+			units = ai.LineUp(wave, dirX, dirZ),
+			ends = now + LINE.FRAMES + (pace < math_huge and 30 * math.abs(step) / pace or 0),
+		}
+		SendTogether(wave.muster.units)
+		NoteLined(wave)
+		return true
+	end
+
+	-- All at once, each one to its own place beside the target. Aircraft wait at home until now, as they would arrive long
+	-- before the others.
+	local function Charge(army, wave, from)
+		SendWave(wave, "attack", wave.target, from)
+		if wave.kind ~= "air" then
+			MoveMembers(army.home, wave, "air", 0)
+		end
+		StartSiege(wave)
+		if levelOf[wave.teamID].lineUp > 0 and wave.kind ~= "air" and not wave.siege then
+			SetPace(wave)
+			wave.isFormed = true
+			local dirX, dirZ = DirectionTo(from, wave.target)
+			SendTogether(ai.LineUp(wave, dirX, dirZ, true))
+			NoteLined(wave)
+		end
+	end
+
+	local function Attack(army, wave, from)
+		if not FormsLine(wave, from) then
+			Charge(army, wave, levelOf[wave.teamID].lineUp > 0 and wave.centre or from)
+		end
 	end
 
 	-- The most enemies known anywhere on a straight way.
@@ -542,17 +725,17 @@ return function(ai)
 	---@return boolean isInContact
 	---@return SimpleAIPlace?
 	---@return integer? cell
-	local function EnemiesAround(army, wave, view)
-		local known, least, isInContact = 0, CONTACT.SHARE * wave.present, false ---@type number, number, boolean
+	local function EnemiesAround(army, wave, view, range, cells, share)
+		local known, least, isInContact = 0, share * wave.present, false ---@type number, number, boolean
 		local most, place, contactCell = least, nil, nil ---@type number, SimpleAIPlace?, integer?
 		local centre, COLUMNS, ROWS = wave.centre or wave.place, ai.CELLS.COLUMNS, ai.CELLS.ROWS
 		local centreCell = CellAt(centre.x, centre.z) - 1
 		local centreColumn, centreRow = centreCell % COLUMNS, math_floor(centreCell / COLUMNS)
-		for row = max(centreRow - CONTACT.CELLS, 0), min(centreRow + CONTACT.CELLS, ROWS - 1) do
-			for column = max(centreColumn - CONTACT.CELLS, 0), min(centreColumn + CONTACT.CELLS, COLUMNS - 1) do
+		for row = max(centreRow - cells, 0), min(centreRow + cells, ROWS - 1) do
+			for column = max(centreColumn - cells, 0), min(centreColumn + cells, COLUMNS - 1) do
 				local cell = row * COLUMNS + column + 1
 				local x, z, strength = view.mobileX[cell], view.mobileZ[cell], 0 ---@type number, number, number
-				if view.mobile[cell] > 0 and distance2d(centre.x, centre.z, x, z) <= CONTACT.RANGE then
+				if view.mobile[cell] > 0 and distance2d(centre.x, centre.z, x, z) <= range then
 					known = known + view.mobile[cell]
 					strength = view.mobileAt[cell] == view.scannedAt and view.mobile[cell] or 0
 				end
@@ -576,7 +759,8 @@ return function(ai)
 	---@return boolean isLosing
 	---@return boolean isWeaker they are too weak at the moment
 	local function IsLosing(wave, level, view, known)
-		local odds = wave.state ~= "attack" and level.marchOdds > 0 and level.marchOdds or level.leave
+		local isOut = wave.state ~= "attack" or wave.muster
+		local odds = isOut and level.marchOdds > 0 and level.marchOdds or level.leave
 		if wave.present >= known then
 			wave.lowAt = nil
 		elseif wave.present < odds * known then
@@ -848,6 +1032,39 @@ return function(ai)
 		return spot ~= nil
 	end
 
+	-- In its line it also weighs its odds against those at its target, which are further away.
+	---@param known number around it
+	local function KnownTo(wave, known)
+		if not wave.muster then
+			return known
+		end
+		local _, atTarget = NeedAt(wave.teamID, wave.target.x, wave.target.z, 0)
+		return max(known, atTarget)
+	end
+
+	-- Too weak by the dials it stays in its line, until the next scan has it leave whole.
+	local function IsMatch(army, wave, view)
+		local level = levelOf[wave.teamID]
+		local known = EnemiesAround(army, wave, view, CONTACT.RANGE, CONTACT.CELLS, CONTACT.SHARE)
+		return level.leave <= 0 or wave.present >= max(level.marchOdds, level.leave) * KnownTo(wave, known)
+	end
+
+	-- Enemies for whom a wave on its march forms a line before they are in contact, when it is a match for them.
+	---@return SimpleAIPlace?
+	---@return integer? cell
+	local function EnemiesAhead(army, wave, level, view)
+		local known, isSeen, place, cell = EnemiesAround(army, wave, view, LINE.RANGE, LINE.CELLS, LINE.SHARE)
+		if not (isSeen and place) or wave.present < max(level.marchOdds, level.leave) * known then
+			return
+		end
+		local centre = wave.centre or wave.place
+		local dirX, dirZ = DirectionTo(centre, place)
+		local wayX, wayZ = DirectionTo(centre, wave.goal)
+		if wave.muster or dirX * wayX + dirZ * wayZ >= LINE.AHEAD then
+			return place, cell
+		end
+	end
+
 	-- Waves that ReactInContact looks at, and members that it visits: lists from `first` to `last`.
 	local looks, visits = { first = 1, last = 0 }, { first = 1, last = 0 } ---@type any, any
 	local function Push(list, value)
@@ -880,9 +1097,14 @@ return function(ai)
 			and alarm.strength > max(army.home.threat, SPARED_SHARE * wave.threat)
 		local known, isInContact, place, contactCell = 0, false, nil, nil ---@type number, boolean, SimpleAIPlace?, integer?
 		if wave.kind ~= "air" and (level.contact > 0 or level.leave > 0) then
-			known, isInContact, place, contactCell = EnemiesAround(army, wave, view)
+			known, isInContact, place, contactCell =
+				EnemiesAround(army, wave, view, CONTACT.RANGE, CONTACT.CELLS, CONTACT.SHARE)
 		end
-		local hasWon = wave.isInContact and not isInContact and wave.state == "attack"
+		local looksAhead = wave.muster or (isMarching and not wave.isAtFront and MayLineUp(wave))
+		if level.contact > 0 and not place and looksAhead then
+			place, contactCell = EnemiesAhead(army, wave, level, view)
+		end
+		local hasWon = wave.isInContact and not isInContact and wave.state == "attack" and not wave.muster
 		wave.isInContact = isInContact
 		if wave.siege then
 			PlanSiege(wave, view)
@@ -890,7 +1112,7 @@ return function(ai)
 		-- One that was sent against any enemy only counts its losses. Most of the enemies that beat it meet it on the way.
 		local isLosing, isWeaker, isWeak = false, false, false
 		if level.leave > 0 and wave.share > 0 and wave.kind ~= "air" then
-			isLosing, isWeaker = IsLosing(wave, level, view, known)
+			isLosing, isWeaker = IsLosing(wave, level, view, KnownTo(wave, known))
 		elseif wave.present < level.retreat * wave.launched then
 			local atTarget = ThreatAt(teamID, wave.target.x, wave.target.z)
 			isWeak = max(atTarget, (ThreatAt(teamID, wave.place.x, wave.place.z))) > wave.present
@@ -899,7 +1121,7 @@ return function(ai)
 		-- While it gathers, that ends by itself.
 		local endsBySelf = level.regather < math_huge and GATHER_FRAMES < math_huge
 		local gatherFrom = endsBySelf and isMarching and wave.gatherFrom or nil
-		local isWaiting = gatherFrom or isHolding or (wave.siege and wave.siege.waitsAt)
+		local isWaiting = gatherFrom or isHolding or wave.muster or (wave.siege and wave.siege.waitsAt)
 		local isStuck = not isWaiting and IsStuck(wave)
 		local isEmpty = view.lookedAt[cell] >= wave.since
 			and view.mobile[cell] + view.mobileWorth[cell] + view.fixed[cell] + view.worth[cell] == 0
@@ -928,7 +1150,12 @@ return function(ai)
 		elseif isLosing then
 			army.skip[cell] = now + LOSING.LEFT_OUT
 		end
-		if mayGoOn and not meets and wave.resume and (isEmpty or isStuck) then
+		if mayGoOn and wave.muster and (place or not isEmpty) then
+			if place and isEmpty then -- they have moved
+				wave.target, wave.cell = place, contactCell
+			end
+			return
+		elseif mayGoOn and not meets and wave.resume and (isEmpty or isStuck) then
 			Resume(wave, centre)
 			return
 		elseif mayGoOn and not (isStuck and not isPastTurrets) then
@@ -1018,6 +1245,36 @@ return function(ai)
 		end
 	end
 
+	local function VisitNow(unitID, frame)
+		local group, unitDefID = groupOf[unitID], spGetUnitDefID(unitID)
+		if not (group and unitDefID) then
+			return -- it died or left the team since then
+		end
+		local slotTeamID, slotFrame = ai.slotTeamID, ai.slotFrame
+		ai.slotTeamID, ai.slotFrame = group.teamID, frame
+		ai.VisitArmyUnit(unitID, unitDefID, group.teamID)
+		ai.slotTeamID, ai.slotFrame = slotTeamID, slotFrame
+	end
+
+	-- A part of one wave in each frame, however many orders are left, but the units of the turn keep theirs.
+	local function SendVolley(frame)
+		local volley, left = volleys[volleys.first], ai.armyOrdersLeft
+		if not volley or volleys.sentAt == frame then
+			return
+		end
+		volleys.sentAt = frame
+		local last = min(volley.at + volley.perFrame - 1, #volley.units) --[[@as integer]]
+		for i = volley.at, last do
+			ai.armyOrdersLeft = 2 -- its goal and its speed
+			VisitNow(volley.units[i], frame)
+		end
+		ai.armyOrdersLeft = max(left - (last - volley.at + 1), min(left, FAST.ORDERS_KEPT)) --[[@as integer]]
+		volley.at = last + 1
+		if volley.at > #volley.units then
+			Pop(volleys)
+		end
+	end
+
 	-- Each turn of the team, before its units are visited: goals and states of its groups.
 	function ai.PlanArmy(teamID)
 		if #ai.slotUnits == 0 then
@@ -1065,6 +1322,7 @@ return function(ai)
 		if now >= army.nextWaveAt and not (isDefenderAI[teamID] or isBusy) then
 			Launch(teamID, army)
 		end
+		SendVolley(now)
 	end
 
 	-- The first wave of its kind near a unit that is out without one, as after its repair or the end of its wave.
@@ -1103,28 +1361,77 @@ return function(ai)
 		PlanWave(teamID, army, wave, GetAlarm(teamID))
 		local isSame = wave.siege == siege and (siege and siege.waitsAt) == isWaiting
 		for _, unitID in ipairs(members) do
-			if not (isSame and wave.order == order and groupOf[unitID] == wave) then
+			local isSent = wave.isFormed and groupOf[unitID] == wave -- together with the others
+			if not (isSent or (isSame and wave.order == order and groupOf[unitID] == wave)) then
 				Push(visits, unitID)
 			end
 		end
 		ai.slotTeamID, ai.slotUnits, ai.slotFrame = slotTeamID, slotUnits, slotFrame
 	end
 
-	local function VisitNow(unitID, frame)
-		local group, unitDefID = groupOf[unitID], spGetUnitDefID(unitID)
-		if not (group and unitDefID) then
-			return -- it died or left the team since then
+	-- Forming its line: whether it goes now. On its way from there: whether it has met the enemies, so that each one may go as
+	-- fast as it can.
+	local function LookAtLine(army, wave, frame)
+		local muster, view, centre = wave.muster, viewOf[wave.teamID], wave.centre or wave.goal
+		local units, strength, ready = muster and muster.units or ai.slotUnits, 0, 0 ---@type integer[], number, number
+		local sumX, sumZ, count = 0, 0, 0 ---@type number, number, integer
+		for _, unitID in ipairs(units) do
+			local member, unitDefID = groupOf[unitID] == wave and memberOf[unitID], spGetUnitDefID(unitID)
+			local x, _, z = nil, nil, nil ---@type number?, number?, number?
+			if member and unitDefID then
+				x, _, z = spGetUnitPosition(unitID)
+			end
+			if member and unitDefID and x and z then
+				local place = member.lineOrder == wave.order and member.line or wave.goal
+				member.x, member.z, strength = x, z, strength + threat[unitDefID]
+				sumX, sumZ, count = sumX + x, sumZ + z, count + 1
+				ready = ready + (distance2d(x, z, place.x, place.z) <= LINE.NEAR and threat[unitDefID] or 0)
+			end
 		end
-		local slotTeamID, slotFrame = ai.slotTeamID, ai.slotFrame
-		ai.slotTeamID, ai.slotFrame = group.teamID, frame
-		ai.VisitArmyUnit(unitID, unitDefID, group.teamID)
-		ai.slotTeamID, ai.slotFrame = slotTeamID, slotFrame
+		local armed = ArmedAround(view, centre.x, centre.z, muster and muster.reach or LINE.MET, 0)
+		local coming, nearest = ComingClose(wave, units, armed)
+		local isMet = coming > CONTACT.SHARE * strength
+		if muster and count > 0 then
+			wave.centre = { x = sumX / count, z = sumZ / count }
+		elseif not muster then
+			wave.pace = not isMet and frame - wave.since < LINE.PACE_FRAMES and wave.pace or nil
+			return
+		end
+		if isMet then
+			if wave.field then
+				LeaveField(wave)
+			end
+			wave.target, wave.cell = { x = nearest.x, z = nearest.z }, CellAt(nearest.x, nearest.z)
+		end
+		local isReady = ready >= LINE.READY * strength or frame >= muster.ends
+		if isMet or (isReady and IsMatch(army, wave, view)) then
+			Charge(army, wave, wave.goal)
+		end
+	end
+
+	-- Each of them in every 15th frame, whoever has the turn.
+	local function LookAtLines(frame)
+		for i = #linedWaves, 1, -1 do
+			local wave, teamID = linedWaves[i], linedWaves[i].teamID
+			local army = armies[teamID]
+			local isOut = army and table.contains(army.waves, wave) and (wave.muster or (wave.isFormed and wave.pace))
+			if not isOut then
+				table.remove(linedWaves, i)
+			elseif (frame - wave.since) % LINE.LOOK_FRAMES == 0 and frame > wave.since then
+				local slotTeamID, slotUnits, slotFrame = ai.slotTeamID, ai.slotUnits, ai.slotFrame
+				ai.slotTeamID, ai.slotUnits, ai.slotFrame = teamID, Spring.GetTeamUnits(teamID) or {}, frame
+				LookAtLine(army, wave, frame)
+				ai.slotTeamID, ai.slotUnits, ai.slotFrame = slotTeamID, slotUnits, slotFrame
+			end
+		end
 	end
 
 	-- After the step of the scan, for teams that weigh their odds. Also waves that met nobody at their last turn, but have
 	-- enemies near them now.
 	function ai.ReactInContact(frame)
-		for _, teamID in ipairs(ai.turnFrames > FAST.LEAST_TURN and SimpleAITeamIDs or {}) do
+		LookAtLines(frame)
+		SendVolley(frame)
+		for _, teamID in ipairs(FAST.ON and ai.turnFrames > FAST.LEAST_TURN and SimpleAITeamIDs or {}) do
 			local army = levelOf[teamID].leave > 0 and viewOf[teamID].scannedAt == frame and armies[teamID]
 			for _, wave in ipairs(army and army.waves or {}) do
 				local centre = wave.centre
@@ -1152,6 +1459,5 @@ return function(ai)
 		end
 	end
 
-	ai.reactsInContact = FAST.ON
 	ai.IsLost, ai.OpenFront = IsLost, OpenFront
 end

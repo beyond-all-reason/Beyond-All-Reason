@@ -405,9 +405,7 @@ function gadget:GameFrame(n)
 	firstOrders.left = firstOrders.UNITS_PER_FRAME
 	ai.queriesLeft, ai.armyOrdersLeft = n == 0 and BUDGET.FIRST_FRAME or BUDGET.QUERIES, BUDGET.ARMY_ORDERS
 	ai.StepScan(n)
-	if ai.reactsInContact then
-		ai.ReactInContact(n)
-	end
+	ai.ReactInContact(n)
 	-- The last team can be released earlier in the frame.
 	local slotFrame = n % SLOT_FRAMES
 	if slotFrame == 0 and ai.SimpleAITeamIDsCount > 0 then

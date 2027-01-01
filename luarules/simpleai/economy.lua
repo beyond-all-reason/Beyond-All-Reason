@@ -15,9 +15,9 @@ return function(ai)
 
 	-- A turret for construction is of use only beside a factory. A builder that is not at the base leaves it to others, unless
 	-- the metal storage is so full. No more than so many builders are on the way to one. The level tells how many a team wants
-	-- by its income, and from so many EXTRACTORS on for each factory at least. While metal overflows it wants OVERFLOW more,
-	-- but never more than MOST for each factory, or RICH then.
-	local NANO = { METAL_SHARE = 0.3, ON_THE_WAY = 2, EXTRACTORS = 6, OVERFLOW = 1, MOST = 4, RICH = 8 }
+	-- by its income and from which income on, or with so many EXTRACTORS. While metal overflows it wants OVERFLOW more, but
+	-- never more than MOST for each factory, or RICH then.
+	local NANO = { METAL_SHARE = 0.3, ON_THE_WAY = 2, EXTRACTORS = 10, OVERFLOW = 1, MOST = 4, RICH = 8 }
 
 	-- A commander, which has only the cheapest gun turret, builds none when its team has so many. NEED_ENERGY: nobody builds
 	-- one while energy is low, as it could not shoot.
@@ -29,7 +29,8 @@ return function(ai)
 
 	-- Another converter only while all of them take no more than this share of what the generators of the team give with the
 	-- average wind, without what it uses itself, the mean of so many seconds. math.huge: whenever much energy is in stock.
-	local CONVERTER = { SHARE = 0.9, SMOOTHING = 60 }
+	-- That goes for as many as take what the FIRST of the smallest type would, too, as energy would run to waste.
+	local CONVERTER = { SHARE = 0.9, SMOOTHING = 60, FIRST = 3 }
 
 	-- With the dial `expand` one constructor more for so many free metal spots, besides the first ones.
 	local EXPAND = { FIRST = 6, SPOTS = 6 }
@@ -421,17 +422,24 @@ return function(ai)
 		return ai.groundRange[unitDefID] >= OUTPOST.RANGE and Cheapness(unitDefID) or 0
 	end
 
-	-- Energy per second that one more converter may take. The first one always may, or energy would run to waste. Later ones
-	-- wait while energy falls, as after a peak of the wind.
+	local leastConverterUse = math_huge ---@type number
+	for _, use in pairs(converterUse) do -- the order does not matter
+		leastConverterUse = use > 0 and min(use, leastConverterUse) or leastConverterUse
+	end
+
+	-- Energy per second that one more converter may take. Those after the first ones wait while energy falls, as after a peak
+	-- of the wind.
 	local function ConverterRoom()
 		local team = visit.team
 		if team.converterUse <= 0 or CONVERTER.SHARE == math_huge then
 			return math_huge
-		elseif team.isEnergyFalling then
-			return 0
+		end
+		local first = CONVERTER.FIRST * leastConverterUse - team.converterUse ---@type number
+		if team.isEnergyFalling then
+			return max(first, 0)
 		end
 		local mean = team.energyOutput * visit.energyBonus
-		return CONVERTER.SHARE * (mean - (team.energyUse or 0)) - team.converterUse
+		return max(CONVERTER.SHARE * (mean - (team.energyUse or 0)) - team.converterUse, first)
 	end
 
 	local function ConverterScore(unitDefID)
@@ -504,9 +512,10 @@ return function(ai)
 
 	-- How many turrets for construction the team wants.
 	local function NanoTurretsWanted()
-		local team, level = visit.team, levelOf[visit.teamID]
-		local least = team.extractors >= NANO.EXTRACTORS and level.nanoPerFactory * team.factories or 0
-		local wanted = max(floor(SpendIncome(team) / level.nano), least) + (Overflows(team) and NANO.OVERFLOW or 0)
+		local team, level, income = visit.team, levelOf[visit.teamID], SpendIncome(visit.team)
+		local hasBegun = income >= level.nanoFrom or team.extractors >= NANO.EXTRACTORS
+		local wanted = hasBegun and max(floor(income / level.nano), level.nanoPerFactory * team.factories) or 0
+		wanted = wanted + (Overflows(team) and NANO.OVERFLOW or 0)
 		return min(wanted, MostNanoTurrets(team) * team.factories)
 	end
 
@@ -606,6 +615,23 @@ return function(ai)
 		return post and post.defID
 	end
 
+	-- The cheap gun turret for a base without any, against early raids. Unlike the need "turret" it does not wait for an army.
+	-- A builder that is at the base makes it, also a commander.
+	local function ChooseFirstGun()
+		local site, firstGun = ai.sites[mainFactory[visit.teamID]], levelOf[visit.teamID].firstGun
+		local isBusy = visit.isOpening or visit.isSaving or visit.isEnergyLow
+		if isBusy or not site or visit.team.extractors < firstGun or isAdvancedConstructor[visit.unitDefID] then
+			return nil
+		elseif ai.slotFrame < (visit.leftOut.turret or 0) then
+			return nil
+		elseif math.distance2d(visit.x, visit.z, site.x, site.z) > BASE_RANGE then
+			return nil
+		end
+		local gunDefID = BestOption(BuildOptions[visit.unitDefID].turrets, Cheapness)
+		visit.post = gunDefID and ai.FirstGunPost(visit.teamID, visit.unitID, gunDefID)
+		return visit.post and gunDefID
+	end
+
 	-- For an extractor far from the base that has none yet.
 	local function ChooseOutpost()
 		local gunDefID = BestOption(BuildOptions[visit.unitDefID].turrets, OutpostScore)
@@ -672,8 +698,8 @@ return function(ai)
 		"metalStorage",
 		"wreck",
 		"radar", -- only for what has none near it, so it holds up no extractor for long
-		"outpost",
 		"extractor",
+		"outpost", -- as the next job of the builder of such an extractor it does not wait for this
 		"converter",
 		"turret",
 		"radar", -- also the first one of a team with few extractors
@@ -966,6 +992,11 @@ return function(ai)
 			or Overflows(team) and OVERFLOW_NEEDS
 			or NEEDS
 		if storedJobs[unitID] and StartStoredJob(needs) then
+			return
+		end
+		local firstGunDefID = ChooseFirstGun()
+		if firstGunDefID then
+			Build("turret", firstGunDefID)
 			return
 		end
 

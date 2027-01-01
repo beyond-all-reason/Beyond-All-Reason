@@ -460,6 +460,9 @@ describe("SimpleAI's choice between metal spots", function()
 		assert.is_true(game.ai.WasLost(TEAM, 600, 2000))
 	end)
 
+	local FACTORIES = { [BUILDER] = { defID = CONSTRUCTOR, team = TEAM, x = 1000, z = 1000 } } -- and a factory
+	FACTORIES[3] = { defID = SimpleAISupport.FACTORY, team = TEAM, x = 500, z = 500 }
+
 	it("prefers one with others around it that are free, 10% for each of up to three", function()
 		-- The other way the spots stand alone: 1000 to the lone one and 1000 / 0.9 or 1000 / 0.7 to the group.
 		for name, case in pairs({
@@ -475,6 +478,8 @@ describe("SimpleAI's choice between metal spots", function()
 				metalSpots[#metalSpots + 1] = { x = first.x + 680, y = 50, z = 1000 + 10 * i }
 			end
 			local game, open = newGame({ metalSpots = metalSpots })
+			assert.are.equal(lone, select(2, open()), name) -- not before its first factory
+			game, open = newGame({ metalSpots = metalSpots, units = FACTORIES })
 			assert.are.equal(case[3] and first or lone, select(2, open()), name)
 			if case[3] then
 				for i = 3, #metalSpots do
@@ -488,7 +493,8 @@ describe("SimpleAI's choice between metal spots", function()
 	it("counts only those within 700", function()
 		for distance, isFirst in pairs({ [690] = true, [710] = false }) do
 			local lone, first = { x = 1000, y = 50, z = 2000 }, { x = 2100, y = 50, z = 1000 }
-			local _, open = newGame({ metalSpots = { lone, first, { x = 2100 + distance, y = 50, z = 1000 } } })
+			local metalSpots = { lone, first, { x = 2100 + distance, y = 50, z = 1000 } }
+			local _, open = newGame({ metalSpots = metalSpots, units = FACTORIES })
 			assert.are.equal(isFirst and first or lone, select(2, open()))
 		end
 	end)

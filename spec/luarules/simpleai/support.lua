@@ -831,6 +831,8 @@ end
 -- The dials of round 6 without their rules, for cases about older ones: dials = table.merge(SimpleAISupport.ROUND_6_OFF, own).
 SimpleAISupport.ROUND_6_OFF = {
 	nanoPerFactory = 0,
+	nanoFrom = 0,
+	firstGun = math.huge,
 	expand = 0,
 	outposts = 0,
 	cover = 0,
@@ -842,6 +844,7 @@ SimpleAISupport.ROUND_6_OFF = {
 	hold = 0,
 	siege = 0,
 	spread = 0,
+	lineUp = 0,
 	alarmOdds = 0,
 	leadT2 = 0,
 }

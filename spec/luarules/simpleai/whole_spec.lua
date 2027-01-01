@@ -148,11 +148,12 @@ describe("SimpleAI as a whole", function()
 
 	it("has a gun before every second extractor far away, on the enemy's side of it", function()
 		local others = { [BUILDER] = { CONSTRUCTOR, BASE + 200 } }
-		for unitID = 3, 7 do
-			others[unitID] = { MEX, BASE, { z = Z + 120 * unitID } }
+		for i = 0, 14 do
+			others[40 + i] = { MEX, BASE - 250 * math.floor(i / 5), { z = Z + 360 + 120 * (i % 5) } }
 		end
 		others[8], others[9] = { RADAR, BASE }, { RADAR, 4200, { z = Z + 400 } }
-		load(0, { units = others, metalSpots = { { x = 3800, y = 50, z = Z }, { x = 4600, y = 50, z = Z } } })
+		local metalSpots = { { x = 3800, y = 50, z = Z }, { x = 4600, y = 50, z = Z } }
+		load(0, { units = others, metalSpots = metalSpots, dials = { firstGun = math.huge } })
 		ai.CountUnits()
 		ai.teams[0].nanoTurrets = 4 -- as many as it may have
 		local order = turns(1, BUILDER)[1]
@@ -169,6 +170,20 @@ describe("SimpleAI as a whole", function()
 		buildAt(102, order)
 		for _, later in ipairs(turns(3, BUILDER)) do
 			assert.is_nil(GUNS[-later.cmdID])
+		end
+	end)
+
+	it("has one gun in front of its base once it has four extractors, before any army", function()
+		for mexes, expected in pairs({ [3] = 0, [4] = 1 }) do
+			local others = { [BUILDER] = { CONSTRUCTOR, BASE + 200 }, [8] = { RADAR, BASE } }
+			for i = 1, mexes do
+				others[40 + i] = { MEX, BASE, { z = Z + 360 + 120 * i } }
+			end
+			load(0, { units = others })
+			ai.CountUnits()
+			local guns = buildGuns(8)
+			assert.are.equal(expected, #guns)
+			assert.is_true(expected == 0 or guns[1].x - BASE >= 300)
 		end
 	end)
 
@@ -463,7 +478,7 @@ describe("SimpleAI as a whole", function()
 		end)
 
 		it("is repaired where it won a fight by the bot that follows it, and then goes on", function()
-			start({ [HELPER] = { BOT, BASE }, [5] = { BOT, BASE } })
+			start({ [HELPER] = { BOT, BASE }, [5] = { BOT, BASE } }, nil, { mendInFight = 0.4 })
 			play(250, function()
 				return wave.centre and wave.centre.x > 4300
 			end)

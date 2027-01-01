@@ -53,6 +53,8 @@ local BASE = { FACTORY, MEX, MEX, MEX, RADAR }
 ---@field near integer[]? the units that the last building should be next to
 ---@field at SimpleAIPlace? the place that it should be near
 ---@field post string|false the kind of the post that every builder finds for a gun turret, at 1700, 1100
+---@field firstGunPost { x: number, z: number }? the post for the first gun turret of the base, whoever asks
+---@field firstGunDefID integer? what was last asked for there
 ---@field outpost { x: number, z: number }? the post before the extractor that every builder finds
 ---@field outpostsFor table[] of each search for one: the gun turret and the extractor
 ---@field spotAt { x: number, z: number }? the place of the next spots
@@ -66,7 +68,8 @@ local BASE = { FACTORY, MEX, MEX, MEX, RADAR }
 ---@field ranges number[] of the searches for a field
 ---@field claims table<integer, string?> builderID -> need of its plan when it claimed a field, until it gives that up
 
--- Without setup.storages the team counts an energy storage, so that a high income asks for none.
+-- Without setup.storages the team counts an energy storage, so that a high income asks for none. Without setup.dials it wants
+-- a construction turret for each 9 metal per second, also the first one.
 ---@return SimpleAINeedsWorld
 local function newWorld(setup)
 	setup = setup or {}
@@ -87,7 +90,7 @@ local function newWorld(setup)
 		teamKeys = { [0] = { simpleai_level = setup.level or "hard" } },
 		modOptions = setup.modOptions,
 		incomeMultiplier = setup.incomeMultiplier,
-		dials = setup.dials,
+		dials = table.merge({ nano = 9, nanoPerFactory = 0, nanoFrom = 0 }, setup.dials or {}),
 		unitDefs = setup.isAdvanced and ADVANCED_DEFS or UNIT_DEFS,
 		units = units,
 		features = setup.wrecks,
@@ -140,6 +143,10 @@ local function newWorld(setup)
 					local at = world.spotAt or { x = 3000 + 200 * world.spots, z = 3000 }
 					local spot = { x = at.x, y = 50, z = at.z }
 					return world.upgrades or spot, spot, MEX
+				end
+				function ai.FirstGunPost(_, _, gunDefID)
+					world.firstGunDefID = gunDefID
+					return world.firstGunPost
 				end
 				function ai.GunPost(_, _, frontGun, cheapGun)
 					local gunDefID = world.post == "front" and frontGun or world.post ~= "front" and cheapGun
@@ -1658,24 +1665,39 @@ describe("SimpleAI's construction turrets", function()
 			base = { FACTORY, SimpleAISupport.SECOND_FACTORY, RADAR },
 			energy = 900,
 			team = { nanoTurrets = standing },
-			dials = { nanoPerFactory = perFactory or 1 },
+			dials = { nanoPerFactory = perFactory or 1, nanoFrom = 20 },
 		})
 		addUnits(world, MEX, mexes)
 		return world
 	end
 
-	it("are as many as the factories, by the dial, once there are six extractors", function()
-		assert.are.equal(NANO_TURRET, projectOf(factoriesWorld(6, 1)))
-		assert.are.equal(-GUARD, projectOf(factoriesWorld(6, 2)))
-		assert.are.equal(-GUARD, projectOf(factoriesWorld(5, 1)))
-		assert.are.equal(-GUARD, projectOf(factoriesWorld(6, 1, 0)))
-		assert.are.equal(NANO_TURRET, projectOf(factoriesWorld(6, 3, 2)))
+	it("are as many as the factories, by the dial, once there are ten extractors", function()
+		assert.are.equal(NANO_TURRET, projectOf(factoriesWorld(10, 1)))
+		assert.are.equal(-GUARD, projectOf(factoriesWorld(10, 2)))
+		assert.are.equal(-GUARD, projectOf(factoriesWorld(9, 1)))
+		assert.are.equal(-GUARD, projectOf(factoriesWorld(10, 1, 0)))
+		assert.are.equal(NANO_TURRET, projectOf(factoriesWorld(10, 3, 2)))
 		-- Those by the income, one here, do not come on top.
 		for standing, expected in pairs({ [0] = NANO_TURRET, [1] = -GUARD }) do
 			local setup = { metal = 12.1, energy = 900, team = { nanoTurrets = standing } } ---@type table<string, any>
 			setup.dials = { nanoPerFactory = 1 }
 			setup.base = { FACTORY, MEX, MEX, MEX, MEX, MEX, MEX, RADAR }
 			assert.are.equal(expected, projectOf(newWorld(setup)))
+		end
+	end)
+
+	it("wait for an income of 20 as well, by the dial, or for ten extractors", function()
+		for _, case in ipairs({
+			{ metal = 19.9, expected = MEX },
+			{ metal = 20.1, expected = NANO_TURRET },
+			{ metal = 19.9, nanoFrom = 0, expected = NANO_TURRET },
+			{ metal = 19.9, mexes = 7, expected = NANO_TURRET },
+			{ metal = 19.9, mexes = 6, expected = MEX },
+		}) do
+			local setup = { metal = case.metal, energy = 900, spots = 1, dials = { nanoFrom = case.nanoFrom or 20 } }
+			local world = newWorld(setup)
+			addUnits(world, MEX, case.mexes or 0) -- three stand
+			assert.are.equal(case.expected, projectOf(world))
 		end
 	end)
 
@@ -1699,18 +1721,69 @@ describe("SimpleAI's construction turrets", function()
 	end)
 end)
 
+describe("SimpleAI's first gun turret of the base", function()
+	local POST = { x = 1500, z = 1200 }
+
+	-- A team with four extractors and no army, which could take a metal spot. The factory stands at 1100, 1000.
+	local function firstGunWorld(setup)
+		local world = newWorld(table.merge({ spots = 1, energy = 120 }, setup or {}))
+		world.firstGunPost = POST
+		addUnits(world, MEX, (setup or {}).mexes or 1)
+		return world
+	end
+
+	it("is the cheapest one, before all needs, at its post, and counts for the others", function()
+		for _, builderDefID in ipairs({ CONSTRUCTOR, COMMANDER }) do
+			local world = firstGunWorld({ builders = { builderDefID }, energy = 60 })
+			assert.are.equal(TURRET, projectOf(world))
+			assert.are.same({ TURRET, POST }, { world.firstGunDefID, world.at })
+			assert.are.same({ "turret", 1 }, { assert(world.ai.plans[BUILDER_ID]).need, world.team.plannedGuns })
+		end
+	end)
+
+	for name, case in pairs({
+		["before the fourth extractor"] = { mexes = 0 },
+		["without the dial"] = { dials = { firstGun = math.huge } },
+		["by an advanced constructor"] = { builders = { ADVANCED_CONSTRUCTOR }, isAdvanced = true },
+		["while the team saves for a T2 factory"] = { isSaving = true },
+		["by a builder 1500 from the factory"] = { x = 2610 },
+		["for a while after no place was found"] = { leftOut = true },
+		["with little energy in stock"] = { stock = 149, isShort = true },
+	}) do
+		it("is not built " .. name, function()
+			local world = firstGunWorld(case)
+			world.game.units[BUILDER_ID].x = case.x or 1000
+			world.ai.leftOutNeeds[BUILDER_ID] = case.leftOut and { turret = 900 } or nil
+			function world.ai.SavesForAdvanced()
+				return case.isSaving or false
+			end
+			world.team.planned.energy = case.isShort and 20 or 0
+			assert.are_not.equal(TURRET, projectOf(world))
+			assert.is_nil(world.firstGunDefID)
+		end)
+	end
+
+	it("is no longer asked for when the base has one", function()
+		local world = firstGunWorld()
+		world.firstGunPost = nil
+		assert.are.equal(MEX, projectOf(world))
+		assert.are.equal(TURRET, world.firstGunDefID)
+	end)
+end)
+
 describe("SimpleAI's gun turrets before extractors far from the base", function()
 	local POST = { x = 3000, z = 2800 }
 
 	local function outpostWorld(setup)
-		setup = table.merge({ spots = 1, dials = { outposts = 0.5 } }, setup or {})
+		setup = table.merge({ dials = { outposts = 0.5 } }, setup or {})
 		local world = newWorld(setup)
 		world.outpost = setup.post ~= false and POST or nil
 		return world
 	end
 
-	it("come before the next metal spot, at the post for one", function()
-		local world = outpostWorld()
+	it("come after the free metal spots, at the post for one", function()
+		assert.are.equal(MEX, projectOf(outpostWorld({ spots = 1 })))
+		local world = outpostWorld({ stock = 860 }) -- and before a converter
 		assert.are.equal(TURRET, projectOf(world))
 		assert.are.same({ POST, "outpost" }, { world.at, assert(world.ai.plans[BUILDER_ID]).need })
 		assert.are.same({ { TURRET } }, world.outpostsFor)
@@ -1723,13 +1796,13 @@ describe("SimpleAI's gun turrets before extractors far from the base", function(
 		["by a commander"] = { builders = { COMMANDER }, isNotAsked = true },
 		["by an advanced constructor"] = { builders = { ADVANCED_CONSTRUCTOR }, isAdvanced = true, isNotAsked = true },
 		["while another builder is on the way to one"] = { planned = 1, isNotAsked = true },
-		["with little energy in stock"] = { stock = 149, planned = 0, isNotAsked = true },
+		["with little energy in stock"] = { stock = 149, isNotAsked = true },
 	}) do
 		it("are not built " .. name, function()
 			local world = outpostWorld(case)
 			world.team.planned.outpost = case.planned or 0
 			world.team.planned.energy = case.stock and 20 or 0
-			assert.are.equal(MEX, projectOf(world))
+			assert.are.equal(-GUARD, projectOf(world))
 			assert.are.equal(case.isNotAsked and 0 or 1, #world.outpostsFor)
 		end)
 	end
@@ -1772,7 +1845,7 @@ describe("SimpleAI's gun turrets before extractors far from the base", function(
 	-- The factory stands at 1100, 1000. The builder is sent to an extractor at this place, and that is built.
 	---@return SimpleAINeedsWorld
 	local function builtWorld(x, setup)
-		local world = outpostWorld(table.merge({ post = false }, setup or {}))
+		local world = outpostWorld(table.merge({ post = false, spots = 1 }, setup or {}))
 		world.spotAt = { x = x, z = 1000 }
 		assert.are.equal(MEX, projectOf(world))
 		world.game.add(300, { defID = MEX, team = 0, x = x, z = 1000, isBeingBuilt = true }, BUILDER_ID)
@@ -1804,7 +1877,8 @@ describe("SimpleAI's gun turrets before extractors far from the base", function(
 	it("are not that of a commander or of an advanced constructor", function()
 		for _, builderDefID in ipairs({ COMMANDER, ADVANCED_CONSTRUCTOR }) do
 			local isAdvanced = builderDefID == ADVANCED_CONSTRUCTOR
-			local world = outpostWorld({ builders = { builderDefID }, isAdvanced = isAdvanced, post = false })
+			local setup = { builders = { builderDefID }, isAdvanced = isAdvanced, post = false, spots = 1 }
+			local world = outpostWorld(setup)
 			world.spotAt = { x = 2101, z = 1000 }
 			assert.is_true(table.contains({ MEX, ADVANCED_MEX }, projectOf(world)))
 			assert.are.same({}, world.ai.storedJobs)
@@ -1850,11 +1924,11 @@ describe("SimpleAI's gun turrets before extractors far from the base", function(
 	end
 
 	it("are not kept for a better extractor in the place of another one, nor without the dial", function()
-		local world = outpostWorld({ post = false })
+		local world = outpostWorld({ post = false, spots = 1 })
 		world.upgrades = { x = 3000, y = 50, z = 1000 }
 		assert.are.equal(MEX, projectOf(world))
 		assert.are.same({}, world.ai.storedJobs)
-		world = outpostWorld({ post = false, dials = { outposts = 0 } })
+		world = outpostWorld({ post = false, spots = 1, dials = { outposts = 0 } })
 		assert.are.equal(MEX, projectOf(world))
 		assert.are.same({}, world.ai.storedJobs)
 	end)

@@ -25,6 +25,11 @@ return function(ai)
 	-- With the dial `spread` members of a line stand STEP apart, up to MOST to each side, and when they attack no further from
 	-- the middle than RANGE of their own range. The toughest ones stand AHEAD of the others.
 	local SPREAD = { STEP = 60, MOST = 10, RANGE = 0.7, AHEAD = 150 }
+	-- A wave that forms a line before its attack, see waves.lua, leaves a GAP between two units and makes another row, DEPTH
+	-- behind the first one, from WIDTH on.
+	local LINE = { GAP = 24, WIDTH = 1000, DEPTH = 80, MOST_BACK = 400 }
+	-- Those that are more than RANGE before the centre of a march that closes up go at this SHARE of its pace.
+	local CLOSE_UP = { RANGE = 150, SHARE = 0.7 }
 	local SIEGE_THERE = 150 -- from its place beside a turret, where a unit of a long range begins to shoot
 	-- A place this far from the base makes a constructor ask for a guard, and so many units at home let one go.
 	local ESCORT = { DISTANCE = 2500, LEAST_HOME = 5 }
@@ -160,6 +165,10 @@ return function(ai)
 	---@field inLine table<number, integer?> by the same distance, how many have got a place in that line
 	---@field isWaiting boolean? those at home stand beside their turret for construction, as an alarm is too much for them
 	---@field siege SimpleAISiege? of a turret near its target, while units of a longer range shoot at it
+	---@field muster SimpleAIMuster? while it forms its line before an attack
+	---@field closesUp boolean? on the march, those ahead wait for those behind
+	---@field isFormed boolean? its members have got their own places in a line for this goal
+	---@field linedAt integer? frame in which it last began to form one
 	--- What waves.lua notes about the walk to its goal:
 	---@field walk integer? number of that goal
 	---@field mark SimpleAIPlace? where its centre was when it last had moved on
@@ -200,6 +209,11 @@ return function(ai)
 	---@field waitsAt SimpleAIPlace? out of its reach, for the others while they wait
 	---@field waitOrder integer number of that goal
 	---@field inLine integer how many have got a place
+
+	---@class SimpleAIMuster
+	---@field reach number of the enemy units there, as far as their types are known
+	---@field units integer[] those that form the line
+	---@field ends number frame in which it goes at the latest
 
 	---@class SimpleAIResume
 	---@field state "march" | "hold"
@@ -278,6 +292,7 @@ return function(ai)
 		group.gatherFrom, group.from, group.pace = nil, nil, nil
 		group.nextGoal, group.isAtFront, group.isThere = nil, nil, nil
 		group.siege, group.isWaiting, group.mendsUntil, group.holdsUntil = nil, nil, nil, nil
+		group.muster, group.isFormed = nil, nil
 	end
 
 	local SHARES = { 1, 1.5, 0.5 } -- of the distance from home
@@ -555,6 +570,9 @@ return function(ai)
 		if not from or canFly[unitDefID] then
 			return goal
 		end
+		if wave.isFormed then
+			return member.lineOrder == wave.order and member.line or goal -- the middle for those that joined since then
+		end
 		local isSpread, back = level.spread > 0, level.lines > 0 and standBack[unitDefID] or 0
 		back = isSpread and ai.isFront[unitDefID] and -SPREAD.AHEAD or back
 		local line = back == 0 and goal or wave.lines[back]
@@ -565,6 +583,75 @@ return function(ai)
 			wave.lines[back] = line
 		end
 		return isSpread and SpreadGoal(wave, unitDefID, member, line, back) or line
+	end
+
+	-- All members on the ground that are there, by rows of the same distance behind the goal: those of a longer range stand so
+	-- much further behind that all begin to shoot at the same time.
+	local function RowsOf(wave, dirX, dirZ)
+		local rows, backs = {}, {} ---@type table<number, table[]>, number[]
+		local places, shortest = {}, math_huge ---@type table[], number
+		for _, unitID in ipairs(ai.slotUnits) do
+			local unitDefID, member = groupOf[unitID] == wave and spGetUnitDefID(unitID), memberOf[unitID]
+			local stands = unitDefID and not (canFly[unitDefID] or staysBehind[unitDefID])
+			local x, z = member and member.x, member and member.z
+			if unitDefID and stands and member and x and z and not member.isAway then
+				local width = UnitDefs[unitDefID].xsize * 8 + LINE.GAP
+				local side = z * dirX - x * dirZ -- across the way
+				places[#places + 1] =
+					{ unitID = unitID, defID = unitDefID, member = member, side = side, width = width }
+				shortest = min(shortest, ai.groundRange[unitDefID])
+			end
+		end
+		for _, place in ipairs(places) do
+			local back = min(ai.groundRange[place.defID] - shortest, LINE.MOST_BACK) ---@type number
+			back = math_floor(back / LINE.DEPTH + 0.5) * LINE.DEPTH
+			if not rows[back] then
+				rows[back], backs[#backs + 1] = {}, back
+			end
+			table.insert(rows[back], place)
+		end
+		table.sort(backs)
+		return rows, backs
+	end
+
+	local function IsLeftOf(a, b)
+		return a.side < b.side or (a.side == b.side and a.unitID < b.unitID)
+	end
+
+	-- Each of them gets its own place in a line through the goal of the wave, across the way there, in the order in which they
+	-- stand now. At the attack no further beside the target than they reach.
+	---@param dirX number of the way
+	---@param dirZ number
+	---@param isAttack boolean?
+	---@return integer[] units that have got one
+	function ai.LineUp(wave, dirX, dirZ, isAttack)
+		local rows, backs = RowsOf(wave, dirX, dirZ)
+		local goal, units = wave.goal, {} ---@type SimpleAIPlace, integer[]
+		for _, back in ipairs(backs) do
+			local row, width = rows[back], 0 ---@type table[], number
+			table.sort(row, IsLeftOf)
+			for _, place in ipairs(row) do
+				width = width + place.width
+			end
+			local count = math_ceil(width / LINE.WIDTH) ---@type integer
+			local half, at = width / count / 2, 0 ---@type number, number
+			for i, place in ipairs(row) do
+				local unitDefID, member = place.defID, place.member
+				local beside, behind = (at + place.width / 2) / count - half, back ---@type number, number
+				at = at + place.width
+				if isAttack then
+					beside = beside * min(SPREAD.RANGE * ai.groundRange[unitDefID] / half, 1)
+				else
+					behind = behind + (i - 1) % count * LINE.DEPTH
+				end
+				local x, z = goal.x - dirX * behind - dirZ * beside, goal.z - dirZ * behind + dirX * beside
+				member.line = CanStandAt(unitDefID, wave.kind, goal, x, z) and { x = x, z = z } or nil
+				member.lineOrder = wave.order
+				units[#units + 1] = place.unitID
+			end
+		end
+		ai.queriesLeft = ai.queriesLeft - #units / UNITS_PER_QUERY
+		return units
 	end
 
 	-- On an arc around the turret, from which the type just reaches it.
@@ -606,6 +693,17 @@ return function(ai)
 			return standsOnLand[unitDefID] and army.rally or army.waterRally, group.order, CMD_MOVE
 		end
 		return (standsOnLand[unitDefID] or flies) and group.goal or group.waterGoal, group.order, group.cmdID
+	end
+
+	-- On a march that closes up those ahead of the centre go slower and those behind it as fast as they can.
+	---@return number?
+	local function PaceIn(wave, distance)
+		local centre, goal = wave.centre, wave.goal
+		if not (wave.closesUp and centre) or wave.isAtFront then
+			return wave.pace
+		end
+		local ahead = distance2d(centre.x, centre.z, goal.x, goal.z) - distance
+		return ahead > CLOSE_UP.RANGE and CLOSE_UP.SHARE * wave.pace or ahead >= -CLOSE_UP.RANGE and wave.pace or nil
 	end
 
 	function ai.VisitArmyUnit(unitID, unitDefID, teamID)
@@ -701,7 +799,7 @@ return function(ai)
 			end
 		end
 		if ai.armyOrdersLeft > 0 then
-			local limit = group.pace ---@type number?
+			local limit = group.pace and PaceIn(group, distance) ---@type number?
 			-- Those behind the wave have to catch up when they started later.
 			local isFree = member.isAway or isBehind or canFly[unitDefID]
 			if limit and (isFree or speedOf[unitDefID] <= limit) then

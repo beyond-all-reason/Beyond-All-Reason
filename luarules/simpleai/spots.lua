@@ -25,7 +25,8 @@ return function(ai)
 	-- are remembered for each side, and one again within the radius is the same.
 	local RETAKE = { SHARE = 0.6, PLACES = 100, RADIUS = METAL_SPOT_RADIUS }
 
-	-- Each free spot within the RADIUS of a spot, up to MOST, takes so much off the distance that it counts as, 0 = none.
+	-- Each free spot within the RADIUS of a spot, up to MOST, takes so much off the distance that it counts as, 0 = none. Not
+	-- for a team without a factory, as the longer way of its commander delays all that follows.
 	local CLUSTER = { SHARE = 0.1, MOST = 3, RADIUS = 700 }
 
 	-- How often free spots are counted for each team and type of builder, how many at most, and the queries that takes.
@@ -184,8 +185,8 @@ return function(ai)
 	local noSpots = {} ---@type table<table, true?>
 
 	-- The share of its distance that a spot counts as: less where the side lost one, and beside other free spots.
-	local function WeightOf(spot, lost, claims, spotUnit)
-		local free, neighbours = 0, neighboursOf[spot] or noSpots
+	local function WeightOf(spot, lost, claims, spotUnit, isOpening)
+		local free, neighbours = 0, not isOpening and neighboursOf[spot] or noSpots
 		for i = 1, #neighbours do
 			local other = neighbours[i]
 			if not (claims[other] or spotUnit[other]) then
@@ -205,7 +206,7 @@ return function(ai)
 		local allyTeamID = allyTeamOf[teamID]
 		local claims, spotUnit = ai.claims[allyTeamID], ai.spotUnits[allyTeamID] --[[@as table]]
 		local unreachable, lost = unreachableSpots[builderID], lostSpots[allyTeamID] or noSpots
-		local count = 0
+		local count, isOpening = 0, teams[teamID].factories < 1
 		for i = 1, #metalSpots do
 			local spot = metalSpots[i]
 			local occupant = spotUnit[spot]
@@ -216,7 +217,7 @@ return function(ai)
 				and not IsClosed(teamID, builderDefID, spot.x, spot.z)
 				and (occupant == nil or CanTake(occupant, math_huge, teamID, isFull))
 			then
-				local dx, dz, weight = x - spot.x, z - spot.z, WeightOf(spot, lost, claims, spotUnit)
+				local dx, dz, weight = x - spot.x, z - spot.z, WeightOf(spot, lost, claims, spotUnit, isOpening)
 				count = count + 1
 				candidates[count], distances[count] = spot, (dx * dx + dz * dz) * weight * weight
 			end

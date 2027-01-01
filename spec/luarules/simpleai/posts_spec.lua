@@ -218,6 +218,31 @@ describe("SimpleAI's posts around its base", function()
 		assert.is_nil(newBase({}).ai.GunPost(TEAM, BUILDER, nil, nil))
 	end)
 
+	it("have a first gun at the front or at an alarm, until one stands or is on its way in the base", function()
+		local function first(game, alarm)
+			function game.ai.GetAlarm()
+				return alarm
+			end
+			local found = game.ai.FirstGunPost(TEAM, BUILDER, GUN)
+			return found and { found.kind, found.x, found.z, found.defID }
+		end
+		assert.are.same({ "front", FRONT[1], FRONT[2], GUN }, first(newBase({})))
+		assert.are.equal("alarm", first(newBase({ { SOLAR, 3500, 4000 } }), { x = 3400, z = 4000 })[1])
+		for x, isFilled in pairs({ [5290] = true, [5310] = false }) do
+			assert.are.equal(isFilled, first(newBase({ { GUN, x, 4000 } })) == nil)
+			local game = newBase({})
+			game.ai.SetPlan(OTHER_BUILDER, TEAM, "turret", 1, GUN, nil, x, 4000, 0)
+			assert.are.equal(isFilled, first(game) == nil)
+		end
+		local setup = { dials = { baseTurrets = 0, leastTurrets = 0 } }
+		local game = newBase({ { MEX, 5100, 4000 } }, setup)
+		assert.are.equal("outpost", post(game)[1])
+		assert.is_nil(first(game))
+		game = newBase({})
+		game.remove(11)
+		assert.is_nil(first(game))
+	end)
+
 	it("are left out where it is not safe", function()
 		local game = newBase({})
 		game.ai.danger[0][1] = { x = 4000, z = 5200, ends = 100 }

@@ -83,6 +83,7 @@ return function(allyTeamOf)
 	---@field SetGoal fun(group: SimpleAIGroup, state: string, cmdID: integer, goal: SimpleAIPlace, waterGoal: SimpleAIPlace?)
 	---@field NewArmy fun(teamID: integer): SimpleAIArmy
 	---@field PlanHome fun(teamID: integer, army: SimpleAIArmy, alarm: SimpleAIAlarm?)
+	---@field LineUp fun(wave: SimpleAIGroup, dirX: number, dirZ: number, isAttack: boolean?): integer[] gives its members their own places across that direction; those that have got one
 	---@field VisitArmyUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
 	---@field LeaveGroup fun(unitID: integer)
 	---@field RejoinGroup fun(unitID: integer, unitDefID: integer, group: SimpleAIGroup, wasAhead: boolean): boolean of a unit back from its repair, at a forward point or at home; false when the group is over
@@ -103,7 +104,7 @@ return function(allyTeamOf)
 	---@field OpenFront fun(teamID: integer, army: SimpleAIArmy, alarm: SimpleAIAlarm?): SimpleAIGroup? those that wait at the forward point, nil while nobody may wait there
 	---@field IsLost fun(army: SimpleAIArmy, wave: SimpleAIGroup, x: number, z: number): boolean so far from its wave that home is nearer
 	---@field WaveNear fun(army: SimpleAIArmy, unitDefID: integer, x: number, z: number): SimpleAIGroup? that a unit without one may join
-	---@field ReactInContact fun(frame: integer) once per frame, only with ai.reactsInContact: waves that meet enemies look at their odds after a scan
+	---@field ReactInContact fun(frame: integer) once per frame: waves that meet enemies look at their odds after a scan, and those in a line whether they go
 	---@field WaitingGroup fun(teamID: integer): SimpleAIGroup? the wave that waits for its repair where it won a fight, with the dial `fieldMend`
 	--- repair.lua
 	---@field RepairPlace fun(teamID: integer): number, number, integer? x, z, the turret for construction there
@@ -138,6 +139,7 @@ return function(allyTeamOf)
 	--- places.lua
 	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?, at: (SimpleAIPlace|SimpleAIPost)?): boolean, boolean?, number?, number?, integer? is an order given, one to build, its x, z, facing
 	---@field GunPost fun(teamID: integer, unitID: integer, frontGun: integer?, cheapGun: integer?): SimpleAIPost? for a builder with these gun turrets
+	---@field FirstGunPost fun(teamID: integer, unitID: integer, gunDefID: integer): SimpleAIPost? for this gun turret, nil when the base has one or one is on its way there
 	---@field OutpostPost fun(teamID: integer, unitID: integer, gunDefID: integer, extractor: SimpleAIPlace?): SimpleAIPost? on the enemy's side of that extractor, or of the nearest own one far from the base that should have a gun; nil for none, with the dial `outposts`
 	---@field NanoFactory fun(teamID: integer, most: integer): integer? the factory beside which the next turret for construction belongs, nil when all have `most`
 	---@field ClosePost fun(post: SimpleAIPlace|SimpleAIPost) no builder looks for a place there for a while
@@ -199,7 +201,6 @@ return function(allyTeamOf)
 		allyCommanders = {}, ---@type table<integer, integer> allyTeamID -> commanders alive, of every ally team
 		harvesting = false, ---@type boolean some team played here has units that go for wrecks, if only bots
 		lastStarted = 0, ---@type integer builderID of the last building that was started
-		reactsInContact = false, ---@type boolean the gadget calls ReactInContact, see FAST in waves.lua
 
 		-- frame budget
 		queriesLeft = 0, ---@type number engine queries that searches may still make in this frame before builders wait

@@ -56,9 +56,10 @@ return function(ai)
 		OUTPOST_REACH = 1500, -- from the builder to such an extractor
 	}
 
-	-- A gun turret before an extractor outside of the base, as many as the dial `outposts` says: not before the team has so
-	-- many EXTRACTORS, at so much DISTANCE from it towards the enemy, between LEAST and MOST, and so much of the way AHEAD.
-	local OUTPOST = { EXTRACTORS = 6, DISTANCE = 200, LEAST = 140, MOST = 330, AHEAD = 0.4 } ---@type table<string, number>
+	-- A gun turret before an extractor outside of the base, as many as the dial `outposts` says: before the team has so many
+	-- EXTRACTORS only where one was lost, at so much DISTANCE from it towards the enemy, between LEAST and MOST, and so much
+	-- of the way AHEAD.
+	local OUTPOST = { EXTRACTORS = 16, DISTANCE = 200, LEAST = 140, MOST = 330, AHEAD = 0.4 } ---@type table<string, number>
 
 	-- Turrets for construction reach a factory from SLACK less than their build distance. EACH = false: only the main factory
 	-- gets any. IN_REACH = false: one may also stand out of reach of its factory.
@@ -801,6 +802,19 @@ return function(ai)
 		return extractor and { kind = "outpost", x = extractor.x, z = extractor.z, defID = cheapGun } or nil
 	end
 
+	-- The post for that gun turret when the base has none, none of them on its way either.
+	---@param gunDefID integer
+	---@return SimpleAIPost?
+	function ai.FirstGunPost(teamID, unitID, gunDefID)
+		local base = BaseOf(teamID)
+		CollectGuns(teamID)
+		if not base or GunsNear(base.x, base.z, POST.AROUND_RADIUS) > 0 then
+			return nil
+		end
+		local post = ai.GunPost(teamID, unitID, gunDefID, gunDefID)
+		return post and post.kind ~= "outpost" and post or nil
+	end
+
 	local function ListOf(defs)
 		local list = {} ---@type integer[] the order does not matter
 		for unitDefID in pairs(defs) do
@@ -832,13 +846,13 @@ return function(ai)
 	end
 
 	-- The given extractor of the team, or the nearest one to the builder that should have a gun: one that has none near it, of
-	-- as many as the dial says, and any where the side lost one before.
+	-- as many as the dial says once the team has enough of them, and any where the side lost one before.
 	---@param extractor SimpleAIPlace?
 	---@return SimpleAIPost?
 	function ai.OutpostPost(teamID, unitID, gunDefID, extractor)
 		local builderDefID = spGetUnitDefID(unitID) --[[@as integer]]
 		local share, base = ai.levelOf[teamID].outposts, BaseOf(teamID) ---@type number, SimpleAIBase?
-		local mayHave = share > 0 and teams[teamID].extractors >= OUTPOST.EXTRACTORS and not isCommander[builderDefID]
+		local mayHave = share > 0 and not isCommander[builderDefID]
 		if not (base and mayHave) then
 			return nil
 		end
@@ -852,7 +866,7 @@ return function(ai)
 				open[#open + 1] = GunsNear(site.x, site.z, POST.GUARDED_RADIUS) == 0 and site or nil
 			end
 		end
-		local isFull = outer - #open >= share * outer
+		local isFull = outer - #open >= share * outer or teams[teamID].extractors < OUTPOST.EXTRACTORS
 		local x, _, z = spGetUnitPosition(unitID)
 		---@cast x number
 		---@cast z number

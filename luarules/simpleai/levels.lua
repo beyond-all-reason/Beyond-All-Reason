@@ -21,8 +21,10 @@ return function(ai)
 		-- Share of the metal spots per living team that it takes.
 		extractors = { easy = 0.25, normal = 1, hard = math.huge },
 		-- Metal per second for each construction turret, and how many it wants for each factory at least.
-		nano = { easy = 20, normal = 10, hard = 9 },
+		nano = { easy = 20, normal = 12, hard = 12 },
 		nanoPerFactory = { easy = 0, normal = 1, hard = 1 },
+		-- Metal per second from which on it wants any of these, 0 = at once. Before that extractors pay more.
+		nanoFrom = { easy = 20, normal = 20, hard = 20 },
 		-- Constructors at most that it may have more while metal spots are free.
 		expand = { easy = 0, normal = 1, hard = 3 },
 		-- Metal of its turrets for each metal of all the army units it has built, give or take 20%.
@@ -46,6 +48,8 @@ return function(ai)
 		-- Gun turrets around the main factory of a rich team, math.huge = no limit, and those that a poor one has as well.
 		baseTurrets = { easy = 5, normal = 6, hard = 8 },
 		leastTurrets = { easy = 0, normal = 4, hard = 4 },
+		-- Extractors with which a base without any gun turret gets a cheap one, whatever its army is worth, math.huge = never.
+		firstGun = { easy = 4, normal = 4, hard = 4 },
 		-- Gun turrets for each extractor far from the base, 0 = none.
 		outposts = { easy = 0.25, normal = 0.5, hard = 0.5 },
 		-- Metal in stock above half of the storage counts as income, spread over so many seconds, math.huge = none.
@@ -65,7 +69,7 @@ return function(ai)
 		-- Share of its health below which an army unit goes away for its repair, 0 = never.
 		mend = { easy = 0.2, normal = 0.3, hard = 0.7 },
 		-- The same while its wave is in contact with enemies. The lower one of both counts, 1 = always that of `mend`.
-		mendInFight = { easy = 1, normal = 1, hard = 0.4 },
+		mendInFight = { easy = 1, normal = 1, hard = 1 },
 		-- Share of its health below which a wave that won a fight waits there for its repair, 0 = never.
 		fieldMend = { easy = 0, normal = 0, hard = 0.8 },
 		-- How many times all known enemies the armies of a side must be to attack its base first, math.huge = never.
@@ -104,6 +108,8 @@ return function(ai)
 		siege = { easy = 0, normal = 0, hard = 1 },
 		-- 1 = members of one line stand side by side and the toughest ones before them, 0 = all go to the same place.
 		spread = { easy = 0, normal = 0, hard = 1 },
+		-- 1 = a wave forms a line out of reach of the enemies and attacks from there at once, 0 = each one goes by itself.
+		lineUp = { easy = 0, normal = 0, hard = 1 },
 		-- Strength of a wave for each strength known around it below which all of it leaves, 0 = never, only by `retreat`.
 		leave = { easy = 0, normal = 0, hard = 0.7 },
 		-- 1 = a wave marches around the range of known turrets.
@@ -125,7 +131,7 @@ return function(ai)
 		-- 1 = a team with a T2 factory gives a human ally without one a T2 constructor.
 		gift = { easy = 1, normal = 1, hard = 1 },
 		-- How many times all known enemy units the army of a team must be to go to T2 alone after one factory, 0 = never.
-		leadT2 = { easy = 0, normal = 0, hard = 2 },
+		leadT2 = { easy = 0, normal = 0, hard = 0 },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel
