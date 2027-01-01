@@ -30,19 +30,24 @@ end
 -- Reclaim is the one exception: which team took a feature's metal and energy only shows
 -- on the synced side, in the step a builder takes on it. So a small synced half counts it
 -- and leaves each team's running totals in a rules param, which the unsynced half reads
--- into its samples like the rest - still nothing through the network or the replay.
+-- into its samples like the rest - still nothing through the network or the replay. It
+-- also leaves what each team reclaimed over the engine's last income period, which the
+-- unsynced half takes out of the income.
 if gadgetHandler:IsSyncedCode() then
 	local spGetFeatureResources = Spring.GetFeatureResources
 	local spSetTeamRulesParam = Spring.SetTeamRulesParam
 	local spGetGameFrame = Spring.GetGameFrame
 	-- The unsynced half reads these for every team and gates them as it gates the rest.
 	local PRIVATE = { private = true }
+	-- The engine's income period, in frames: a team's income is what came in over the last one.
+	local INCOME_PERIOD = 30
 	-- [featureID] = what it held at the last reclaim step on it, and whose builder took it.
 	---@type table<integer, { team: integer, metal: number, energy: number, frame: integer }?>
 	local lastSeen = {}
-	-- [teamID] = { metal, energy } taken so far, and which of them changed since the params
-	-- were last set.
-	---@type table<integer, { metal: number, energy: number }?>
+	-- [teamID] = { metal, energy } taken so far, what they were as the last income period
+	-- closed (`metalAt`, `energyAt`) and what came in over it as last set (`metalRate`,
+	-- `energyRate`); and which teams' totals changed since the params were last set.
+	---@type table<integer, { metal: number, energy: number, metalAt: number, energyAt: number, metalRate: number?, energyRate: number? }?>
 	local reclaimed = {}
 	---@type table<integer, boolean>
 	local changed = {}
@@ -51,7 +56,7 @@ if gadgetHandler:IsSyncedCode() then
 		if metal <= 0 and energy <= 0 then
 			return
 		end
-		local r = reclaimed[teamID] or { metal = 0, energy = 0 }
+		local r = reclaimed[teamID] or { metal = 0, energy = 0, metalAt = 0, energyAt = 0 }
 		reclaimed[teamID] = r
 		r.metal = r.metal + math.max(0, metal)
 		r.energy = r.energy + math.max(0, energy)
@@ -101,20 +106,31 @@ if gadgetHandler:IsSyncedCode() then
 			local energy = Spring.GetTeamRulesParam(teamID, "teamStatsReclaimedEnergy")
 			metal, energy = tonumber(metal), tonumber(energy)
 			if metal or energy then
-				reclaimed[teamID] = { metal = metal or 0, energy = energy or 0 }
+				metal, energy = metal or 0, energy or 0
+				reclaimed[teamID] = { metal = metal, energy = energy, metalAt = metal, energyAt = energy }
 			end
 		end
 	end
 
-	function gadget:GameFrame(frame)
-		if frame % 30 ~= 0 or not next(changed) then
+	-- After the frame's steps, when the engine closes an income period: what was reclaimed
+	-- since the last one closed is the part of that period's income reclaim brought in. A step
+	-- is credited at the next step on its feature, a frame later, so this runs a frame behind
+	-- the engine's period: that shows only in the second a reclaim starts or stops.
+	function gadget:GameFramePost(frame)
+		if frame % INCOME_PERIOD ~= 0 then
 			return
 		end
-		for teamID in pairs(changed) do
-			local r = reclaimed[teamID]
-			if r then
+		for teamID, r in pairs(reclaimed) do
+			if changed[teamID] then
 				spSetTeamRulesParam(teamID, "teamStatsReclaimedMetal", r.metal, PRIVATE)
 				spSetTeamRulesParam(teamID, "teamStatsReclaimedEnergy", r.energy, PRIVATE)
+			end
+			local metal, energy = r.metal - r.metalAt, r.energy - r.energyAt
+			r.metalAt, r.energyAt = r.metal, r.energy
+			if metal ~= r.metalRate or energy ~= r.energyRate then
+				r.metalRate, r.energyRate = metal, energy
+				spSetTeamRulesParam(teamID, "teamStatsReclaimRateMetal", metal, PRIVATE)
+				spSetTeamRulesParam(teamID, "teamStatsReclaimRateEnergy", energy, PRIVATE)
 			end
 		end
 		changed = {}
@@ -338,6 +354,9 @@ local SAMPLED = {
 	-- What the team's builders took from wrecks, rocks and trees, from the synced half.
 	"metalReclaimed",
 	"energyReclaimed",
+	-- And per second right now, which the income above leaves out.
+	"metalReclaimIncome",
+	"energyReclaimIncome",
 	-- The wind is everyone's; every team's sample carries it, so a chart reads it off any.
 	"windSpeed",
 	-- So is the lava's height, on a lava map.
@@ -493,11 +512,7 @@ local KILLED_BY_LUA = Game.envDamageTypes and Game.envDamageTypes.KilledByLua
 -- (map_voidground). Both are losses to the map, as deep water is.
 local WATER_DAMAGE = Game.envDamageTypes and Game.envDamageTypes.Water
 local LAVA_MAP = BAR ~= nil and BAR.Lava ~= nil and BAR.Lava.isLavaMap == true
-local VOID_MAP
-do
-	local ok, mapinfo = pcall(VFS.Include, "mapinfo.lua")
-	VOID_MAP = ok and type(mapinfo) == "table" and mapinfo.voidwater == true
-end
+local VOID_MAP = BAR ~= nil and BAR.Lava ~= nil and BAR.Lava.isVoidWater == true
 
 ----------------------------------------------------------------
 -- Unit defs
@@ -705,6 +720,22 @@ for unitDefID, ud in pairs(UnitDefs) do
 			local list = defLostMilestones[unitDefID] or {}
 			list[#list + 1] = m
 			defLostMilestones[unitDefID] = list
+		end
+	end
+end
+
+-- A building the game swaps for an extractor and a turret once it is done, each of them costing
+-- what the building did: the turret carries the cost for all three.
+---@type table<integer, string?>
+local defSwapped = {}
+for unitDefID, ud in pairs(UnitDefs) do
+	local cp = ud.customParams
+	if cp.attached_con_turret and cp.attached_con_turret_mex then
+		local suffix = cp.isscavenger and "_scav" or ""
+		local mex = UnitDefNames[cp.attached_con_turret_mex .. suffix]
+		if mex and UnitDefNames[cp.attached_con_turret .. suffix] then
+			defSwapped[unitDefID], defSwapped[mex.id] = "building", "extractor"
+			defCost[mex.id] = 0
 		end
 	end
 end
@@ -1596,17 +1627,29 @@ end
 
 -- Fills `out` with every SAMPLED key for the team, as things stand right now: the
 -- counters from the tally, the economy and the conversion from the engine, and the
--- build power in use from the builders' rolling reading.
+-- build power in use from the builders' rolling reading. The engine's income holds the
+-- reclaim, which the synced half measures over the same period: it is taken out and kept
+-- apart.
 local function readLive(teamID, out)
 	local t = teams[teamID]
 	---@cast t -?
 	local cur, storage, _, income, expense = spGetTeamResources(teamID, "metal")
-	out.metalIncome = income or 0
+	income = income or 0
+	local reclaim = spGetTeamRulesParam(teamID, "teamStatsReclaimRateMetal") or 0
+	---@cast reclaim number
+	reclaim = math.max(0, math.min(income, reclaim))
+	out.metalIncome = income - reclaim
+	out.metalReclaimIncome = reclaim
 	out.metalExpense = expense or 0
 	out.metalCurrent = cur or 0
 	out.metalStorage = storage or 0
 	cur, storage, _, income, expense = spGetTeamResources(teamID, "energy")
-	out.energyIncome = income or 0
+	income = income or 0
+	local energyReclaim = spGetTeamRulesParam(teamID, "teamStatsReclaimRateEnergy") or 0
+	---@cast energyReclaim number
+	energyReclaim = math.max(0, math.min(income, energyReclaim))
+	out.energyIncome = income - energyReclaim
+	out.energyReclaimIncome = energyReclaim
 	out.energyExpense = expense or 0
 	out.energyCurrent = cur or 0
 	out.energyStorage = storage or 0
@@ -1703,7 +1746,7 @@ end
 function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 	addUnit(unitID, unitDefID, unitTeam)
 	local t = teams[unitTeam]
-	if t then
+	if t and not defSwapped[unitDefID] then
 		-- Built: the kind's total (a commander is no spending), and the type's.
 		local cost = defCost[unitDefID]
 		if not defIsCommander[unitDefID] then
@@ -1724,8 +1767,9 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 end
 
 function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
-	if finished[unitID] then
-		removeUnit(unitID)
+	removeUnit(unitID)
+	-- A synced gadget may already have destroyed it in its own UnitGiven.
+	if Spring.GetUnitIsDead(unitID) == false and not spGetUnitIsBeingBuilt(unitID) then
 		addUnit(unitID, unitDefID, newTeam)
 	end
 end
@@ -1818,6 +1862,19 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 			attackerDefID = attackerDefID or hitDef
 		end
 	end
+	-- Gone for what the game put in its place: evolved, or swapped for its parts, which names no attacker.
+	if
+		Spring.GetUnitRulesParam(unitID, "unit_evolved")
+		or (
+			defSwapped[unitDefID] == "building"
+			and finished[unitID]
+			and weaponDefID == KILLED_BY_LUA
+			and not attackerID
+		)
+	then
+		removeUnit(unitID)
+		return
+	end
 	-- What dealt it: a nuke, else the kind of unit that did.
 	local class = nukeWeapon[weaponDefID] and "nuke" or (attackerDefID and defStrikeClass[attackerDefID]) or "ground"
 	local value = defCost[unitDefID]
@@ -1869,7 +1926,9 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 				strikeLoss(unitTeam, unitDefID, value, attackerTeam, attackerDefID)
 			end
 		end
-		markMilestone(unitTeam, MILESTONE_BY_KEY.firstLoss, unitDefID, unitID)
+		if cause ~= "lostReclaimed" and value > 0 then
+			markMilestone(unitTeam, MILESTONE_BY_KEY.firstLoss, unitDefID, unitID)
+		end
 		if defIsCommander[unitDefID] then
 			victim.comLost = victim.comLost + 1
 		end
@@ -1951,20 +2010,22 @@ local function visible(teamID)
 	return allyOf[teamID] == spGetMyAllyTeamID()
 end
 
--- The team's milestones from `from` (1 by default) on, copied.
+-- The team's milestones from `from` (1 by default) on, copied. With the value, the share would
+-- tell what a team the viewer may not see is worth.
 local function copyMilestones(teamID, from)
 	local out = {}
 	local list = milestones[teamID]
 	from = from or 1
 	for i = from, #list do
 		local m = list[i]
+		local open = not m.victim or visible(m.victim)
 		out[i - from + 1] = {
 			key = m.key,
 			frame = m.frame,
 			unitDefID = m.unitDefID,
 			unitID = m.unitID,
 			value = m.value,
-			share = m.share,
+			share = open and m.share or nil,
 			count = m.count,
 			cause = m.cause,
 			side = m.side,
@@ -2131,6 +2192,10 @@ local session = math.random(1, 1000000000)
 -- Each team's table of live values for LuaUI, filled again every hand-over.
 ---@type table<integer, table>
 local liveOut = {}
+-- The view last served, and [teamID] = the first sample of its history still to go over. One table
+-- for both: the main chunk is close to Lua's 200 locals.
+---@type { view: string|integer|nil, wanted: table<integer, integer?> }
+local handover = { view = nil, wanted = {} }
 
 -- LuaUI takes part by registering globals (luaui/Widgets/api_teamstats.lua holds them
 -- for every widget): `TeamStatsLive(all, frame)` is handed the live values of every
@@ -2147,6 +2212,12 @@ local liveOut = {}
 -- of the last every time it takes a unit. Any other receiver is handed every team's all of
 -- them every time.
 local function liveForLuaUI(keeps)
+	-- The same rule as visible(): when the view changes, withheld shares may be shown, so all go over again.
+	local spec, fullView = spGetSpectatingState()
+	local view = (gameOver or (spec and fullView)) and "all" or spGetMyAllyTeamID()
+	if view ~= handover.view then
+		handover.view, mileSent = view, {}
+	end
 	local out = {}
 	for id in pairs(teams) do
 		if visible(id) then
@@ -2171,6 +2242,26 @@ local function liveForLuaUI(keeps)
 		end
 	end
 	return out
+end
+
+-- A few teams a drawn frame: 240 samples, one team's hour, are 24000 values to copy into LuaUI.
+local function serveHistory()
+	if not Script.LuaUI("TeamStatsHistory") then
+		handover.wanted = {}
+		return
+	end
+	local wanted = handover.wanted
+	local left = 240
+	local teamID, from = next(wanted)
+	while teamID and left > 0 do
+		wanted[teamID] = nil
+		local h = historyForLuaUI(teamID, from)
+		if h then
+			left = left - #h.frames
+			Script.LuaUI.TeamStatsHistory(teamID, h)
+		end
+		teamID, from = next(wanted)
+	end
 end
 
 local function serveLuaUI(frame)
@@ -2201,10 +2292,7 @@ local function serveLuaUI(frame)
 		local wanted = Script.LuaUI.TeamStatsHistoryRequest()
 		if type(wanted) == "table" then
 			for teamID, from in pairs(wanted) do
-				local h = historyForLuaUI(teamID, from)
-				if h then
-					Script.LuaUI.TeamStatsHistory(teamID, h)
-				end
+				handover.wanted[teamID] = math.min(handover.wanted[teamID] or from, from)
 			end
 		end
 	end
@@ -2479,6 +2567,9 @@ local still = { frame = -1, since = nil, servedAt = nil, heard = false }
 
 ---@diagnostic disable-next-line: undefined-field
 function gadget:Update()
+	if next(handover.wanted) then
+		serveHistory()
+	end
 	local now = spGetTimer()
 	local frame = spGetGameFrame()
 	local heard = Script.LuaUI("TeamStatsLive") == true

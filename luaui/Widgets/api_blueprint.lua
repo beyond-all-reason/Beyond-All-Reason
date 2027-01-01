@@ -31,6 +31,7 @@ local mathSin = math.sin
 local mathCos = math.cos
 local mathPi = math.pi
 local tableInsert = table.insert
+local getFootprintSize = BAR.Utilities.GetFootprintSize
 
 -- types
 -- =====
@@ -279,12 +280,7 @@ local function getBuildingDimensions(unitDefID, facing)
 	if not unitDefID then
 		return 0, 0
 	end
-	local unitDef = UnitDefs[unitDefID]
-	if facing % 2 == 1 then
-		return SQUARE_SIZE * unitDef.zsize, SQUARE_SIZE * unitDef.xsize
-	else
-		return SQUARE_SIZE * unitDef.xsize, SQUARE_SIZE * unitDef.zsize
-	end
+	return getFootprintSize(UnitDefs[unitDefID], facing)
 end
 
 local function getUnitsBounds(units)
@@ -506,7 +502,7 @@ local function getBuildPositionsAround(blueprint, unitID)
 	local facing = SpringGetUnitBuildFacing(unitID)
 
 	local oxSize, ozSize = getBuildingDimensions(unitDefID, facing)
-	local xSize, zSize = getBlueprintDimensions(blueprint)
+	local xSize, zSize = getBlueprintDimensions(blueprint, blueprint.facing)
 
 	local ox, oy, oz = SpringGetUnitPosition(unitID)
 
@@ -545,18 +541,21 @@ local function createBuildings(blueprint, buildPositions)
 		local rotatedBlueprint = rotateBlueprint(blueprint, blueprint.facing + facing)
 
 		for _, bpu in ipairs(rotatedBlueprint.units) do
-			local x = pos[1] + bpu.position[1]
-			local z = pos[3] + bpu.position[3]
-			local y = Spring.GetGroundHeight(x, z)
-			local sx, sy, sz = Spring.Pos2BuildPos(bpu.unitDefID, x, y, z, bpu.facing)
+			-- a unit that is not in this game has none
+			if bpu.unitDefID then
+				local x = pos[1] + bpu.position[1]
+				local z = pos[3] + bpu.position[3]
+				local y = Spring.GetGroundHeight(x, z)
+				local sx, sy, sz = Spring.Pos2BuildPos(bpu.unitDefID, x, y, z, bpu.facing)
 
-			table.insert(allBuildings, {
-				blueprintUnitID = bpu.blueprintUnitID,
-				unitDefID = bpu.unitDefID,
-				position = { sx, sy, sz },
-				facing = bpu.facing,
-				originalName = bpu.originalName,
-			})
+				table.insert(allBuildings, {
+					blueprintUnitID = bpu.blueprintUnitID,
+					unitDefID = bpu.unitDefID,
+					position = { sx, sy, sz },
+					facing = bpu.facing,
+					originalName = bpu.originalName,
+				})
+			end
 		end
 	end
 	return allBuildings
@@ -587,8 +586,13 @@ local function placeBlueprint(blueprint, buildPositions, builders, isBuildSplit,
 	end
 end
 
--- instanceIDs[buildPositionKey] = { outline = { instanceID1, ...}, unit = { instanceID1, ...}, }
+-- instanceIDs[buildPositionKey] = { outline = { instanceID1, ...}, unit = { instanceID1, ...}, buildings = { ... } }
 local instanceIDs = {}
+
+-- The placed buildings for the build squares widget (gui_buildsquare_gl4 draws them as a single building's
+-- preview, these outlines are left out then): { unitDefID, x, y, z, facing, buildable, valid } per
+-- building, in the build positions' order, rebuilt after the instances change
+local previewBuildings = { list = {}, dirty = true }
 
 local function clearInstances()
 	if isHeadless then
@@ -603,6 +607,7 @@ local function clearInstances()
 	end
 
 	instanceIDs = {}
+	previewBuildings.dirty = true
 end
 
 local blockingColor = { 1.0, 0.0, 0.0, 1.0 }
@@ -615,7 +620,7 @@ local unbuildableColor = { 1.0, 1.0, 0.0, 1.0 }
 ---@param copyPosition Blueprint
 ---@param positionKey Blueprint
 local function createInstancesForPosition(blueprint, teamID, copyPosition, positionKey)
-	instanceIDs[positionKey] = { outline = {}, unit = {} }
+	instanceIDs[positionKey] = { outline = {}, unit = {}, buildings = {} }
 
 	local effectiveBlueprint = blueprint
 	if copyPosition[4] ~= nil then
@@ -643,6 +648,15 @@ local function createInstancesForPosition(blueprint, teamID, copyPosition, posit
 			else
 				color = unbuildableColor
 			end
+			tableInsert(instanceIDs[positionKey].buildings, {
+				unitDefID = unit.unitDefID,
+				x = sx,
+				y = sy,
+				z = sz,
+				facing = unit.facing,
+				buildable = activeBuilderBuildOptions[unit.unitDefID] ~= nil, -- (one they can't: as blocked)
+				valid = color == buildableColor, -- buildable, and its build test passed when placed
+			})
 
 			-- outline
 			local outlineInstanceID = pushElementInstance(outlineInstanceVBO, {
@@ -700,6 +714,7 @@ local function updateInstances(blueprint, buildPositions, teamID)
 
 		if not instanceIDs[positionKey] then
 			createInstancesForPosition(blueprint, teamID, copyPosition, positionKey)
+			previewBuildings.dirty = true
 		end
 	end
 
@@ -713,6 +728,7 @@ local function updateInstances(blueprint, buildPositions, teamID)
 				popElementInstance(outlineInstanceVBO, instanceID, true)
 			end
 			instanceIDs[positionKey] = nil
+			previewBuildings.dirty = true
 		end
 	end
 
@@ -720,7 +736,7 @@ local function updateInstances(blueprint, buildPositions, teamID)
 end
 
 local function drawOutlines()
-	if outlineInstanceVBO.usedElements == 0 or isHeadless then
+	if outlineInstanceVBO.usedElements == 0 or isHeadless or WG["buildsquare-gl4"] then
 		return
 	end
 
@@ -805,6 +821,30 @@ local function setBlueprintPositions(buildPositions)
 	updateInstances(activeBlueprint, activeBuildPositions, SpringGetMyTeamID())
 end
 
+---The placed blueprint's buildings, for the build squares widget (nil while none is placed).
+---@return { unitDefID: integer, x: number, y: number, z: number, facing: integer, buildable: boolean, valid: boolean }[]?
+local function getPreviewBuildings()
+	if not activeBlueprint or not activeBuildPositions then
+		return nil
+	end
+	local list = previewBuildings.list
+	if previewBuildings.dirty then
+		previewBuildings.dirty = false
+		local n = 0
+		for _, copyPosition in ipairs(activeBuildPositions) do
+			local position = instanceIDs[table.toString(copyPosition)]
+			for _, building in ipairs(position and position.buildings or {}) do
+				n = n + 1
+				list[n] = building
+			end
+		end
+		for i = n + 1, #list do
+			list[i] = nil
+		end
+	end
+	return list
+end
+
 local function calculateBuildPositions(blueprint, mode, ...)
 	return BUILD_MODES_HANDLERS[mode](blueprint, ...)
 end
@@ -858,7 +898,8 @@ end
 local function createBlueprintFromSerialized(serializedBlueprint)
 	-- This function contains logic to handle blueprints with units that are not
 	-- in the base game (e.g., Legion, experimental unit pack). It attempts to substitute
-	-- those units to a default faction (ARM) so that the blueprints can still be used.
+	-- those units with a faction that is in the game so that the blueprints can still be used;
+	-- originalName keeps the saved unit.
 	if not serializedBlueprint or not serializedBlueprint.units then
 		return nil
 	end
@@ -868,6 +909,7 @@ local function createBlueprintFromSerialized(serializedBlueprint)
 
 	for _, serializedUnit in ipairs(serializedBlueprint.units) do
 		local unitDefID = UnitDefNames[serializedUnit.unitName] and UnitDefNames[serializedUnit.unitName].id
+			or SubLogic.getAvailableEquivalentDefID(serializedUnit.unitName)
 		tableInsert(result.units, {
 			blueprintUnitID = WG.cmd_blueprint.nextBlueprintUnitID(),
 			position = serializedUnit.position,
@@ -940,6 +982,7 @@ function widget:Initialize()
 		getUnitsBounds = getUnitsBounds,
 		snapBlueprint = snapBlueprint,
 		placeBlueprint = placeBlueprint,
+		getPreviewBuildings = getPreviewBuildings,
 		BUILD_MODES = BUILD_MODES,
 		SQUARE_SIZE = SQUARE_SIZE,
 		BUILD_SQUARE_SIZE = BUILD_SQUARE_SIZE,

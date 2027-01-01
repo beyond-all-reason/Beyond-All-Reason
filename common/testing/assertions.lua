@@ -48,6 +48,9 @@ local function assertTablesEqual(table1, table2, margin, visited, path)
 			)
 		end
 	end
+
+	visited[table1] = nil
+	visited[table2] = nil
 end
 
 local depth = 0
@@ -66,6 +69,9 @@ local function assertSuccessBefore(seconds, frames, fn, errorMsg, depthOffset)
 			return
 		end
 		Test.waitFrames(frames)
+	end
+	if fn() then
+		return
 	end
 	depthOffset = (depthOffset or 0) + 2 + depth
 	-- Error instead of assert to get a proper error line position
@@ -99,15 +105,15 @@ local function assertThrowsMessage(fn, testMsg, errorMsg, depthOffset)
 	if isOk then
 		error(errorMsg or "assertThrowsMessage: didn't throw", depthOffset)
 	end
-	if not isOk and not type(result) == "string" then
+	if type(result) ~= "string" then
 		error(errorMsg or "assertThrowsMessage: error was not a string", depthOffset)
 	end
 	-- split "standard" error format
 	-- it's in the form: [string "LuaUI/tests/selftests/test_assertions.lua"]:17: error2
 	local match = result
-	local errorIndex = result:match('^%[string "[%p%a%s]*%"]:[%d]+:().*')
-	if errorIndex and errorIndex > 0 then
-		match = result:sub(errorIndex + 1)
+	local errorIndex = result:match('^%[string ".-"%]:%d+: ()')
+	if errorIndex then
+		match = result:sub(errorIndex)
 	end
 	if match ~= testMsg then
 		error(

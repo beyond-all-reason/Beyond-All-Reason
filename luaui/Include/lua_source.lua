@@ -99,13 +99,14 @@ local function readNumber(src, i)
 		or string.sub(src, i, i)
 end
 
--- The source as a flat list of { k = kind, s = text }; whitespace is dropped, since the
--- layout below decides all of it again.
+-- The source as a flat list of { k = kind, s = text, at = first byte, stop = last byte }; whitespace is dropped,
+-- since the layout below decides all of it again.
 local function tokenize(src)
 	local toks = {}
 	local i, n = 1, #src
 	while i <= n do
 		local c = string.sub(src, i, i)
+		local start, count = i, #toks
 		if string.find(c, "%s") then
 			i = i + 1
 		elseif string.sub(src, i, i + 1) == "--" then
@@ -142,6 +143,9 @@ local function tokenize(src)
 				or c
 			toks[#toks + 1] = { k = "op", s = s }
 			i = i + #s
+		end
+		if #toks > count then
+			toks[#toks].at, toks[#toks].stop = start, i - 1
 		end
 	end
 
@@ -254,7 +258,8 @@ end
 ---lexed as, so the caller can both break lines between parts and colour them. Kinds are
 ---`comment`, `string`, `number`, `keyword`, `call`, `name`, `op` and `punct`.
 ---@param src string
----@return table lines Each `{ depth = <indent levels>, parts = { { s = <text>, k = <kind> } } }`
+---@return table lines Each `{ depth = <indent levels>, parts = { { s = <text>, k = <kind> } }, at = <the byte its
+---first token starts at> }`
 function M.format(src)
 	local toks = tokenize(src)
 	markCalls(toks)
@@ -267,10 +272,11 @@ function M.format(src)
 	local paren = 0
 	local fnParen = {}
 	local fnPending = false
+	local lineAt -- where the line's first token starts in the source
 
 	local function flush()
 		if #parts > 0 then
-			lines[#lines + 1] = { depth = lineDepth, parts = parts }
+			lines[#lines + 1] = { depth = lineDepth, parts = parts, at = lineAt }
 			parts = {}
 		end
 		lineDepth = depth
@@ -278,6 +284,9 @@ function M.format(src)
 	end
 
 	local function push(t)
+		if #parts == 0 then
+			lineAt = t.at
+		end
 		local kind = t.k
 		if t.call then
 			kind = "call"
@@ -304,7 +313,7 @@ function M.format(src)
 			-- A long comment carries its own line breaks; each becomes a line here.
 			for line in string.gmatch(s .. "\n", "([^\n]*)\n") do
 				if string.find(line, "%S") then
-					lines[#lines + 1] = { depth = depth, parts = commentParts(line) }
+					lines[#lines + 1] = { depth = depth, parts = commentParts(line), at = t.at }
 				end
 			end
 			lineDepth = depth
@@ -354,6 +363,91 @@ function M.format(src)
 		end
 	end
 	flush()
+
+	return lines
+end
+
+---Where a snippet stops compiling: the first byte of the token Lua's parser gave up at, and its message. Found as the
+---shortest run of whole tokens that fails with the whole snippet's message (the parser reads left to right, so every
+---longer run fails the same way); nil when it compiles.
+---@param src string
+---@param chunkname string?
+---@return integer? at
+---@return string? message
+function M.errorAt(src, chunkname)
+	local _, err = loadstring(src, chunkname)
+	if not err then
+		return nil
+	end
+	local toks = tokenize(src)
+	local lo, hi = 1, #toks
+	if hi == 0 then
+		return nil, err
+	end
+	while lo < hi do
+		local mid = math.floor((lo + hi) / 2)
+		local _, e = loadstring(string.sub(src, 1, toks[mid].stop), chunkname)
+		if e == err then
+			hi = mid
+		else
+			lo = mid + 1
+		end
+	end
+	return toks[lo].at, err
+end
+
+---Colours a snippet as it is written, its own line breaks and spacing kept, where format lays the
+---source out again: for examples already laid out by hand (the FlowUI2 guide's).
+---
+---Same kinds as format; the whitespace between parts comes as parts of kind `space`.
+---@param src string
+---@return table lines One per line of the source, each `{ { s = <text>, k = <kind> }, ... }`
+function M.highlight(src)
+	src = string.gsub(src, "\r\n?", "\n")
+	local toks = tokenize(src)
+	markCalls(toks)
+	local lines = { {} }
+
+	-- A part never spans lines: a long comment or string goes on line by line.
+	local function add(s, kind)
+		local from = 1
+		while true do
+			local nl = string.find(s, "\n", from, true)
+			local piece = string.sub(s, from, nl and (nl - 1) or #s)
+			if piece ~= "" then
+				local line = lines[#lines]
+				line[#line + 1] = { s = piece, k = kind }
+			end
+			if not nl then
+				return
+			end
+			lines[#lines + 1] = {}
+			from = nl + 1
+		end
+	end
+
+	local at = 1
+	for i = 1, #toks do
+		local t = toks[i] ---@type { k: string, s: string, call: boolean? }
+		-- Only whitespace lies between tokens, so the token is the first match from there.
+		local start = string.find(src, t.s, at, true)
+		if start then
+			if start > at then
+				add(string.sub(src, at, start - 1), "space")
+			end
+			local kind = t.k
+			if t.call then
+				kind = "call"
+			elseif kind == "op" and PUNCT[t.s] then
+				kind = "punct"
+			end
+			add(t.s, kind)
+			at = start + #t.s
+		end
+	end
+	if at <= #src then
+		add(string.sub(src, at), "space")
+	end
 
 	return lines
 end

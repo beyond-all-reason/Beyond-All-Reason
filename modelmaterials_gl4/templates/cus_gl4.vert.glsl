@@ -58,6 +58,12 @@ layout(std140, binding=1) readonly buffer UniformsBuffer {
 // Jammed units highlight (gui_jammed_units.lua): how long the tint fades in and out, in seconds
 #define JAMMED_FADE_SECONDS 0.3
 
+// Self-destruct pulse (gfx_selfd_unit_pulse.lua): pulses per second, as the order menu's button, faster at the end
+#define SELFD_PULSE_RATE 1.5
+#define SELFD_PULSE_RATE_FAST 3.0
+#define SELFD_FAST_SECONDS 3.0
+#define SELFD_STRENGTH_START 0.2 // the pulse this strong as the countdown starts, growing to all of it at the end
+
 %%GLOBAL_NAMESPACE%%
 
 %%VERTEX_GLOBAL_NAMESPACE%%
@@ -149,7 +155,7 @@ out Data {
 	//vec3 worldBitangent;
 	vec3 worldNormal_VS;
 
-	vec4 uvCoords; // .z contains unitID, .w the jammed highlight 0-1
+	vec4 uvCoords; // .z contains unitID, .w the jammed highlight 0-1, or 2-3 the self-destruct pulse 0-1
 	flat vec4 teamCol; // .a contains selectedness
 
 	// main light vector(s)
@@ -428,15 +434,14 @@ void GetModelSpaceVertex(in vec3 displacedPos, out vec4 msPosition, out vec3 msN
 
 				weights[bi] *= float(boneTx.trSc.w > 0.0);
 
-				// emulate boneTx * bposeInvTra * bposeTra * piecePos
-				vec4 txPiecePos = ApplyTransform(ApplyTransform(boneTx, ApplyTransform(bposeInvTra, bposeTra)), piecePos);
+				Transform skinTx = ApplyTransform(boneTx, ApplyTransform(bposeInvTra, bposeTra));
 
-				tx.trSc = vec4(0, 0, 0, 1); //nullify the transform part
+				vec4 txPiecePos = ApplyTransform(skinTx, piecePos);
 
-				// emulate boneTx * bposeInvTra * bposeTra * normal
-				vec3 txPieceNormal = ApplyTransform(ApplyTransform(boneTx, ApplyTransform(bposeInvTra, bposeTra)), normal);
-				vec3 txPieceTangent = ApplyTransform(ApplyTransform(boneTx, ApplyTransform(bposeInvTra, bposeTra)), safeTangent);
-				vec3 txPieceBitangent = ApplyTransform(ApplyTransform(boneTx, ApplyTransform(bposeInvTra, bposeTra)), safeBitangent);
+				// Rotation only: the vec3 ApplyTransform overload would add the bone's translation to the direction.
+				vec3 txPieceNormal = RotateByQuaternion(skinTx.quat, normal);
+				vec3 txPieceTangent = RotateByQuaternion(skinTx.quat, safeTangent);
+				vec3 txPieceBitangent = RotateByQuaternion(skinTx.quat, safeBitangent);
 
 				msPosition += txPiecePos    * weights[bi];
 				msNormal   += txPieceNormal * weights[bi];
@@ -630,9 +635,9 @@ void main(void)
 	pieceVertexPosOrig.w = modelPos.y / (max(1.0, UNITUNIFORMS.userDefined[2].w)); //11 is unit height
 
 	//gl_TexCoord[0] = gl_MultiTexCoord0;
-	uint teamIndex = (instData.z & 0x000000FFu); //leftmost ubyte is teamIndex
-	// 255 = no team (map features), a palette slot the engine never writes: it holds garbage
-	teamCol = (teamIndex == 255u) ? vec4(0.0) : teamColor[teamIndex];
+	uint teamIndex = (instData.z & 0x000007FFu); // palette index: teams, then custom colors from 256
+	// 2047 = no team (map features, team -1): cus_gl4.lua keeps that slot black
+	teamCol = teamColor[teamIndex];
 
 	// Pack selectedness into teamCol.a
 	teamCol.a = UNITUNIFORMS.userDefined[1].z;
@@ -643,6 +648,19 @@ void main(void)
 		float jammedSince = UNITUNIFORMS.userDefined[1].w;
 		float jammedFade = clamp((timeInfo.y - abs(jammedSince)) * (1.0 / JAMMED_FADE_SECONDS), 0.0, 1.0);
 		uvCoords.w = (jammedSince > 0.0) ? jammedFade : ((jammedSince < 0.0) ? (1.0 - jammedFade) : 0.0);
+
+		// Self-destruct pulse: userDefined[3].y (#13) holds the game frame the countdown ends on, 0 = none, and
+		// userDefined[3].w (#15) its length in seconds. Counted back from the end the rate can change without a jump,
+		// and the pulse peaks as the unit goes off.
+		float selfdEnd = UNITUNIFORMS.userDefined[3].y;
+		if (selfdEnd > 0.0) {
+			float selfdLeft = max(selfdEnd - simFrame, 0.0) / 30.0;
+			float selfdCycles = (selfdLeft < SELFD_FAST_SECONDS)
+				? selfdLeft * SELFD_PULSE_RATE_FAST
+				: SELFD_FAST_SECONDS * SELFD_PULSE_RATE_FAST + (selfdLeft - SELFD_FAST_SECONDS) * SELFD_PULSE_RATE;
+			float selfdDone = clamp(1.0 - selfdLeft / max(UNITUNIFORMS.userDefined[3].w, 0.001), 0.0, 1.0);
+			uvCoords.w = 2.0 + mix(SELFD_STRENGTH_START, 1.0, selfdDone) * (0.5 + 0.5 * cos(selfdCycles * 6.2831853));
+		}
 	#endif
 
 	#if (RENDERING_MODE != 2) //non-shadow pass

@@ -18,11 +18,12 @@ local mathAbs = math.abs
 local Settings = {}
 Settings.cursorSet = "icexuick"
 Settings.cursorSize = 100
-Settings.sizeMult = Spring.GetConfigFloat("cursorsize", 1)
 Settings.version = 6 -- just so it won't restore configdata on load if it differs format
 
 local force = true
 local autoCursorSize
+local pendingCursorDir ---@type string?
+local pendingCursorIndex = 0
 
 -- note: first entry should be icons inside base /anims folder
 local cursorSets = {}
@@ -56,6 +57,10 @@ end
 function widget:Initialize()
 	force = true
 	widget:ViewResize()
+	-- at game load this runs in the loading screen, where the rest costs nothing visible (in pregame it stutters)
+	while pendingCursorDir do
+		widget:Update(0)
+	end
 
 	WG.cursors = {}
 	WG.cursors.getcursor = function()
@@ -92,7 +97,8 @@ end
 ----------------------------
 -- load cursors
 
--- replaced right away; the rest is animated (~60 frames each, ~0.7 s for all) and replaced one per Update
+-- replaced right away; the rest is animated (~60 frames each, ~0.7 s for all) and replaced one per Update after a
+-- resize or cursor set change
 local immediateCursorNames = {
 	"cursornormal",
 	"uiresizev",
@@ -102,7 +108,6 @@ local immediateCursorNames = {
 	"uimove",
 }
 local deferredCursorNames = {
-	"cursorareaattack",
 	"cursorattack",
 	"cursorbuildbad",
 	"cursorbuildgood",
@@ -129,8 +134,6 @@ local deferredCursorNames = {
 	"cursorupgmex",
 	"cursorareamex",
 }
-local pendingCursorDir ---@type string?
-local pendingCursorIndex = 0
 
 local function replaceCursor(cursorDir, cursorName)
 	Spring.ReplaceMouseCursor(cursorName, cursorDir .. "/" .. cursorName, (cursorName == "cursornormal"))
@@ -196,10 +199,12 @@ end
 
 function widget:SetConfigData(data)
 	if data and type(data) == "table" and data.version then
-		if data.version < 6 and data.sizeMult then
+		-- the size moved to the engine config in version 6
+		if data.version < 6 and data.sizeMult and Spring.GetConfigFloat("cursorsize", 0) == 0 then
 			Spring.SetConfigFloat("cursorsize", data.sizeMult)
 		end
 		Settings = data
-		Settings.sizeMult = Spring.GetConfigFloat("cursorsize", 1)
+		Settings.version = 6
+		Settings.sizeMult = nil
 	end
 end

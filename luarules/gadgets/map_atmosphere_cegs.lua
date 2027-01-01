@@ -16,12 +16,6 @@ function gadget:GetInfo()
 	}
 end
 
-local enableGenericConfig = Spring.GetModOptions().mapatmospherics or "enabled"
-
---if VFS.FileExists("luarules/configs/Atmosphereconfigs/" .. Game.mapName .. ".lua") then
---elseif enableGenericConfig ~= "disabled" then
---end
-
 local currentMapname = Game.mapName:lower()
 local mapList = VFS.DirList("luarules/configs/Atmosphereconfigs/", "*.lua")
 
@@ -245,6 +239,9 @@ if not gadgetHandler:IsSyncedCode() then
 		sundir
 	)
 		--Spring.Echo("MapAtmosphereConfigSetSun", targetbrightness, transitionspeed, redlevel, greenlevel, bluelevel, sundir)
+		if GG.MapLightingActive then
+			return -- GG.MapLighting (api_map_lighting.lua) has the lighting
+		end
 		local transitionspeedpercented = transitionspeed * 0.000333
 		if not transition then
 			transition = 1

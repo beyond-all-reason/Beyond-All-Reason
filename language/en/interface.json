@@ -36,6 +36,12 @@
 				"reallyResign": "Are you sure you want to resign?",
 				"reallyResignSpectate": "Are you sure you want to resign and spectate?"
 			},
+			"save": {
+				"title": "Save game",
+				"cancel": "Cancel",
+				"replace": "Replace",
+				"exists": "A save with this name already exists."
+			},
 			"catchingUp": "Catching up",
 			"catchingUpTooltip": "Displays the catch-up progress\nGame time: %{gameTime}",
 			"commanderCount": "Commander Counter",
@@ -43,7 +49,6 @@
 			"tidalspeed": "Tidal Speed",
 			"tidalspeedTooltip": "Tidal (water) speed on this map (always constant)",
 			"windspeed": "Wind Speed",
-			"windspeedTooltip": "(small numbers are minimum and maximum)\nAverage wind speed on this map is %{avgWindValue}\nCurrent wind risk is %{riskWindValue} (percentage of time wind speed will be below 6)\n%{warnColor}It is better to build Solar Collectors when average\n%{warnColor}wind speed is below 5 (Armada) or 6 (Cortex)",
 			"wind": {
 				"nowind1": "No",
 				"nowind2": "wind"
@@ -54,6 +59,11 @@
 				"overflowing": "Overflowing",
 				"wastingMetal": "Wasting metal",
 				"wastingEnergy": "Wasting energy",
+				"metalStall": "Metal stall imminent",
+				"energyStall": "Energy stall imminent",
+				"overflowingTooltip": "%{resource} above your share slider is being sent to allies who still have storage room.\nSpend it or build more storage to keep it for yourself.",
+				"wastingTooltip": "Your whole team's %{resource} storage is full: what is produced on top of it is lost.\nSpend it or build more storage.",
+				"stallTooltip": "%{resource} is about to run out: your builders will slow down to what your income allows.\nSpend less or increase your income.",
 				"shareMetalTooltipTitle": "Metal Share Slider",
 				"shareMetalTooltip": "Share excess metal above this point with your team",
 				"shareEnergyTooltipTitle": "Energy Share Slider",
@@ -63,7 +73,13 @@
 				"expenseTooltip": "%{resource} spending (per second)",
 				"storageTooltip": "%{resource} storage",
 				"conversionTooltipTitle": "Energy Conversion Slider",
-				"conversionTooltip": "Excess energy above this point\nwill power your Energy Converters"
+				"conversionTooltip": "Excess energy above this point\nwill power your Energy Converters",
+				"converterUsageTooltipTitle": "Energy Converter Usage",
+				"converterUsageTooltip": "How much of your Energy Converters' capacity is in use.\nThey run on the energy above the conversion marker on the energy bar.",
+				"convertedMetalTooltipTitle": "Converted Metal",
+				"convertedMetalTooltip": "Metal your Energy Converters make (per second)",
+				"convertedEnergyTooltipTitle": "Converter Energy Use",
+				"convertedEnergyTooltip": "Energy your Energy Converters use (per second)"
 			},
 			"converter_usage": {
 				"defaultTooltipTitle": "Energy converter usage",
@@ -107,6 +123,8 @@
 			"aiName": "%{name} (AI)",
 			"aiPlaceMe": "Place me!",
 			"desynced": "desynced",
+			"take": "Take",
+			"skill": "Skill: %{skill}",
 			"chat": {
 				"needSupport": "I need unit support!",
 				"needMetal": "I need metal!",
@@ -149,7 +167,40 @@
 			"globalView": "Turn off Player View",
 			"playerViewTooltip": "Only view what the player can see",
 			"playerCamera": "Player Camera",
-			"playerCameraTooltip": "Follow player camera perspective and apply selections"
+			"playerCameraTooltip": "Follow player camera perspective and apply selections",
+			"spectator": "Spectator",
+			"replaySpeed": "Replay speed",
+			"replaySpeedTooltip": "Click or drag to set how fast the replay plays",
+			"skipPregame": "Skip pregame"
+		},
+		"cameraAnchors": {
+			"anchorSet": "Camera anchor set: %{anchor}"
+		},
+		"minimap": {
+			"resizeTitle": "Minimap Size",
+			"resizeTooltip": "Drag to resize the minimap",
+			"windTooltip": "Wind speed on this map ranges from %{minWindValue} to %{maxWindValue}\nAverage wind speed is %{avgWindValue}\nCurrent wind risk is %{riskWindValue} (percentage of time wind speed will be below 6)\n%{warnColor}It is better to build Solar Collectors when average\n%{warnColor}wind speed is below 5 (Armada) or 6 (Cortex)",
+			"lavaTitle": "Lava",
+			"lavaRiseIn": "The lava rises in %{time}",
+			"lavaSinkIn": "The lava sinks in %{time}",
+			"lavaRising": "The lava is rising, for another %{time}",
+			"lavaSinking": "The lava is sinking, for another %{time}",
+			"windAverage": "Average speed",
+			"windMinimum": "Minimum speed",
+			"windMaximum": "Maximum speed",
+			"windLow": "Time below 6",
+			"windAdvice": "Solar Collectors are better when the average\nwind speed is below 5 (Armada) or 6 (Cortex)"
+		},
+		"tooltip": {
+			"veryLow": "Very low",
+			"low": "Low",
+			"medium": "Medium",
+			"high": "High",
+			"veryHigh": "Very high",
+			"verySlow": "Very slow",
+			"slow": "Slow",
+			"fast": "Fast",
+			"veryFast": "Very fast"
 		},
 		"pip": {
 			"tooltip": "Toggle Picture-in-Picture",
@@ -159,7 +210,7 @@
 			"untrack": "Track selected units",
 			"view": "Limit to team view",
 			"unview": "View full map again",
-			"camera": "View selected player's camera",
+			"camera": "Follow a player's camera",
 			"uncamera": "Cancel camera tracking",
 			"move": "Move window",
 			"activity": "Briefly focus camera onto recently placed map markers",
@@ -171,8 +222,25 @@
 			"maximize": "Maximize\nALT+CLICK-DRAG to Move",
 			"worldminimize": "ALT+CLICK to Minimize PiP\nALT+CLICK-DRAG to Move PiP\nALT+SCROLL to zoom",
 			"worldmaximize": "ALT+CLICK Maximize PiP\nALT+CLICK-DRAG to Move PiP\nALT+SCROLL to zoom",
-			"help": "Zoom with ALT+scroll (configurable in Settings)\nMiddle-click to move the game camera\nMiddle-click (or ALT+leftmouse) drag to pan the camera",
-			"help_leftclick": "\nLeft-click moves the game camera when fully zoomed out\nZoom in to select units and give commands (or disable 'left click moves camera' in Settings)",
+			"controls": {
+				"title": "Controls",
+				"zoom": "Zoom",
+				"moveCamera": "Move the game camera there",
+				"moveCameraZoomedOut": "The same, while fully zoomed out",
+				"dragCameraZoomedOut": "Drag the game camera, while fully zoomed out",
+				"pan": "Pan the view",
+				"panZoomedIn": "Pan the view, while zoomed in",
+				"zoomNote": "Settings: 'require ALT to zoom' sets the zoom key.",
+				"leftClickNote": "Zoom in to select units and give orders,\nor switch off 'left click moves camera' in Settings.",
+				"keys": {
+					"scroll": "Scroll",
+					"altScroll": "Alt + Scroll",
+					"middleClick": "Middle-click",
+					"leftClick": "Left-click",
+					"middleDragOnly": "Middle-drag",
+					"middleDrag": "Middle-drag\nAlt + Left-drag"
+				}
+			},
 			"minimap_minimize": "Minimize minimap",
 			"minimap_maximize": "Maximize minimap",
 			"history": "Show the rewind timeline",
@@ -206,14 +274,40 @@
 			"category_production_descr": "Show production structures",
 			"buildmode_descr": "Enable unit production hotkeys",
 			"homePage": "Go back to main view",
+			"mainView": "Main view",
 			"nextPage": "Next page",
 			"previousPage": "Previous page",
+			"pageScroll": "Or scroll the mouse wheel over the build options",
 			"disabled": "%{textColor}%{unit} %{warnColor}(disabled)",
 			"nextBuilder": "Next Builder",
-			"areamex_tooltip": "Tip: Select this extractor twice to use area mex command"
+			"areamex_tooltip": "Tip: Select this extractor twice to use area mex command",
+			"all": "All",
+			"next": "Next",
+			"disabledShort": "Disabled",
+			"buildTab": "Build",
+			"blueprintsTab": "Blueprints",
+			"blueprint": "Blueprint %{index}",
+			"blueprintUnits": "%{count} buildings",
+			"blueprintCost": "Total cost: %{metal} metal, %{energy} energy",
+			"deleteBlueprint": "Delete blueprint",
+			"renameBlueprint": "Rename blueprint",
+			"renameBlueprintTooltip": "Type its name on its cell: Enter keeps it, Escape cancels",
+			"noBlueprintPicked": "Click a blueprint first",
+			"rename": "Rename",
+			"delete": "Delete",
+			"noBlueprints": "No blueprints saved yet",
+			"noBuildableBlueprints": "None of the saved blueprints can be built by these builders",
+			"queueBuilding": "In production",
+			"queueControls": "Left-click: add, right-click: remove (SHIFT: 5, CTRL: 20)\nDrag: reorder\nRight-drag or mouse wheel: scroll"
 		},
 		"orderMenu": {
-			"hotkeyTooltip": "%{highlightColor}%{hotkey}%{textColor} - %{tooltip}"
+			"hotkeyTooltip": "%{highlightColor}%{hotkey}%{textColor} - %{tooltip}",
+			"tapHotkeys": "Tap %{highlightColor}%{hotkey}%{textColor} quickly: %{taps}",
+			"tapCount": "%{count}x %{state}",
+			"areamexHotkey": "Press %{highlightColor}%{keys}%{textColor} for area mex: the metal extractor is picked first",
+			"moveState": "Move state",
+			"fireState": "Fire state",
+			"stateClicks": "Left-click: next state, right-click: previous state"
 		},
 		"idleBuilders": {
 			"name": "Idle Builders",
@@ -228,7 +322,28 @@
 			"ctrlclick": "CTRL + Click:   subtract from selection",
 			"rightclick": "Right-Click:   move to and select group",
 			"tooltip": "CTRL + 0-9 sets unit group for selected units.\nCTRL BACKQUOTE (~) remove units.",
-			"autogroupTooltip": "Auto Groups\nALT + 0-9 sets autogroup # for selected unit type(s).\nNewly built units get added to group# equal to their autogroup#.\nALT BACKQUOTE (~) remove units.\nView settings at: Settings/Interface/AutoGroup"
+			"autogroupTooltip": "Auto Groups\nALT + 0-9 sets autogroup # for selected unit type(s).\nNewly built units get added to group# equal to their autogroup#.\nALT BACKQUOTE (~) remove units.\nView settings at: Settings/Interface/AutoGroup",
+			"shortcuts": {
+				"select": "Select the group",
+				"add": "Add it to the selection",
+				"subtract": "Take it out of the selection",
+				"view": "Select it and move the camera there",
+				"set": "Put the selected units in a group",
+				"remove": "Take the selected units out of their group",
+				"autoSet": "Autogroup the selected unit types",
+				"autoRemove": "Stop autogrouping the selected unit types",
+				"autoNote": "New units of an autogrouped type join its group.\nSettings: Interface / AutoGroup"
+			},
+			"keys": {
+				"click": "Click",
+				"shiftClick": "Shift + Click",
+				"ctrlClick": "Ctrl + Click",
+				"rightClick": "Right-click",
+				"ctrlNumber": "Ctrl + 0-9",
+				"ctrlTilde": "Ctrl + ~",
+				"altNumber": "Alt + 0-9",
+				"altTilde": "Alt + ~"
+			}
 		},
 		"changelog": {
 			"title": "Changelog"
@@ -240,6 +355,9 @@
 			"victory": "Victory condition",
 			"defeat": "Defeat condition",
 			"summary": "Summary",
+			"missionID": "Mission ID: %{id}",
+			"unknownID": "unknown",
+			"noBriefing": "No additional briefing data found.",
 			"briefing": "Briefing"
 		},
 		"keybinds": {
@@ -482,6 +600,11 @@
 			"connectionattemptfrom": "%{textColor}Connection attempt from: %{name}",
 			"leftthegamenormal": "%{name} %{textColor}left the game %{textColor2}(normal quit)",
 			"leftthegametimeout": "%{name} %{textColor}left the game %{textColor2}(timeout)",
+			"noConnection": {
+				"mode": "no connection",
+				"prefix": "Not delivered:",
+				"message": "The connection to the game server is closed, so nobody will receive this message."
+			},
 			"moderation": {
 				"prefix": "Moderation:",
 				"blocked": "Words such as \"%{badWord}\" can be against the Code of Conduct if they are being used to abuse other players. Please take a moment to reevaluate your intentions. If your message was blocked in error, then you can send it again to bypass the filter."
@@ -499,7 +622,7 @@
 			"foldHint": "Click to fold.",
 			"timeInGame": "Time in game: %{time}",
 			"diedAt": "Died at %{time}",
-			"partOfTotal": "%{value}, %{share} of the %{total} of every team together",
+			"everyTeam": "Every team together",
 			"ofTotal": "(%{value} of %{total})",
 			"ofTotalUpgraded": "(%{value} of %{total}, %{upgraded} upgraded)",
 			"unitCount": "(%{count} units)",
@@ -677,6 +800,7 @@
 				"lostEco": "%{units} lost, worth %{value} metal: %{share} of its economy",
 				"lostMil": "%{units} lost, worth %{value} metal: %{share} of its military",
 				"lostAll": "%{units} lost, worth %{value} metal: %{share} of what it had",
+				"dealt": "%{units} destroyed, worth %{value} metal",
 				"dealtEco": "%{units} destroyed, worth %{value} metal: %{share} of their economy",
 				"dealtMil": "%{units} destroyed, worth %{value} metal: %{share} of their military",
 				"dealtAll": "%{units} destroyed, worth %{value} metal: %{share} of what they had",
@@ -795,6 +919,8 @@
 			"shortAggression": "Aggr.",
 			"shortActionsPerMinute": "APM",
 			"resourceIncome": "Income",
+			"resourceReclaimIncome": "Reclaim income",
+			"shortReclaimIncome": "Reclaim",
 			"resourceExpense": "Expense",
 			"resourceLevel": "Level",
 			"industry": "Industry",
@@ -867,11 +993,12 @@
 			"idleLabs": "Factories",
 			"shortIdleLabs": "Labs",
 			"report": {
-				"built": "Built %{count}, worth %{value}",
-				"lost": "Lost %{count} to enemies, worth %{value}",
-				"killed": "Destroyed %{value} of the enemy's",
-				"paid": "%{times} times the value built of it",
-				"damage": "Dealt %{value} damage",
+				"builtRow": "Built",
+				"lostRow": "Lost to enemies",
+				"killedRow": "Enemy value destroyed",
+				"paidRow": "Paid for itself",
+				"damageRow": "Damage dealt",
+				"worth": "%{count}, worth %{value}",
 				"builtValue": "Value built",
 				"more": "%{count} more types"
 			},
@@ -880,7 +1007,8 @@
 				"buildPowerUse": "How much of the team's build power was at work, over the game.",
 				"conversion": "How much of the team's energy conversion was running, over the game.",
 				"energyExpense": "Energy going out per second, over the game.",
-				"energyIncome": "Energy coming in per second, over the game.",
+				"energyIncome": "Energy coming in per second, over the game, reclaim left out.",
+				"energyReclaimIncome": "Energy reclaimed per second, over the game.",
 				"energyLevel": "How full the energy storage was, over the game.",
 				"energyStored": "Energy in storage, over the game.",
 				"frontLine": "How far out the side's army stood, over the game: 0% at its own start, 100% at the nearest enemy start.",
@@ -888,7 +1016,8 @@
 				"idleLabs": "Factories with nothing queued, over the game.",
 				"jammerCoverage": "How much of the map the side's radar jammers covered, over the game.",
 				"metalExpense": "Metal going out per second, over the game.",
-				"metalIncome": "Metal coming in per second, over the game.",
+				"metalIncome": "Metal coming in per second, over the game, reclaim left out.",
+				"metalReclaimIncome": "Metal reclaimed per second, over the game.",
 				"metalLevel": "How full the metal storage was, over the game.",
 				"metalStored": "Metal in storage, over the game.",
 				"radarCoverage": "How much of the map the side's radar covered, over the game.",
@@ -934,10 +1063,12 @@
 				"energyStored": "Energy in storage right now.",
 				"aggressionLevel": "Damage dealt for the resources gathered, on a scale where higher is more aggressive.",
 				"actionsPerMinute": "Commands given per minute of game time.",
-				"metalIncome": "Metal coming in per second right now.",
+				"metalIncome": "Metal coming in per second right now from extractors, converters and units. Reclaim is counted apart.",
+				"metalReclaimIncome": "Metal reclaimed per second right now from wrecks, rocks and other features. Not part of income.",
 				"metalExpense": "Metal going out per second right now.",
 				"metalLevel": "How full the metal storage is right now.",
-				"energyIncome": "Energy coming in per second right now.",
+				"energyIncome": "Energy coming in per second right now from generators and units. Reclaim is counted apart.",
+				"energyReclaimIncome": "Energy reclaimed per second right now from trees and other features. Not part of income.",
 				"energyExpense": "Energy going out per second right now.",
 				"energyLevel": "How full the energy storage is right now.",
 				"conversion": "How much of the team's energy conversion is running right now.",
@@ -968,10 +1099,21 @@
 		},
 		"reclaimInfo": {
 			"metal": "Metal: %{metal}",
-			"energy": "Energy: %{energy}"
+			"energy": "Energy: %{energy}",
+			"area": "Reclaim area",
+			"features": {
+				"one": "%{count} feature",
+				"other": "%{count} features"
+			},
+			"notReclaimable": "Cannot be reclaimed"
 		},
 		"prospector": {
-			"metalExtraction": "Metal extraction: %{amount}"
+			"metalExtraction": "Metal extraction: %{amount}",
+			"extraction": "Metal extraction"
+		},
+		"blastRadius": {
+			"selfDestruct": "SELF-D",
+			"explode": "EXPLODE"
 		},
 		"buildEstimate": {
 			"time": "ETA",
@@ -1054,7 +1196,38 @@
 			"range": "Range",
 			"default": "Default",
 			"reclaimableMetal": "Reclaimable Metal",
-			"reclaimableEnergy": "Reclaimable Energy"
+			"reclaimableEnergy": "Reclaimable Energy",
+			"metalSpots": "Metal spots",
+			"metalMap": "Metal map",
+			"spotMetal": "Metal from all spots",
+			"geoVents": "Geothermal vents",
+			"water": "Water",
+			"lava": "Lava",
+			"teams": "Teams",
+			"layout": "Line-up",
+			"freeForAll": "Free for all, %{count} teams",
+			"players": "Players",
+			"spectators": "Spectators",
+			"ai": "AI",
+			"income": "Income of %{name}",
+			"incomeHint": "Set in the lobby: this team gets this share of the metal and energy it would have made.",
+			"disabledUnits": "Units disabled",
+			"tweakEffects": "what it changed",
+			"addedUnit": "added",
+			"moreUnits": "and %{count} more units",
+			"copyRehost": "Copy for rehost",
+			"copied": "Copied",
+			"rehostTitle": "Rehost with these settings",
+			"info": "Info",
+			"lobbySettings": "Lobby settings",
+			"result": "Result",
+			"infoHint": "Facts about this game, read from the game, the map and how the teams were set up. None of it is a lobby setting.",
+			"lobbySettingsHint": "Chosen by the host in the lobby before the game. The ones not at their default are highlighted, with the default beside them; Copy for rehost copies those.",
+			"resultHint": "What this game's settings did, worked out from them. Not a setting itself: Copy for rehost leaves it out.",
+			"startBoxes": "Start boxes",
+			"failedLineHint": "Click to show the line the game stopped at.",
+			"failedAtLine": "Line %{line}: %{message}",
+			"rehostHint": "Copies this game's map and every changed setting, tweaks included, as lobby commands (!map, !bset). Paste them into the chat of a lobby you host, or of a skirmish, to play again with the same settings.\n\nNot included: teams, AIs and income bonuses."
 		},
 		"cmdlimiter": {
 			"forceresignwarning": "You queued too many buildings a few times, continue and you will get forcefully resigned.",
@@ -1063,8 +1236,6 @@
 		"raptors": {
 			"firstWave1": "The Raptors have arrived!",
 			"firstWave2": "Get ready to defend yourself!",
-			"airWave1": "Flying Raptors, incoming!",
-			"airWave2": "%{unitCount} Raptors!",
 			"queenIsAngry1": {
 				"one": "The Queen is here!",
 				"other": "The Queens are here!"
@@ -1080,11 +1251,9 @@
 			"raptorCount": "Raptors: %{count}",
 			"raptorKillCount": "Raptors Killed: %{count}",
 			"raptorPlayerAgression": "Player Aggression Level: %{count}",
-			"queenAngerWithGain": "Queen Hatch: %{anger}%% (+%{gain}%%/s)",
 			"queenAngerWithTech": "Queen Hatch: %{anger}%% (Evolution: %{techAnger}%%)",
 			"queenAngerBase": "Base: +%{value}%%/s",
 			"queenAngerAggression": "Player Aggression: +%{value}%%/s",
-			"queenAngerEco": "Economy: +%{value}%%/s",
 			"queenETA": {
 				"one": "Queen arrives in: %{time}.",
 				"other": "%{count} queens arrive in: %{time}"
@@ -1142,11 +1311,9 @@
 			"scavCount": "Scavs: %{count}",
 			"scavKillCount": "Scavs Killed: %{count}",
 			"scavPlayerAgression": "Player Aggression Level: %{count}",
-			"bossAngerWithGain": "Boss Anger: %{anger}%% (+%{gain}%%/s)",
 			"bossAngerWithTech": "Boss Anger: %{anger}%% (Tech: %{techAnger}%%)",
 			"bossAngerBase": "Base: +%{value}%%/s",
 			"bossAngerAggression": "Player Aggression: +%{value}%%/s",
-			"bossAngerEco": "Economy: +%{value}%%/s",
 			"bossETA": {
 				"one": "Boss arrives in: %{time}.",
 				"other": "%{count} bosses arrive in: %{time}"
@@ -1156,6 +1323,21 @@
 				"other": "Boss Healths: %{health}%%"
 			},
 			"bossesKilled": "Bosses Killed: %{nKilled}/%{nTotal}",
+			"bossHealShield": {
+				"one": "Boss Heal Shield is Active!",
+				"other": "Boss Heal Shields are Active!"
+			},
+			"bossHunger": "Boss Hunger",
+			"bossHunting": "Boss Hunting",
+			"bossFeeding": "Boss Feeding",
+			"bossOverheatActive": {
+				"one": "Boss is Overheated!",
+				"other": "Bosses are Overheated!"
+			},
+			"bossOverheatPercentage": {
+				"one": "Boss Overheat: %{value}%%",
+				"other": "Bosses Overheat: %{value}%%"
+			},
 			"bossResistantToList": {
 				"one": "Boss is resistant to:",
 				"other": "Bosses are resistant to:"
@@ -1169,8 +1351,8 @@
 				"other" : "Bosses Stagger: %{value}%%"
 			},
 			"gracePeriod": "Grace Period: %{time}",
-			"burrowCount": "Burrows: %{count}",
-			"burrowKillCount": "Burrows Killed: %{count}",
+			"burrowCount": "Active Beacons: %{count}",
+			"burrowKillCount": "Beacons Destroyed: %{count}",
 			"mode": "Mode: %{mode}",
 			"score": "Your Score: %{score}",
 			"difficulty": {
@@ -1280,6 +1462,16 @@
 			"unitRemoved": "Removed %{unit} from autogroups.",
 			"presetSelected": "Selected autogroup preset #%{presetNum}."
 		},
+		"statePrefs": {
+			"saved": "Saved for new units: %{unit}, %{state}: %{value}",
+			"removed": "No longer saved: %{unit}, %{state}",
+			"cleared": "Removed all saved states: %{unit}",
+			"stockpile": "Stockpile"
+		},
+		"autoquit": {
+			"countdown": "Automatically exiting in %{delay} seconds. Any mouse or keyboard input postpones it for %{postponedDelay} seconds.",
+			"quitting": "Exiting the game."
+		},
 		"moveAttackNotify": {
 			"underAttack": "%{unit} is being attacked!",
 			"cantMove": "%{unit}: Can't reach destination!"
@@ -1309,6 +1501,7 @@
 			"resumed": "%{name} has finished resuming",
 			"afk": "%{name} went idle",
 			"returned": "%{name} came back",
+			"standIn": "SimpleAI now plays for %{name}",
 			"warning": "You are idling, do something quick! (others are able to take over all your things soon)"
 		},
 		"ffaNoOwner": {
@@ -1317,7 +1510,22 @@
 			"reconnected": "No Owner Mode: Team %{team} reconnected"
 		},
 		"unitTotals": {
-			"totals": "%{titleColor}Units  %{textColor}%{units} / %{maxUnits}      %{titleColor}Total  %{textColor}%{totalUnits}"
+			"totals": "%{titleColor}Units  %{textColor}%{units} / %{maxUnits}      %{titleColor}Total  %{textColor}%{totalUnits}",
+			"units": "Units",
+			"total": "Total",
+			"unitsTooltip": "Your units, against the most you can have",
+			"totalTooltip": "All units in the game",
+			"totalNote": "Enemy units only count while in sight or on radar"
+		},
+		"displayInfo": {
+			"speed": "Game speed",
+			"speedTooltip": "How fast the game runs against real time (set to %{speed}x)",
+			"time": "Game time",
+			"timeTooltip": "Time since the game started",
+			"fps": "Frames per second",
+			"fpsTooltip": "How many frames your screen draws each second",
+			"clock": "Clock",
+			"clockTooltip": "Your local time"
 		},
 		"resolutionswitcher": {
 			"multidisplay": "Multi Display",
@@ -1385,6 +1593,7 @@
 			"enabledonly": "Enabled only",
 			"errorsonly": "Errors only",
 			"byorder": "By load order",
+			"bylayer": "By layer",
 			"total": "total",
 			"defaulton": "default enabled",
 			"defaultoff": "default disabled",
@@ -1405,8 +1614,53 @@
 			"enabledonlydesc": "Show only the widgets the config says to load - running or not - so what is off stays out of the way.",
 			"errorsonlydesc": "Show only the widgets that have raised an error this session - the ones tagged error - whether an error stopped them or they are running again.",
 			"byorderdesc": "Order the list the way the widgets load, which is the order their call-ins run in. Anything not running has no place in that order and follows at the end.",
+			"bylayerdesc": "Order the list by each widget's layer, lowest first, whether it is running or not. The layer decides where a widget loads: the lower, the sooner its call-ins run.",
 			"profilerdesc": "Show what each widget costs: processor time as a share of the frame, and memory allocated per second. Measuring it means timing every call-in of every widget, so this is only paid for while it is switched on.",
 			"byloaddesc": "Order the list by what each widget costs, heaviest first. The order stands still while the cursor is over the list, so nothing slides out from under a click, and catches up when the cursor leaves.",
+			"column": {
+				"cpu": "CPU",
+				"mem": "Mem",
+				"peak": "Peak",
+				"state": "On",
+				"order": "Order",
+				"layer": "Layer",
+				"name": "Name",
+				"desc": "Description",
+				"author": "Author",
+				"file": "File",
+				"users": "Used by",
+				"settings": "Settings"
+			},
+			"columnname": {
+				"cpu": "CPU",
+				"mem": "Memory",
+				"peak": "Peak CPU",
+				"state": "Switched on",
+				"order": "Load order",
+				"layer": "Layer",
+				"star": "Favorite",
+				"group": "Category",
+				"name": "Name",
+				"desc": "Description",
+				"author": "Author",
+				"file": "File",
+				"users": "Used by",
+				"settings": "Saved settings"
+			},
+			"columndesc": {
+				"cpu": "Processor time, as a share of the frame.",
+				"mem": "Memory allocated per second.",
+				"peak": "Highest CPU share in the last 30 seconds.",
+				"state": "Running, switched on but not running, or off.",
+				"order": "The order the widgets' call-ins run in.",
+				"layer": "Lower layers run sooner.",
+				"group": "By the start of the file name.",
+				"users": "Running widgets that use what this one provides.",
+				"settings": "Widgets that have saved settings."
+			},
+			"columnhint": "Click to sort, right-click for columns.",
+			"columnhintplain": "Right-click for columns.",
+			"resetcolumns": "Reset columns",
 			"reloaddesc": "Loads every widget again from disk, keeping what is switched on. The quickest way to pick up a widget you have just edited.",
 			"loadsetdesc": "Switches on every widget in the chosen set and switches off everything else, so the list ends up exactly as the set describes it.",
 			"order": "Load order",
@@ -1424,6 +1678,16 @@
 			"depsunchecked": "never check it is there",
 			"depswarn": "%{count} running widgets use what %{name} provides without checking it is there, so switching it off will most likely break them:",
 			"depswarnone": "A running widget uses what %{name} provides without checking it is there, so switching it off will most likely break it:",
+			"depsneededtitle": "Switch on what it uses?",
+			"depsneeded": "%{name} uses what %{list} provide without checking it is there, and they are off: on its own, %{name} will most likely break.",
+			"depsneededone": "%{name} uses what %{list} provides without checking it is there, and %{list} is off: on its own, %{name} will most likely break.",
+			"depsboth": "Switch both on",
+			"depsall": "Switch all on",
+			"depsonly": "Only this one",
+			"copyerrors": "Copy errors",
+			"copyerrorsdesc": "Copies everything this widget has raised this session to the clipboard, in full and with where it happened.",
+			"copiederrors": "Copied to the clipboard.",
+			"costgraph": "Processor time, the last 30 seconds",
 			"depscause": "%{key} comes from %{provider}, which is off",
 			"close": "Close",
 			"cleardatatitle": "Clear saved settings",
@@ -1477,6 +1741,10 @@
 			"resist": "Resist",
 			"immune": "Immune",
 			"exp": "Exp",
+			"bonusTitle": "Experience bonus",
+			"xpHealthTip": "+%{percent}% maximum health from its %{xp} experience.\nUnits gain experience by damaging and destroying enemies (more for those worth more than them); this bonus grows with it, up to +%{max}%.",
+			"xpDamageTip": "+%{percent}% damage per second from its %{xp} experience: its weapons reload faster.\nUnits gain experience by damaging and destroying enemies (more for those worth more than them); this bonus grows with it, up to +%{max}%.",
+			"bonusOtherTip": "+%{percent}% over its unit type's, from effects on this unit (not experience)",
 			"open": "Open",
 			"closed": "Closed",
 			"maxhp": "max HP",
@@ -1514,13 +1782,150 @@
 			"info": "Info",
 			"dmg": "Dmg",
 			"infinite": "infinite",
+			"infiniteShort": "INF",
 			"burst": "Burst",
 			"modifiers": "Modifiers",
 			"intercepts": "Intercepts",
 			"each": "each",
 			"dps": "DPS",
 			"persecond": "per second",
-			"totaldmg": "Total Dmg"
+			"totaldmg": "Total Dmg",
+			"buildPower": "Build power",
+			"speed": "Speed",
+			"sight": "Line of sight",
+			"radarRange": "Radar range",
+			"sonarRange": "Sonar range",
+			"jammerRange": "Radar jamming range",
+			"sonarJammerRange": "Sonar jamming range",
+			"seismicRange": "Seismic detection range",
+			"metalStorage": "Metal storage",
+			"energyStorage": "Energy storage",
+			"metalMake": "Metal production",
+			"energyMake": "Energy production",
+			"energyUse": "Energy upkeep",
+			"shieldPower": "Shield capacity",
+			"shieldRegen": "Shield regeneration per second",
+			"shieldRadius": "Shield radius",
+			"shieldCost": "Shield energy use per second",
+			"amphibious": "Amphibious",
+			"allTerrain": "All-terrain",
+			"builder": "Builder",
+			"empResistance": "EMP resistance",
+			"empImmune": "full",
+			"cloakMoving": "Cloak moving",
+			"canCapture": "Can capture",
+			"canResurrect": "Resurrects",
+			"transports": "Transports units",
+			"armored": "Armored",
+			"requires": "Requires",
+			"lightTransport": "Light transport",
+			"heavyTransport": "Heavy transport",
+			"underConstruction": "Under construction: %{percent}%",
+			"damage": "Damage",
+			"damagePerSecond": "Damage per second",
+			"damagePerShot": "Damage per shot",
+			"reloadTime": "Reload time",
+			"rangeLabel": "Range",
+			"areaOfEffect": "Area of effect",
+			"edgeEffectiveness": "Edge effectiveness",
+			"alphaDamage": "Alpha damage",
+			"damageFalloff": "Damage fall-off",
+			"paralyzeTime": "Paralyze time",
+			"stockpileTime": "Stockpile time",
+			"interceptRange": "Interception range",
+			"costToFire": "Cost to fire",
+			"damageModifiers": "Damage modifiers",
+			"modifierMore": "Deals %{percent}% more damage to them than to default armor",
+			"modifierLess": "Deals %{percent}% less damage to them than to default armor",
+			"armorClasses": {
+				"default": {
+					"name": "Default armor",
+					"description": "Units without a special armor class"
+				},
+				"standard": {
+					"name": "Standard armor",
+					"description": "Most land units and buildings"
+				},
+				"commanders": {
+					"name": "Commanders",
+					"description": "Commanders and decoy commanders"
+				},
+				"scavboss": {
+					"name": "Scavenger boss",
+					"description": "The Scavengers' boss commanders"
+				},
+				"crawlingbombs": {
+					"name": "Crawling bombs",
+					"description": "Bots that walk up to their target and explode"
+				},
+				"mines": {
+					"name": "Mines",
+					"description": "Land and naval mines"
+				},
+				"nanos": {
+					"name": "Construction turrets",
+					"description": "Stationary builders that assist and repair nearby"
+				},
+				"vtol": {
+					"name": "Aircraft",
+					"description": "Everything that flies"
+				},
+				"shields": {
+					"name": "Shields",
+					"description": "Plasma deflector shields"
+				},
+				"lboats": {
+					"name": "Light ships",
+					"description": "Scout boats, frigates, construction and support ships"
+				},
+				"hvyboats": {
+					"name": "Heavy ships",
+					"description": "Destroyers, cruisers, battleships, carriers and other large ships"
+				},
+				"subs": {
+					"name": "Submarines",
+					"description": "Submarines and other underwater units"
+				},
+				"raptor": {
+					"name": "Raptors",
+					"description": "Raptor creatures and their hives"
+				},
+				"raptorqueen": {
+					"name": "Raptor queen",
+					"description": "The Raptor queen"
+				}
+			},
+			"buildOptions": "Build options",
+			"buildOptionTooltip": "Click to see its stats",
+			"metalCost": "Metal cost",
+			"energyCost": "Energy cost",
+			"buildTime": "Build time",
+			"buildTimeTooltip": "The work it takes to build: a builder with 100 build power needs %{time}\n(the time is the build time over the build power)",
+			"sec": "sec",
+			"units": "units",
+			"rapidFire": "Rapid-fire",
+			"salvo": "Salvo %{count}",
+			"beam": "Beam",
+			"homing": "Homing",
+			"blast": "Blast",
+			"antiAir": "Anti-air",
+			"underwater": "Underwater",
+			"arcing": "Arcing",
+			"interceptor": "Interceptor",
+			"weaponTypes": {
+				"Cannon": "Cannon",
+				"BeamLaser": "Beam laser",
+				"LaserCannon": "Laser cannon",
+				"MissileLauncher": "Missile launcher",
+				"StarburstLauncher": "Vertical launcher",
+				"TorpedoLauncher": "Torpedo launcher",
+				"AircraftBomb": "Bomb",
+				"DGun": "Disintegrator",
+				"Flame": "Flamethrower",
+				"LightningCannon": "Lightning gun",
+				"EmgCannon": "Pulse cannon",
+				"Melee": "Melee"
+			}
 		},
 		"info": {
 			"selectedunits": "Selected units",
@@ -1581,7 +1986,53 @@
 			"shieldcapacity": "Shield capacity",
 			"shieldrange": "Shield range",
 			"shieldrechargerate": "Recharge rate",
-			"shieldrechargecost": "Recharge cost"
+			"shieldrechargecost": "Recharge cost",
+			"cellHowto": "Click: select, right click: remove\nMiddle click: view them (Ctrl: all of this type)",
+			"flows": {
+				"metal": "Metal per second",
+				"energy": "Energy per second",
+				"metalCost": "Metal cost",
+				"energyCost": "Energy cost",
+				"unit": "What it makes, less what it uses right now",
+				"selection": "What the selected units make, less what they use right now",
+				"def": "What it makes, less its upkeep",
+				"wind": "At the map's average wind, less its upkeep",
+				"tidal": "At the map's tidal strength, less its upkeep",
+				"converter": "Converting energy into metal at full capacity"
+			},
+			"tags": {
+				"buildpower": "Build power",
+				"dps": "Damage per second",
+				"emp": "Paralyze damage per second",
+				"range": "Weapon range",
+				"coverage": "Interception range",
+				"reload": "Reload time",
+				"shield": "Shield capacity",
+				"shieldRadius": "Shield radius",
+				"shieldRegen": "Shield recharge per second",
+				"radar": "Radar range",
+				"sonar": "Sonar range",
+				"jammer": "Radar jamming range",
+				"sonarJammer": "Sonar jamming range",
+				"speed": "Speed",
+				"sight": "Line of sight",
+				"metalStorage": "Metal storage",
+				"energyStorage": "Energy storage",
+				"stockpile": "Stockpiled",
+				"cloak": "Cloaking costs energy per second",
+				"cloakMoving": "Cloaking costs energy per second, standing still / moving",
+				"progress": "Under construction",
+				"conversion": "Converts energy into metal per second (energy : metal)",
+				"xpHealth": "Health gained from experience",
+				"xpDamage": "Damage per second gained from experience (its weapons reload faster)",
+				"stealth": "Stealthy: radar does not show it",
+				"amphib": "Amphibious",
+				"allTerrain": "All-terrain",
+				"capture": "Can capture units",
+				"resurrect": "Can resurrect wrecks",
+				"paralyzer": "Paralyzes what it hits",
+				"unload": "Click to unload"
+			}
 		},
 		"spectator_hud": {
 			"metalIncome_title": "Metal Income",
@@ -1681,7 +2132,7 @@
 				"author": "Author",
 				"preset": "Graphics Quality",
 				"display": "Display",
-				"resolution": "Resolution",
+				"resolution": "resolution",
 				"resolution_descr": "WARNING: sometimes freezes game engine in windowed mode",
 				"vsync": "VSync",
 				"vsync_descr": "Prevent vertical screen tearing. Note this can introduce slight lag. Try adaptive for less screen draw delay.",
@@ -1690,9 +2141,12 @@
 				"limitoffscreenfps": "Limit FPS when offscreen",
 				"limitoffscreenfps_descr": "Reduces fps when offscreen (by setting vsync to a high number)\n(for borderless window and fullscreen need engine not have focus)\nMakes your PC more responsive/cooler when you do stuff outside the game\nCamera movement will break idle mode",
 				"limitidlefps": "also limit when idle",
-				"limitidlefps_descr": "Reduces fps when idle for a minute (by setting vsync to a high number)\nCamera movement will break idle mode",
+				"limitidlefps_descr": "Reduces fps when idle for a while, 40 seconds by default (by setting vsync to a high number)\nCamera movement will break idle mode",
+				"limitidlefps_delay": "idle delay",
+				"limitidlefps_delay_descr": "How many seconds without any input or camera movement before the fps gets reduced",
 				"msaa": "Anti Aliasing",
 				"msaa_descr": "Enables multisample anti-aliasing. NOTE: Can be expensive!",
+				"msaa_amd_warning": "AMD graphics cards can become unstable or crash with Anti-Aliasing set above x2.",
 				"supersampling": "supersampling",
 				"supersampling_descr": "Enables supersampling anti-aliasing.\nNeeds anti-aliasing to be enabled.\n\nNOTE: Can be very expensive and can also make things look more blurry!",
 				"cas_sharpness": "Sharpness",
@@ -1706,6 +2160,8 @@
 				"sepiatone_shadeui": "affect the UI",
 				"cus": "Advanced Model Shading",
 				"cus_descr": "Enables: depth texture, looking damaged, lights that blink, environment lighting, moving tank tracks.",
+				"unitoutlines": "Unit outlines",
+				"unitoutlines_descr": "Draws a dark outline around all units, so they stand out more from dark or busy terrain.\nNeeds advanced model shading. Costs performance, more so with many units on screen.",
 				"darkenmap": "Darken map",
 				"darkenmap_descr": "Darkens the whole map (not the units)",
 				"advmapshading": "Advanced Map Shading",
@@ -1787,6 +2243,8 @@
 				"lighteffects_buildlights_descr": "Adds rotating construction builder lights to units",
 				"distortioneffects": "Distortion effects",
 				"distortioneffects_descr": "Add distortions to all kinds of explosions",
+				"distortioneffects_strength": "strength",
+				"distortioneffects_strength_descr": "Set how strongly heat haze, shockwaves and motion blur distort the view",
 				"dof": "Depth of Field",
 				"dof_descr": "Applies out of focus blur",
 				"dof_autofocus": "autofocus",
@@ -1908,7 +2366,7 @@
 				"camerapreserveangleonstart_descr": "Remember your custom camera angle between matches",
 				"camerashake": "shake",
 				"camerashake_descr": "Set the amount of camerashake on explosions",
-				"smoothingmode": "Smoothing Mode",
+				"smoothingmode": "smoothing Mode",
 				"smoothing_exponential": "Exponential Decay",
 				"smoothing_spring": "Spring Dampened",
 				"camerasmoothing": "smoothing",
@@ -1918,7 +2376,7 @@
 				"camerapanspeed_descr": "Smoothness of camera panning mode",
 				"cameramovespeed": "move speed",
 				"cameramovespeed_descr": "Smoothness of camera moving mode",
-				"mincamheight": "Limit camera zoom",
+				"mincamheight": "limit camera zoom",
 				"mincamheight_descr": "Limit the max amount the camera can zoom in\n\nHigher = camera can zoom in less",
 				"scrollspeed": "scroll zoom speed",
 				"invertmouse": "invert mouse",
@@ -1942,6 +2400,11 @@
 				"guitileopacity": "opacity",
 				"guishader": "blur",
 				"guishader_descr": "Blurs the world under every user interface element",
+				"supersample": "sharpness",
+				"supersample_descr": "Draws interface panels at twice the screen's pixels and scales them down: sharper unit pictures and icons, using more video memory.\nAuto does this on screens less than about 1600 pixels tall.",
+				"supersample_auto": "auto",
+				"supersample_off": "normal",
+				"supersample_2x": "sharp (2x)",
 				"guishaderintensity": "   intensity",
 				"font": "Font",
 				"font_descr": "Regular read friendly font used for text",
@@ -1990,22 +2453,12 @@
 				"minimappip_descr": "Have a picture-in-picture style camera minimap implementation",
 				"pip_altkeyzoom": "require ALT to zoom",
 				"pip_altkeyzoom_descr": "When enabled, scrolling over the minimap only zooms if ALT or middle mouse button is held. Otherwise scroll passes through to the game camera.",
-				"pip_commandfx": "command FX lines",
-				"pip_commandfx_descr": "Show brief fading lines when orders are given in the PIP minimap",
-				"pip_nanostreams": "nano streams",
-				"pip_nanostreams_descr": "Show lightweight animated nano streams for active builder tasks in PIP windows",
-				"pip_nanostream_usage": "reflect buildpower usage",
-				"pip_nanostream_usage_descr": "Scale nano stream width and opacity by the builder's current buildpower usage",
-				"pip_mapdrawings": "map drawing lines",
-				"pip_mapdrawings_descr": "Show temporary map drawing lines from non-spectator players in PIP windows",
-				"pip_mapdrawing_duration": "map drawing line duration",
-				"pip_mapdrawing_duration_descr": "Seconds before map drawing lines disappear from PIP windows",
 				"pip_history": "rewind history",
 				"pip_history_descr": "Record unit positions and events so PIP windows can be rewound with the timeline at their bottom edge",
+				"pip_minimapunits": "units on the corner minimap",
+				"pip_minimapunits_descr": "Show unit icons on the small overview map in a PIP corner, seen while following a player or hovering",
 				"pip_minimap_engine_fallback": "engine fallback",
 				"pip_minimap_engine_fallback_descr": "Use the engine minimap when fully zoomed out for better performance. The PIP takes over when you zoom in.",
-				"pip_engine_fallback_threshold": "engine fallback unit threshold",
-				"pip_engine_fallback_threshold_descr": "Unit count threshold before the engine minimap fallback activates. Lower values switch to the engine minimap sooner for better performance.",
 				"pip": "picture-in-picture",
 				"pip_descr": "Displays a floating camera minimap style window",
 				"pip2": "picture-in-picture 2",
@@ -2037,6 +2490,8 @@
 				"buildmenu_groupicon_descr": "Group icons in the buildmenu",
 				"buildmenu_radaricon": "radar icon",
 				"buildmenu_radaricon_descr": "Radar icons in the buildmenu",
+				"buildmenu_blueprints": "blueprints",
+				"buildmenu_blueprints_descr": "Blueprint tab in the buildmenu and blueprint commands in the ordermenu",
 				"ordermenu": "Ordermenu",
 				"ordermenu_colorize": "colorize",
 				"ordermenu_bottompos": "bottom position",
@@ -2086,10 +2541,12 @@
 				"systemprivacy_descr": "disallow other players to view your system specifications (in player list tooltip)\napplies to next game",
 				"mascot": "mascot",
 				"mascot_descr": "Shows a mascot on top of the playerlist",
-				"unittotals": "unit totals",
-				"unittotals_descr": "Show your unit totals on top of the playerlist",
-				"musicplayer": "music player",
-				"musicplayer_descr": "Show music player on top of playerlist",
+				"gameinfo": "Game info",
+				"gameinfo_descr": "Show the game time, game speed and fps",
+				"musicplayer": "Music player",
+				"musicplayer_descr": "Show the music player",
+				"unittotals": "Unit totals",
+				"unittotals_descr": "Show your unit totals",
 				"console": "Console",
 				"console_maxlines": "max chat lines",
 				"console_maxconsolelines": "max console lines",
@@ -2163,13 +2620,15 @@
 				"metalspots": "Metalspots",
 				"metalspots_descr": "Shows a circle around (unoccupied) metal spots with the amount of metal in it",
 				"metalspots_opacity": "opacity",
+				"metalspots_opacity_descr": "Set how visible the circles around metal spots are",
 				"metalspots_values": "show values",
 				"metalspots_values_descr": "Display metal values (during game)\nPre-gamestart or when in metalmap view (f4) this will always be shown\n\nNote that it's significantly more costly to draw the text values",
 				"metalspots_metalviewonly": "limit to F4 (metalmap) view",
-				"metalspots_metalviewonly_descr": "Limit display to only during pre-gamestart or when in metalmap view (f4)",
+				"metalspots_metalviewonly_descr": "Limit display of metal and geothermal spots to only during pre-gamestart or when in metalmap view (f4)",
 				"geospots": "Geothermals",
 				"geospots_descr": "Shows a circle around (unoccupied) geothermal spots",
 				"geospots_opacity": "opacity",
+				"geospots_opacity_descr": "Set how visible the circles around geothermal spots are",
 				"healthbars": "Health bars",
 				"healthbarsscale": "scale",
 				"healthbarsheight": "thickness",
@@ -2210,6 +2669,14 @@
 				"unitidlebuildericons_descr": "Shows a sleep icon above builder units that are idle.",
 				"unitfirestateicons": "Unit firing state icons",
 				"unitfirestateicons_descr": "Shows an icon above units that are either set on Hold fire or Defend.",
+				"unitfirestateicons_allholdfire": "all units on hold fire",
+				"unitfirestateicons_allholdfire_descr": "Shows the hold fire icon above every unit on Hold fire,\nnot only above the ones you set to it yourself.",
+				"unitrepeaticons": "Unit repeat icons",
+				"unitrepeaticons_descr": "Shows a repeat icon above units that have repeat enabled.",
+				"unitwaiticons": "Unit wait icons",
+				"unitwaiticons_descr": "Shows a wait icon above units that are waiting.",
+				"unitgroupnumber": "Unit group numbers",
+				"unitgroupnumber_descr": "Shows the control group number next to units that are in a group.",
 				"resurrectionhalos": "Resurrected unit halos",
 				"resurrectionhalos_descr": "Adds halos above resurrected units.",
 				"nametags_rank": "Commander name tag rank icon",
@@ -2259,21 +2726,21 @@
 				"attackrange_numrangesmult_descr": "Multiplier to the limit of max amount of units it will make attack ranges active for.",
 				"defrange": "Defense ranges",
 				"defrange_descr": "Displays ranges of defenses (Enemy and Ally)",
-				"defrange_allyair": "Ally Air",
+				"defrange_allyair": "ally Air",
 				"defrange_allyair_descr": "Show Range For Ally Air",
-				"defrange_allyground": "Ally Ground",
+				"defrange_allyground": "ally Ground",
 				"defrange_allyground_descr": "Show Range For Ally Ground, Water and Cannons",
-				"defrange_allynuke": "Ally Nuke",
+				"defrange_allynuke": "ally Nuke",
 				"defrange_allynuke_descr": "Show Range For Ally Anti-Nuke",
-				"defrange_allylrpc": "Ally LRPC",
+				"defrange_allylrpc": "ally LRPC",
 				"defrange_allylrpc_descr": "Show Range For Ally Long Range Plasma Cannon",
-				"defrange_enemyair": "Enemy Air",
+				"defrange_enemyair": "enemy Air",
 				"defrange_enemyair_descr": "Show Range For Enemy Air",
-				"defrange_enemyground": "Enemy Ground",
+				"defrange_enemyground": "enemy Ground",
 				"defrange_enemyground_descr": "Show Range For Enemy Ground, Water and Cannons",
-				"defrange_enemynuke": "Enemy Nuke",
+				"defrange_enemynuke": "enemy Nuke",
 				"defrange_enemynuke_descr": "Show Range For Enemy Anti-Nuke",
-				"defrange_enemylrpc": "Enemy LRPC",
+				"defrange_enemylrpc": "enemy LRPC",
 				"defrange_enemylrpc_descr": "Show Range For Enemy Long Range Plasma Cannon",
 				"antiranges": "Anti-nuke ranges",
 				"antiranges_descr": "Displays the range of anti-nuke coverage",
@@ -2294,7 +2761,7 @@
 				"networksmoothing": "Network smoothing",
 				"networksmoothing_descr": "Adds additional delay to assure smooth gameplay and stability\nDisable for increased responsiveness: if you have a quality network connection",
 				"autoquit": "Auto quit",
-				"autoquit_descr": "Automatically quits after the game ends.\n...unless the mouse has been moved within a few seconds.",
+				"autoquit_descr": "Automatically quits after the game ends.\n...unless there has been mouse or keyboard input within a few seconds.",
 				"quickstartsuggestions": "Auto-generate Quick Start suggestions",
 				"quickstartsuggestions_descr": "Automatically fill the pregame build queue with suggested structures when you choose a start position",
 				"smartselect_includebuildings": "Include structures in area-selection",
@@ -2359,6 +2826,8 @@
 				"windows_hideinterface_descr": "While a window such as Settings, Keys or Stats is open, hide the rest of the interface and block its input. The top bar menu buttons, chat, votes and the pause overlay stay.",
 				"devmode": "Developer UI",
 				"devmode_descr": "Toggle between how a developer or player see the UI",
+				"gamedevmode": "Dev mode",
+				"gamedevmode_descr": "Run this game in dev mode, as a $VERSION build does (reloads the UI; gadgets follow on /luarules reload).",
 				"customwidgets": "Allow custom widgets",
 				"customwidgets_descr": "enable loading of custom widgets (placed inside spring/luaui/widgets)",
 				"profiler": "Profiler",
@@ -2368,6 +2837,10 @@
 				"profiler_sort_by_load_descr": "Applies to both Widget Profiler and Gadget Profiler",
 				"profiler_averagetime": "time averaging",
 				"profiler_averagetime_descr": "The duration of averaging the time taken by each widget/gadget",
+				"flowui2guide": "FlowUI2 guide",
+				"flowui2guide_descr": "How FlowUI2 works and how a widget uses it, and every element with its name and call",
+				"flowui2livestate": "FlowUI2 live state",
+				"flowui2livestate_descr": "What FlowUI2 holds right now, over the running game: the HUD registry outlined on the screen, its caches, windows and lists",
 				"framegrapher": "Frame grapher",
 				"autocheat": "Auto enable cheats for $VERSION",
 				"autocheat_descr": "does: /cheat, /globallos, /godmode",
@@ -2435,7 +2908,7 @@
 				"buildinggridopacity": "opacity",
 				"spectator_hud": "Spectator HUD",
 				"spectator_hud_descr": "Enable/Disable Spectator HUD",
-				"spectator_hud_size": "Spectator HUD size on screen",
+				"spectator_hud_size": "size on screen",
 				"spectator_hud_config": "HUD mode",
 				"spectator_hud_config_descr": "Select spectator HUD mode",
 				"spectator_hud_config_basic": "Basic",
@@ -2476,11 +2949,11 @@
 				"squadSelection_mruSize": "Recent-squad cycle size",
 				"squadSelection_mruSize_descr": "How many recent squads the `squad_cycle_recent` action cycles through.",
 				"squadSelection_excludeConstructors": "Exclude constructors & commanders",
-				"squadSelection_excludeConstructors_descr": "When on, basic constructors and commanders are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")\nWarning: changing this rebuilds all squads.",
+				"squadSelection_excludeConstructors_descr": "When on, basic constructors and commanders are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")",
 				"squadSelection_excludeResurrectionUnits": "Exclude resurrection units",
-				"squadSelection_excludeResurrectionUnits_descr": "When on, resurrection units are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")\nWarning: changing this rebuilds all squads.",
+				"squadSelection_excludeResurrectionUnits_descr": "When on, resurrection units are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")",
 				"squadSelection_excludeCombatEngineers": "Exclude combat engineers",
-				"squadSelection_excludeCombatEngineers_descr": "When on, combat engineers are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")\nWarning: changing this rebuilds all squads.",
+				"squadSelection_excludeCombatEngineers_descr": "When on, combat engineers are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")",
 				"squadSelection_hullDisplayMode": "Squad hulls",
 				"squadSelection_hullDisplayMode_descr": "Convex hull outlines around squads; 'Manual squads only' excludes the automatic ones.",
 				"squadSelection_hullDisplayMode_opt1": "Off",
@@ -3248,7 +3721,7 @@
 			"reducewrecks": "Damage wrecks to heaps and destroy heaps",
 			"godmode": "Toggle enemy-team godmode control",
 			"godmodeally": "Toggle allied-team godmode control",
-			"playertoteam": "Move a player to a team",
+			"playertoteam": "(#playerID) [#teamID|spec] Move a player (you by default) to a team or to spectators",
 			"killteam": "Kill all units of a team",
 			"modmarker": "Place a moderator map marker",
 			"ruinblueprinttest": "[filename] Spawn a scav ruin blueprint test from a blueprint file name (without .lua)",
@@ -3272,15 +3745,15 @@
 			"freetextures": "Free selected cached CUS GL4 textures from VRAM",
 			"benchmark": "[unitDef1] [unitDef2] [count] ([extra1] [extra2]) Start/stop benchmark scenario command",
 			"fightertest": "Alias of benchmark: [unitDef1] [unitDef2] [count] ([extra1] [extra2])",
-			"buildiconslow": "([unitIndex]) Build static build icons slowly (debug helper)",
-			"buildiconanim": "Build animated build icons",
-			"buildiconanimslow": "([unitIndex]) Build animated build icons slowly",
+			"buildiconslow": "([unitIndex]) Build static build icons slowly (debug helper) (needs /cheat)",
+			"buildiconanim": "Build animated build icons (needs /cheat)",
+			"buildiconanimslow": "([unitIndex]) Build animated build icons slowly (needs /cheat)",
 			"profile": "([tick]) Start/stop LuaRules gadget profiler",
 			"kill_profiler": "Kill/cleanup LuaRules gadget profiler",
 			"synctest": "[arg1] [arg2] [arg3] [arg4] [arg5] [arg6] Run sync-test command with up to six arguments",
 			"setTestEndConditions": "Test helper: disable normal game-end gadgets and force test end-condition override",
 			"setTestReadyPlayers": "Test helper: set all players to ready state",
-			"unitcallinsgadget": "Toggle debug gadget for unit callins",
+			"unitcallinsgadget": "Toggle debug gadget for unit callins (needs /cheat or a replay)",
 			"volcano": "Toggle volcano pyroclastic system on/off",
 			"scumtextures": "Toggle raptor scum texture resolution",
 			"scumreloadshader": "Reload scum shader (currently stub/not implemented)",
@@ -3294,8 +3767,6 @@
 			"waterlevel": "[value] Adjust map water level offset",
 			"lavalevel": "Progress to the next lava tide (no args) or set a specific lava level: [level] ([speed] [dwellTime])",
 			"battleroyaledebug": "Reset battle royale radius to half start radius (debug)",
-			"HasRaptorEvent": "[0/1] Disable (0) or enable (1) LuaUI raptor event notifications",
-			"HasScavEvent": "[0/1] Disable (0) or enable (1) LuaUI scavenger event notifications",
 			"buildicon": "[unitDefName|all] (profile) (animFrames) Generate build icon(s) (needs /cheat)",
 			"buildicons": "Alias of buildicon: [unitDefName|all] (profile) (animFrames) (needs /cheat)",
 			"targetdrawteam": "[teamID] [0/1] Toggle target-line drawing for all units of a team",
@@ -3311,7 +3782,7 @@
 			"zombiekillall": "Kill all zombies",
 			"zombieclearallorders": "Clear all zombie orders",
 			"zombiedebug": "[0/1] Disable or enable zombie debug mode",
-			"zombiemode": "[basic|wraith|hydra|akumu|spidergeddon] Set zombie mode"
+			"zombiemode": "[basic|wraith|hydra|akumu] Set zombie mode"
 		}
 	},
 	"modoptions": {
@@ -4085,10 +4556,6 @@
 				"akumu": {
 					"name": "Akumu",
 					"desc": "Basic, Wraith, and Hydra combined."
-				},
-				"spidergeddon": {
-					"name": "Spidergeddon (LIMITED TIME)",
-					"desc": "A modified Akumu mode, but zombies resurrect as Spiders."
 				}
 			}
 		},
@@ -4120,13 +4587,9 @@
 			"name": "Changelog",
 			"desc": "Easy Tax v2 description."
 		},
-		"techsplit": {
-			"name": "Tech Split",
-			"desc": "Adds a new tier between T1 and T2 for bots and vehicles"
-		},
-		"techsplit_balance": {
-			"name": "Tech Split Balance Test",
-			"desc": "Adjusts the balance of units in the proposed tech split."
+		"beta_tractorbeam": {
+			"name": "Tractor beams",
+			"desc": "Experimental tractor beam transportation method"
 		},
 		"experimental_defend_firestate": {
 			"name": "Defend Combat Stance",
@@ -4229,6 +4692,10 @@
 		"debugcommands": {
 			"name": "Debug Commands",
 			"desc": "A pipe separated list of commands to execute at [gameframe]:luarules benchmark|100:forcequit..."
+		},
+		"ci_test_run": {
+			"name": "CI Test Run",
+			"desc": "The game is an automated test run, so test code may report its results"
 		},
 		"animationcleanup": {
 			"name": "Animation Cleanup",

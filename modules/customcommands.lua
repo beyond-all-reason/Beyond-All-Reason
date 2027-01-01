@@ -26,6 +26,7 @@ local gameCommands = {
 
 	AREA_MEX = 30100,
 	SELL_UNIT = 30101,
+	SHARE_UNIT = 30102,
 
 	CARRIER_SPAWN_ONOFF = 31200,
 	MORPH = 31210,
@@ -40,6 +41,13 @@ local gameCommands = {
 	WANT_CLOAK = 37382,
 	HOUND_WEAPON_TOGGLE = 37383, -- unused
 	SMART_TOGGLE = 37384,
+	WANTED_SPEED = 38825,
+
+	-- tractor beam transports
+	TRANSPORT_AREA_LOAD = 39751,
+	TRANSPORT_LOAD_UNIT = 39752,
+	TRANSPORT_LOAD_WAIT = 39753,
+
 	AREA_ATTACK_GROUND = 39954,
 
 	-- terraform
@@ -62,6 +70,7 @@ local importCommandsToObject = function(object)
 	end
 end
 
+local codeByID = {}
 for code, cmdID in pairs(gameCommands) do
 	if CMD[cmdID] then
 		Spring.Log("CMD", LOG.ERROR, "Duplicate command id: " .. code .. " " .. tostring(cmdID) .. "!")
@@ -69,6 +78,9 @@ for code, cmdID in pairs(gameCommands) do
 	if CMD[code] then
 		Spring.Log("CMD", LOG.ERROR, "Duplicate command code: " .. code .. " " .. tostring(cmdID) .. "!")
 	end
+	codeByID[cmdID] = code
+end
+for cmdID, code in pairs(codeByID) do
 	gameCommands[cmdID] = code
 end
 

@@ -42,6 +42,23 @@ local function rotateInv(dx, dz, angleDeg)
 	return dx * c - dz * s, dx * s + dz * c
 end
 
+-- The forward turn, the inverse of rotateInv: a positive angle turns +X toward
+-- +Z (clockwise on screen), the way every outline is drawn.
+local function rotate(dx, dz, angleDeg)
+	local rad = angleDeg * pi / 180
+	local c, s = cos(rad), sin(rad)
+	return dx * c - dz * s, dx * s + dz * c
+end
+
+-- Half-extents along X and Z of the box to walk for a turned shape: the (radius, radius *
+-- lengthScale) box rotated by angleDeg. Exact for a square, an upper bound for the other shapes.
+local function extent(radius, angleDeg, lengthScale)
+	local rad = (angleDeg or 0) * pi / 180
+	local c, s = abs(cos(rad)), abs(sin(rad))
+	local radZ = radius * (lengthScale or 1.0)
+	return radius * c + radZ * s, radius * s + radZ * c
+end
+
 local function isInside(dx, dz, radius, shape, angleDeg, lengthScale)
 	lengthScale = lengthScale or 1.0
 	angleDeg = angleDeg or 0
@@ -97,6 +114,8 @@ end
 
 return {
 	isInside = isInside,
+	extent = extent,
+	rotate = rotate,
 	rotateInv = rotateInv,
 	computeFalloff = computeFalloff,
 }

@@ -116,7 +116,7 @@ local SIMPLIFIED_CELL_THRESHOLD = 8192
 local MINIMUM_SCREEN_DIAMETER = 3.0
 local SIMPLIFIED_MINIMAP_ENABLED = true
 local MAX_MINIMAP_BUILDINGS = 16384
-local MAX_BATCH_CELLS = 262144
+local MAX_BATCH_CELLS = 32768 -- SIMPLIFIED_CELL_THRESHOLD detailed cells plus one quad per simplified preview
 local PREUNIT_PASS_ALPHA = 0.8 -- opacity multiplier of the base DrawWorldPreUnit pass
 local OVERLAY_PASS_ENABLED = true -- redraw the squares in DrawWorld (on top of units) so they stay faintly visible when covered
 local OVERLAY_PASS_ALPHA = 0.3 -- opacity multiplier of the DrawWorld overlay pass
@@ -127,23 +127,17 @@ local STATUS_RECLAIMABLE = 2
 local STATUS_OPEN = 3
 
 local STATUS_COLORS = {
-	[STATUS_BLOCKED] = { 1.0, 0.1, 0.3, 0.33 },
-	[STATUS_OCCUPIED] = { 0.75, 1.0, 0.15, 0.33 },
-	[STATUS_RECLAIMABLE] = { 0.40, 1.0, 0.20, 0.33 },
-	[STATUS_OPEN] = { 0.70, 0.90, 0.10, 0.33 },
+	[STATUS_BLOCKED] = { 0.8, 0.1, 0.3, 0.33 },
+	[STATUS_OCCUPIED] = { 0.55, 0.7, 0.2, 0.33 },
+	[STATUS_RECLAIMABLE] = { 0.3, 0.7, 0.30, 0.33 },
+	[STATUS_OPEN] = { 0.55, 0.65, 0.2, 0.33 },
 }
-local VALID_FOOTPRINT_COLOR = { 0.0, 1.0, 0.3, 0.37 }
--- local STATUS_OUTLINE_COLORS = {
--- 	[STATUS_BLOCKED]     = { 0.85, 0.05, 0.15, 0.5 },
--- 	[STATUS_OCCUPIED]    = { 0.18, 0.25, 0.02, 0.7 },
--- 	[STATUS_RECLAIMABLE] = { 0.60, 1.00, 0.33, 0.7 },
--- 	[STATUS_OPEN]        = { 0.85, 1.00, 0.50, 0.7 },
--- }
+local VALID_FOOTPRINT_COLOR = { 0.0, 0.85, 0.3, 0.37 }
 local STATUS_OUTLINE_COLORS = {
-	[STATUS_BLOCKED] = { 0.50, 0.05, 0.05, 0.4 },
-	[STATUS_OCCUPIED] = { 0.66, 0.15, 0.05, 0.4 },
-	[STATUS_RECLAIMABLE] = { 0.55, 0.20, 0.05, 0.4 },
-	[STATUS_OPEN] = { 0.30, 0.30, 0.05, 0.4 },
+	[STATUS_BLOCKED] = { 0.45, 0.05, 0.2, 0.4 },
+	[STATUS_OCCUPIED] = { 0.5, 0.15, 0.15, 0.4 },
+	[STATUS_RECLAIMABLE] = { 0.5, 0.20, 0.15, 0.4 },
+	[STATUS_OPEN] = { 0.25, 0.30, 0.15, 0.4 },
 }
 local VALID_FOOTPRINT_OUTLINE_COLOR = { 0.66, 1.00, 0.66, 0.45 }
 local INVALID_FOOTPRINT_BOUNDARY_COLOR = { 1.00, 0.15, 0.15, 0.4 }
@@ -214,6 +208,7 @@ local statusCheckTargetPhase = 0
 local orderedPreviewCaches = {}
 local pregameStatuses = {}
 local snapStatuses = {}
+local quickBuildStatuses = {}
 -- Queued build footprints of the selected units, hashed into map buckets so a preview only tests the footprints
 -- near it. Per-unit queues are re-read when their command count changes, a build command arrives, the selection
 -- changes or the periodic full refresh is due. Grouped in one table: the chunk is close to the 200 locals limit.
@@ -942,20 +937,22 @@ void main() {
 	v_queuedFootprintConflict = step(31.5, packedFootprintData);
 	v_mode = mode;
 	v_externalEdges = a_cellExtra.z;
-	// Merged blocks measure distances relative to the inset footprint, exactly like the simplified quad of the
-	// whole footprint would, so a fully placeable footprint looks identical to the simplified rendering.
+	// Merged blocks and simplified quads share one distance unit, so a fully placeable footprint looks identical to
+	// the simplified rendering. The unit is the average footprint side on both axes: rectangular footprints keep the
+	// same outline width on every side and circular corners.
 	vec2 quadUnits = vec2(1.0);
 	vec2 cellToUnit = vec2(1.0);
 	float simplifiedSizeScale = 1.0;
 	if (simplified || merged) {
 		vec2 footprintInsetSize = max(a_footprintSize * cellSize - 2.0 * cellInset, vec2(0.001));
+		float footprintUnit = (footprintInsetSize.x + footprintInsetSize.y) * 0.5;
 		// Corner radius and outline width grow with the footprint but with diminishing returns: unchanged at the
 		// reference size, scaled by (reference / footprint) ^ falloff elsewhere (falloff 0 = proportional, 1 = constant).
 		float referenceInsetSize = max(simplifiedReferenceCells * cellSize - 2.0 * cellInset, 0.001);
-		simplifiedSizeScale = pow(referenceInsetSize / min(footprintInsetSize.x, footprintInsetSize.y), simplifiedSizeFalloff);
+		simplifiedSizeScale = pow(referenceInsetSize / footprintUnit, simplifiedSizeFalloff);
+		quadUnits = insetQuadSize / footprintUnit;
 		if (merged) {
-			quadUnits = insetQuadSize / footprintInsetSize;
-			cellToUnit = (cellSize - 2.0 * cellInset) / footprintInsetSize;
+			cellToUnit = vec2((cellSize - 2.0 * cellInset) / footprintUnit);
 		}
 	}
 	v_quadUnits = quadUnits;
@@ -1034,10 +1031,10 @@ void main() {
 		0.5
 	);
 	float outlineWidth = 0.045 * mix(1.0, simplifiedOutlineScale * v_simplifiedSizeScale, simplifiedMix);
-	// Distances are measured in inset-quad units for cells and simplified quads (the quad is one unit) and in
-	// inset-footprint units for merged blocks (v_quadUnits = block size relative to the footprint), whose edges
-	// shared with a same-styled neighbour are ignored so adjacent blocks join seamlessly.
-	vec2 quadUnits = merged ? v_quadUnits : vec2(1.0);
+	// Distances are measured in inset-quad units for cells (the quad is one unit) and in average footprint sides for
+	// simplified quads and merged blocks (v_quadUnits = quad size in that unit). Merged block edges shared with a
+	// same-styled neighbour are ignored so adjacent blocks join seamlessly.
+	vec2 quadUnits = v_quadUnits;
 	vec2 quadPos = v_cellUV * quadUnits;
 	float distanceToEdge;
 	if (merged) {
@@ -1082,8 +1079,10 @@ void main() {
 			distanceToEdge = max(distanceToEdge, reflexDistance * v_cellToUnit.x);
 		}
 	} else {
-		vec2 cornerDistance = abs(v_cellUV - vec2(0.5)) - vec2(0.5 - scaledCornerRadius);
-		distanceToEdge = length(max(cornerDistance, 0.0)) - scaledCornerRadius;
+		// The rounding has to fit the short side of a narrow simplified quad.
+		float quadCornerRadius = min(scaledCornerRadius, min(quadUnits.x, quadUnits.y) * 0.5);
+		vec2 cornerDistance = abs(quadPos - quadUnits * 0.5) - (quadUnits * 0.5 - vec2(quadCornerRadius));
+		distanceToEdge = length(max(cornerDistance, 0.0)) - quadCornerRadius;
 	}
 	float antialiasWidth = fwidth(distanceToEdge);
 	float coverage = 1.0 - smoothstep(0.0, antialiasWidth, distanceToEdge);
@@ -1604,13 +1603,23 @@ local function buildMergedFootprintRects(rectData, statuses, footprint, queuedFo
 end
 
 -- Per-cell statuses for a placement the engine did not evaluate for us (pregame, extractor snap target).
-local function fillPredictedStatuses(statusList, unitDef, x, buildHeight, z, footprint, placementValid)
+local function fillPredictedStatuses(
+	statusList,
+	unitDef,
+	x,
+	buildHeight,
+	z,
+	footprint,
+	placementValid,
+	showObstructions
+)
+	local blocked = false
 	local statusIndex = 0
 	for zi = 0, footprint.zsize - 1 do
 		for xi = 0, footprint.xsize - 1 do
 			statusIndex = statusIndex + 1
 			local status = STATUS_BLOCKED
-			if placementValid then
+			if placementValid or showObstructions then
 				status = getPredictedCellStatus(
 					unitDef,
 					x + (xi - footprint.halfXsize) * SQUARE_SIZE,
@@ -1620,10 +1629,20 @@ local function fillPredictedStatuses(statusList, unitDef, x, buildHeight, z, foo
 				-- The engine accepted the order, so a cell the prediction calls blocked is really placeable
 				-- (e.g. an extractor upgrade over stackable / build-only yardmap squares).
 				if status == STATUS_BLOCKED then
-					status = STATUS_OPEN
+					if placementValid then
+						status = STATUS_OPEN
+					else
+						blocked = true
+					end
 				end
 			end
 			statusList[statusIndex] = status
+		end
+	end
+	-- Some placement restrictions have no identifiable blocking tile.
+	if showObstructions and not placementValid and not blocked then
+		for i = 1, statusIndex do
+			statusList[i] = STATUS_BLOCKED
 		end
 	end
 	for index = statusIndex + 1, #statusList do
@@ -1676,16 +1695,24 @@ local function getExtractorSnapPlacement(unitDefID, facing, footprint)
 	return x, z, snapStatuses
 end
 
-function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
+local function drawBuildSquare(unitDefID, x, z, facing, statuses, dragConflict)
 	--Spring.Echo("DrawBuildSquare called with unitDefID:", unitDefID, "x:", x, "z:", z, "facing:", facing, "statuses length:", #statuses)
 	local extendedCells, gameFrame, footprintStatusCheckPeriod, sequenceIndex, simplified = getEffectiveExtendedCells()
 	local footprint = getFootprintData(unitDefID, facing)
 	if not footprint then
 		return
 	end
-	local snapX, snapZ, snapCellStatuses = getExtractorSnapPlacement(unitDefID, facing, footprint)
-	if snapX then
-		x, z, statuses = snapX, snapZ, snapCellStatuses
+	if dragConflict == nil then
+		local snapX, snapZ, snapCellStatuses = getExtractorSnapPlacement(unitDefID, facing, footprint)
+		if snapX then
+			x, z, statuses = snapX, snapZ, snapCellStatuses
+		end
+	end
+	-- Never seen ground under a shroud (WG.shroud): building is refused there, and the squares say only
+	-- that. No statuses reads as blocked throughout; the cells around would show what stands there.
+	local shroud = WG.shroud
+	if shroud and shroud.active and shroud.isHidden(x, z) then
+		statuses, extendedCells = {}, 0
 	end
 	local footprintCellCount = footprint.cellCount
 	local footprintIsValid = true
@@ -1699,7 +1726,9 @@ function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 	local centerGridZ = math.floor(z / SQUARE_SIZE)
 	local placementX = centerGridX * SQUARE_SIZE
 	local placementZ = centerGridZ * SQUARE_SIZE
-	updateQueuedBuildFootprints(gameFrame)
+	if dragConflict == nil then
+		updateQueuedBuildFootprints(gameFrame)
+	end
 	local renderCache = orderedPreviewCaches[sequenceIndex]
 	local renderCacheMatches = renderCache ~= nil
 		and renderCache.unitDefID == unitDefID
@@ -1709,7 +1738,11 @@ function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 	-- The queued-footprint test is only repeated when the queues changed.
 	local queuedBuildRevision = queuedBuilds.revision
 	local queuedFootprintConflict
-	if renderCacheMatches and renderCache.conflictRevision == queuedBuildRevision then
+	if dragConflict ~= nil then
+		-- The dragger already checked the queues, excluding the orders being replaced.
+		queuedFootprintConflict = dragConflict
+		queuedBuildRevision = -1
+	elseif renderCacheMatches and renderCache.conflictRevision == queuedBuildRevision then
 		queuedFootprintConflict = renderCache.conflictValue
 	else
 		queuedFootprintConflict = hasQueuedBuildFootprintOverlap(footprint, placementX, placementZ)
@@ -2059,6 +2092,10 @@ function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 	)
 end
 
+function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
+	drawBuildSquare(unitDefID, x, z, facing, statuses)
+end
+
 local function collectPregameBuildSquare()
 	if spGetGameFrame() > 0 then
 		return
@@ -2102,6 +2139,67 @@ local function collectPregameBuildSquare()
 	fillPredictedStatuses(pregameStatuses, unitDef, x, buildHeight, z, footprint, placementValid)
 
 	widget:DrawBuildSquare(unitDefID, x, z, facing, pregameStatuses)
+end
+
+-- A placed blueprint's buildings (api_blueprint), drawn as single buildings' previews with predicted
+-- statuses (as the pregame one's). A new spot starts all open or all blocked (the blueprint's own build
+-- test); the spots are checked round the list, the new ones first, up to a cell budget per frame
+local blueprintSquares = { spots = {}, nextCheck = 1, budget = 0 }
+
+-- a spot's statuses predicted again (its cells off the frame's budget)
+function blueprintSquares.check(spot)
+	local b = spot.building
+	local unitDef = UnitDefs[b.unitDefID]
+	local footprint = getFootprintData(b.unitDefID, b.facing)
+	if unitDef and footprint then
+		local valid = b.buildable and spTestBuildOrder(b.unitDefID, b.x, b.y, b.z, b.facing) ~= 0
+		fillPredictedStatuses(spot.statuses, unitDef, b.x, b.y, b.z, footprint, valid)
+		blueprintSquares.budget = blueprintSquares.budget - footprint.cellCount
+	end
+end
+
+local function collectBlueprintBuildSquares()
+	local api = WG.api_blueprint
+	local buildings = api and api.getPreviewBuildings and api.getPreviewBuildings()
+	local count = buildings and #buildings or 0
+	if count == 0 then
+		return
+	end
+	local spots, firstNew = blueprintSquares.spots, nil
+	for i = 1, count do
+		local b, spot = buildings[i], spots[i]
+		if not spot then
+			spot = { statuses = {} }
+			spots[i] = spot
+		end
+		if spot.building ~= b then
+			spot.building = b
+			firstNew = firstNew or i
+			local footprint = getFootprintData(b.unitDefID, b.facing)
+			local cellCount = footprint and footprint.cellCount or 0
+			local statuses, status = spot.statuses, b.valid and STATUS_OPEN or STATUS_BLOCKED
+			for c = 1, cellCount do
+				statuses[c] = status
+			end
+			for c = cellCount + 1, #statuses do
+				statuses[c] = nil
+			end
+		end
+	end
+	local index, checked = firstNew or blueprintSquares.nextCheck, 0
+	blueprintSquares.budget = TARGET_STATUS_CELLS_PER_GAME_FRAME
+	while blueprintSquares.budget > 0 and checked < count do
+		if index > count then
+			index = 1
+		end
+		blueprintSquares.check(spots[index])
+		index, checked = index + 1, checked + 1
+	end
+	blueprintSquares.nextCheck = index
+	for i = 1, count do
+		local b = buildings[i]
+		widget:DrawBuildSquare(b.unitDefID, b.x, b.z, b.facing, spots[i].statuses)
+	end
 end
 
 local function rebuildBatchBuffer()
@@ -2313,9 +2411,65 @@ local function rebuildBatchBuffer()
 	end
 end
 
+-- Neither Quick Build nor dragging a blueprint sets an active engine build command.
+local function collectWidgetBuildSquare()
+	local dragger = WG.WaypointDragger ---@type table?
+	local cmd, spotValid, dragConflict
+	local overlaps ---@type BuildOrderSpec[]?
+	if dragger then
+		cmd, spotValid, dragConflict, overlaps = dragger.GetBuildPreview()
+	end
+	if not cmd then
+		local quickBuild = WG.QuickBuildExtractor
+		cmd = quickBuild and quickBuild.GetPreviewCommand()
+		dragConflict = nil
+	end
+	if not cmd then
+		return
+	end
+	local _, activeCmdID = spGetActiveCommand()
+	if activeCmdID and (activeCmdID < 0 or activeCmdID == CMD.RECLAIM) then
+		return
+	end
+	local unitDefID, x, y, z, facing = cmd[1], cmd[2], cmd[3], cmd[4], cmd[5]
+	local footprint = getFootprintData(unitDefID, facing)
+	local unitDef = UnitDefs[unitDefID]
+	if not footprint or not unitDef then
+		return
+	end
+	local placementValid = spTestBuildOrder(unitDefID, x, y, z, facing) ~= 0
+	fillPredictedStatuses(
+		quickBuildStatuses,
+		unitDef,
+		x,
+		y,
+		z,
+		footprint,
+		placementValid and spotValid ~= false,
+		spotValid == true and not placementValid
+	)
+	-- TestBuildOrder sees physical obstructions only. The dragger excludes the moving order by tag.
+	if overlaps then
+		for _, order in ipairs(overlaps) do
+			local other = getFootprintData(order[1], order[5])
+			local ox, oz = order[2], order[4]
+			local left = (ox - x) / SQUARE_SIZE + footprint.halfXsize - other.halfXsize
+			local top = (oz - z) / SQUARE_SIZE + footprint.halfZsize - other.halfZsize
+			for row = math.max(0, top), math.min(footprint.zsize, top + other.zsize) - 1 do
+				for col = math.max(0, left), math.min(footprint.xsize, left + other.xsize) - 1 do
+					quickBuildStatuses[row * footprint.xsize + col + 1] = STATUS_BLOCKED
+				end
+			end
+		end
+	end
+	drawBuildSquare(unitDefID, x, z, facing, quickBuildStatuses, dragConflict)
+end
+
 function widget:DrawWorldPreUnit()
 	local drawFrame = beginBuildSquareDrawFrame(spGetDrawFrame())
 	collectPregameBuildSquare()
+	collectBlueprintBuildSquares()
+	collectWidgetBuildSquare()
 	if collectedPreviewCount == 0 or collectedDrawFrame < drawFrame - 1 or collectedDrawFrame > drawFrame then
 		batchInstanceCount = 0
 		minimapInstanceCount = 0

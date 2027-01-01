@@ -19,9 +19,14 @@ end
 	- no longer has any units
 	- has no alive teams
 ]]
+
+local MESSAGE_CHECK_END = "gameEndChanged"
+local MESSAGE_PREGAME_HEARTBEAT = "pc" -- also read by game_draft_spawn_order
+local PREGAME_HEARTBEAT_INTERVAL = 3 -- in seconds
+
 if gadgetHandler:IsSyncedCode() then
 	local sharedDynamicAllianceVictory = Spring.GetModOptions().shareddynamicalliancevictory
-	local fixedallies = Spring.GetModOptions().fixedallies
+	local fixedallies = Spring.GetModOptions().fixedallies ---@as boolean
 
 	local gaiaTeamID = Spring.GetGaiaTeamID()
 	local gaiaAllyTeamID = select(6, Spring.GetTeamInfo(gaiaTeamID, false))
@@ -35,8 +40,7 @@ if gadgetHandler:IsSyncedCode() then
 	local allyteamList = Spring.GetAllyTeamList()
 	local teamList = Spring.GetTeamList()
 	for i = 1, #teamList do
-		local luaAI = Spring.GetTeamLuaAI(teamList[i])
-		if luaAI and (luaAI:find("Raptors") or luaAI:find("Scavengers")) then
+		if BAR.Utilities.IsPvETeam(teamList[i]) then
 			ignoredTeams[teamList[i]] = true
 
 			-- ignore all other teams in this allyteam as well
@@ -50,12 +54,17 @@ if gadgetHandler:IsSyncedCode() then
 
 	local isCommander = {}
 	local unitDecoration = {}
+	-- units that keep no team alive
+	local unitUncounted = {}
 	for udefID, def in ipairs(UnitDefs) do
 		if def.customParams.iscommander then
 			isCommander[udefID] = true
 		end
 		if def.customParams.decoration then
 			unitDecoration[udefID] = true
+		end
+		if def.customParams.not_counted then
+			unitUncounted[udefID] = true
 		end
 	end
 
@@ -74,7 +83,6 @@ if gadgetHandler:IsSyncedCode() then
 	local EMPTY_TABLE = {}
 
 	local playerQuitIsDead = true -- gets turned off for 1v1's
-	local oneTeamWasActive = false
 	local teamToAllyTeam = { [gaiaTeamID] = gaiaAllyTeamID }
 	local playerIDtoAIs = {}
 	local playerInfoCache = {}
@@ -83,6 +91,12 @@ if gadgetHandler:IsSyncedCode() then
 	local playerList = GetPlayerList()
 	local killTeamQueue = {}
 	local isFFA = BAR.Utilities.Gametype.IsFFA()
+	local isGamePaused = false
+
+	local pregameAbsenceLimit = 60 / PREGAME_HEARTBEAT_INTERVAL -- in heartbeats of a single client
+	local pregameAbsence = {} -- [playerID] = heartbeats received since a player was last seen
+	local playerWasPresent = false -- players who are still loading are not listed as active
+	local gameStarted = GetGameFrame() > 0
 
 	local gameoverFrame
 	local gameoverWinners
@@ -106,6 +120,7 @@ if gadgetHandler:IsSyncedCode() then
 					unitCount,
 					dead,
 					isAI,
+					isLuaAI,
 					isControlled,
 				},
 			},
@@ -124,8 +139,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		local wipeout = true
 		local allyTeamInfo = allyTeamInfos[allyTeamID]
+		local playsWithoutHost = GG.playsWithoutHost or EMPTY_TABLE -- set by the Take Manager
 		for teamID, team in pairs(allyTeamInfo.teams) do
-			wipeout = wipeout and (team.dead or (playerQuitIsDead and not team.isControlled or not team.hasLeader))
+			local isAbandoned = playerQuitIsDead and not team.isControlled or not team.hasLeader
+			wipeout = wipeout and (team.dead or (isAbandoned and not playsWithoutHost[teamID]))
 		end
 		if wipeout and not allyTeamInfos[allyTeamID].dead then
 			if isFFA and gf < earlyDropGrace then
@@ -182,7 +199,12 @@ if gadgetHandler:IsSyncedCode() then
 			if not team.dead and allResigned then
 				killTeamQueue[teamID] = gf
 			else
-				if not team.hasLeader and not team.dead then
+				-- The engine takes the leader from an AI team when its host quits. Lua AIs play on, and SimpleAI plays for
+				-- the AIs that the Take Manager lists and for the teams that the dev command gave it.
+				local playsOn = team.isLuaAI
+					or (GG.playingAiTeams or EMPTY_TABLE)[teamID]
+					or (GG.SimpleAI and GG.SimpleAI.isAdopted[teamID])
+				if not team.hasLeader and not playsOn and not team.dead then
 					if not killTeamQueue[teamID] then
 						killTeamQueue[teamID] = gf + (Game.gameSpeed * (isFFA and 20 or 12)) -- add a grace period before killing the team
 					end
@@ -284,7 +306,7 @@ if gadgetHandler:IsSyncedCode() then
 						teamInfo.players[teamPlayers[p]] = false
 					end
 					-- engine AI
-					teamInfo.isAI = select(4, GetTeamInfo(teamID, false))
+					teamInfo.isAI = select(4, GetTeamInfo(teamID, false)) ---@as boolean
 					if teamInfo.isAI then
 						-- store who hosts that engine AI
 						local AIHostPlayerID = select(3, GetAIInfo(teamID))
@@ -295,6 +317,7 @@ if gadgetHandler:IsSyncedCode() then
 					local luaAi = GetTeamLuaAI(teamID)
 					if luaAi and luaAi ~= "" then
 						teamInfo.isAI = true
+						teamInfo.isLuaAI = true
 						teamInfo.isControlled = true
 					end
 
@@ -302,8 +325,13 @@ if gadgetHandler:IsSyncedCode() then
 					allyTeamInfo.unitCount = allyTeamInfo.unitCount + teamInfo.unitCount
 					local units = GetTeamUnits(teamID) or EMPTY_TABLE
 					for u = 1, #units do
-						if unitDecoration[GetUnitDefID(units[u])] then
+						local unitDefID = GetUnitDefID(units[u])
+						if unitDecoration[unitDefID] then
 							allyTeamInfo.unitDecorationCount = allyTeamInfo.unitDecorationCount + 1
+						end
+						if unitUncounted[unitDefID] then
+							teamInfo.unitCount = teamInfo.unitCount - 1
+							allyTeamInfo.unitCount = allyTeamInfo.unitCount - 1
 						end
 					end
 					allyTeamInfo.teams[teamID] = teamInfo
@@ -380,6 +408,60 @@ if gadgetHandler:IsSyncedCode() then
 		return winnersCorrectFormatCount
 	end
 
+	local function getWinners()
+		if fixedallies then
+			return CheckSingleAllyVictoryEnd()
+		end
+		return sharedDynamicAllianceVictory and CheckSharedAllyVictoryEnd() or CheckSingleAllyVictoryEnd()
+	end
+
+	local function declareWinners(winners, gf)
+		gadgetHandler:RemoveCallIn("TeamChanged")
+
+		if Spring.GetModOptions().scenariooptions then
+			Spring.Echo("winners", winners[1])
+			SendToUnsynced("scenariogameend", winners[1])
+		end
+
+		-- delay gameover to let everything blow up gradually first
+		local delay = GG.maxDeathFrame or 250
+		gameoverFrame = gf + delay + 70
+		gameoverWinners = winners
+
+		-- make all winner commanders dance!
+		gameoverAnimFrame = gf + 55 -- delay a bit because walking commanders need to stop walking + a delay look nice
+		gameoverAnimUnits = {}
+		if type(winners) == "table" then
+			local winnerSet = {}
+			for u = 1, #winners do
+				winnerSet[winners[u]] = true
+			end
+			local units = Spring.GetAllUnits()
+			for i = 1, #units do
+				local unitID = units[i]
+				if isCommander[Spring.GetUnitDefID(unitID)] and winnerSet[Spring.GetUnitAllyTeam(unitID)] then
+					Spring.GiveOrderToUnit(unitID, CMD.STOP, 0, 0) -- give stop cmd so commanders can animate in place
+					gameoverAnimUnits[unitID] = true
+				end
+			end
+		end
+	end
+
+	local function checkGameEnd()
+		if gameoverFrame or not isGamePaused then
+			return
+		end
+		local gameFrame = GetGameFrame()
+		teamEvalFrame = {}
+		allyTeamEvalFrame = {}
+		CheckAllPlayers(gameFrame)
+		local winners = getWinners()
+		if winners then
+			declareWinners(winners, gameFrame)
+			GameOver(winners)
+		end
+	end
+
 	function gadget:GameFrame(gf)
 		if gameoverFrame then
 			if not globalLosGranted then
@@ -409,47 +491,19 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 		else
-			local winners
 			if fixedallies then
 				if gf < 30 or gf % 30 == 1 then
 					CheckAllPlayers(gf)
 				end
-				winners = CheckSingleAllyVictoryEnd()
 			else
 				if gf < 30 or gf % 15 == 1 then
 					CheckAllPlayers(gf)
 				end
-				winners = sharedDynamicAllianceVictory and CheckSharedAllyVictoryEnd() or CheckSingleAllyVictoryEnd()
 			end
 
+			local winners = getWinners()
 			if winners then
-				if Spring.GetModOptions().scenariooptions then
-					Spring.Echo("winners", winners[1])
-					SendToUnsynced("scenariogameend", winners[1])
-				end
-
-				-- delay gameover to let everything blow up gradually first
-				local delay = GG.maxDeathFrame or 250
-				gameoverFrame = gf + delay + 70
-				gameoverWinners = winners
-
-				-- make all winner commanders dance!
-				gameoverAnimFrame = gf + 55 -- delay a bit because walking commanders need to stop walking + a delay look nice
-				gameoverAnimUnits = {}
-				if type(winners) == "table" then
-					local winnerSet = {}
-					for u = 1, #winners do
-						winnerSet[winners[u]] = true
-					end
-					local units = Spring.GetAllUnits()
-					for i = 1, #units do
-						local unitID = units[i]
-						if isCommander[Spring.GetUnitDefID(unitID)] and winnerSet[Spring.GetUnitAllyTeam(unitID)] then
-							Spring.GiveOrderToUnit(unitID, CMD.STOP, 0, 0) -- give stop cmd so commanders can animate in place
-							gameoverAnimUnits[unitID] = true
-						end
-					end
-				end
+				declareWinners(winners, gf)
 			end
 		end
 	end
@@ -466,8 +520,15 @@ if gadgetHandler:IsSyncedCode() then
 		CheckAllPlayers(gf)
 	end
 
+	function gadget:GamePaused(playerID, isPaused)
+		isGamePaused = isPaused
+		if isPaused and gameoverFrame then
+			GameOver(gameoverWinners) -- Make sure games can end while paused.
+		end
+	end
+
 	function gadget:UnitCreated(unitID, unitDefID, unitTeamID, builderID)
-		if not ignoredTeams[unitTeamID] then
+		if not ignoredTeams[unitTeamID] and not unitUncounted[unitDefID] then
 			local allyTeamID = teamToAllyTeam[unitTeamID]
 			local allyTeamInfo = allyTeamInfos[allyTeamID]
 			allyTeamInfo.teams[unitTeamID].unitCount = allyTeamInfo.teams[unitTeamID].unitCount + 1
@@ -480,7 +541,7 @@ if gadgetHandler:IsSyncedCode() then
 	gadget.UnitGiven = gadget.UnitCreated
 
 	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-		if not ignoredTeams[unitTeam] then
+		if not ignoredTeams[unitTeam] and not unitUncounted[unitDefID] then
 			local allyTeamID = teamToAllyTeam[unitTeam]
 			local allyTeamInfo = allyTeamInfos[allyTeamID]
 			local teamUnitCount = allyTeamInfo.teams[unitTeam].unitCount - 1
@@ -500,28 +561,42 @@ if gadgetHandler:IsSyncedCode() then
 	end
 	gadget.UnitTaken = gadget.UnitDestroyed
 
+	function gadget:GameStart()
+		gameStarted = true
+	end
+
+	local function isAnyPlayerPresent()
+		local connected = GetPlayerList(true)
+		for i = 1, #connected do
+			local _, _, spectator = GetPlayerInfo(connected[i], false)
+			if not spectator then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- synced code has no clock before the first frame, so absence is timed by each client's own heartbeats
+	local function checkPregameAbandoned(senderID)
+		if isAnyPlayerPresent() then
+			playerWasPresent = true
+			pregameAbsence = {}
+			return
+		end
+		if not playerWasPresent then
+			return
+		end
+		pregameAbsence[senderID] = (pregameAbsence[senderID] or 0) + 1
+		if pregameAbsence[senderID] > pregameAbsenceLimit then
+			GameOver({})
+		end
+	end
+
 	function gadget:RecvLuaMsg(msg, playerID)
-		-- detect when no players are ingame (thus only specs remain) and shutdown the game
-		if GetGameFrame() == 0 and string.byte(msg, 1) == 112 and string.byte(msg, 2) == 99 then -- 'p'=112, 'c'=99
-			local activeTeams = 0
-			local leaderPlayerID, isDead, isAiTeam, active, spec
-			for _, teamID in ipairs(teamList) do
-				if teamID ~= gaiaTeamID then
-					leaderPlayerID, isDead, isAiTeam = GetTeamInfo(teamID, false)
-					if isDead == 0 and not isAiTeam then
-						_, active, spec = GetPlayerInfo(leaderPlayerID, false)
-						if active and not spec then
-							activeTeams = activeTeams + 1
-						end
-					end
-				end
-			end
-			if activeTeams > 0 then
-				oneTeamWasActive = true
-			end
-			if oneTeamWasActive and activeTeams == 0 then
-				GameOver({})
-			end
+		if msg == MESSAGE_CHECK_END then
+			checkGameEnd()
+		elseif msg == MESSAGE_PREGAME_HEARTBEAT and not gameStarted then
+			checkPregameAbandoned(playerID)
 		end
 	end
 else -- Unsynced
@@ -532,9 +607,9 @@ else -- Unsynced
 	function gadget:Update(dt)
 		if Spring.GetGameFrame() == 0 then
 			sec = sec + Spring.GetLastUpdateSeconds()
-			if sec > 3 then
+			if sec > PREGAME_HEARTBEAT_INTERVAL then
 				sec = 0
-				Spring.SendLuaRulesMsg("pc")
+				Spring.SendLuaRulesMsg(MESSAGE_PREGAME_HEARTBEAT)
 			end
 		end
 	end
@@ -542,6 +617,13 @@ else -- Unsynced
 	function gadget:GameFrame(gf)
 		if not cheated and gf % 30 == 0 then
 			cheated = IsCheatingEnabled()
+		end
+	end
+
+	function gadget:PlayerChanged(playerID)
+		local paused = select(3, Spring.GetGameSpeed())
+		if paused and playerID == Spring.GetMyPlayerID() then
+			Spring.SendLuaRulesMsg(MESSAGE_CHECK_END)
 		end
 	end
 

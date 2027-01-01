@@ -8,7 +8,6 @@ return {
 		buildpic = "legamphlab.DDS",
 		buildtime = 11400,
 		canmove = true,
-		canReclaim = false,
 		collisionvolumeoffsets = "0 5 0",
 		collisionvolumescales = "98 60 91",
 		collisionvolumetype = "Box",
@@ -26,7 +25,7 @@ return {
 		selfdestructas = "largeBuildingExplosionGenericSelfd",
 		sightdistance = 240,
 		terraformspeed = 750,
-		workertime = 150,
+		workertime = 300,
 		yardmap = "oooooo oooooo oeeeeo oeeeeo oeeeeo oeeeeo",
 		-- 	yardmap = [[h
 		-- oo oo oo oo oo oo
@@ -53,9 +52,7 @@ return {
 		},
 		customparams = {
 			usebuildinggrounddecal = true,
-			buildinggrounddecaltype = "decals/legamphlab_aoplane.dds",
-			buildinggrounddecalsizey = 9,
-			buildinggrounddecalsizex = 9,
+			buildinggrounddecaltype = "decals/legamphlab_11_11_aoplane.png",
 			buildinggrounddecaldecayspeed = 30,
 			unitgroup = "builder",
 			model_author = "ZephyrSkies, Tharsis",

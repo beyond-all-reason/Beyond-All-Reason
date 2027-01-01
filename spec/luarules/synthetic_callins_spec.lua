@@ -321,3 +321,87 @@ for _, base in ipairs(BASES) do
 		end)
 	end)
 end
+
+describe("synthetic_callins InterfaceEvent", function()
+	local gh, synthetic
+	local order -- what ran, in order: "Update", "take", then each gadget's "<name> <kind> <id> <detail>"
+	local pending -- what LuaUI hands over on the next take: kind, id, detail runs
+
+	local function gadget(name)
+		return {
+			InterfaceEvent = function(_, kind, id, detail)
+				order[#order + 1] = name .. " " .. kind .. " " .. id .. " " .. tostring(detail)
+			end,
+		}
+	end
+
+	before_each(function()
+		order, pending = {}, nil
+		gh = { GG = {}, UpdateList = {} }
+		function gh:UpdateCallIn(name) end
+		function gh:Update()
+			order[#order + 1] = "Update"
+		end
+
+		local env = SpecEnv.new({
+			gadgetHandler = gh,
+			Script = {
+				GetSynced = function()
+					return false
+				end,
+				LuaUI = {
+					TakeInterfaceEvents = function()
+						order[#order + 1] = "take"
+						local events = pending
+						pending = nil
+						if events then
+							return events, events.n
+						end
+					end,
+				},
+			},
+			Spring = {
+				IsDevLuaEnabled = function()
+					return false
+				end,
+			},
+			tracy = { ZoneBeginN = function() end, ZoneEnd = function() end },
+		})
+
+		synthetic = SpecEnv.include(env, MODULE_PATH)
+		for _, name in ipairs(synthetic.callinNames) do
+			gh[name .. "List"] = {}
+		end
+		synthetic.install(gh)
+	end)
+
+	it("is an unsynced callin that holds Update while a gadget has it", function()
+		assert.is_true(table.contains(synthetic.callinNames, "InterfaceEvent"))
+		assert.is_false(gh:HoldsCallIn("UpdateList"))
+		gh.InterfaceEventList[1] = gadget("a")
+		assert.is_true(gh:HoldsCallIn("UpdateList"))
+	end)
+
+	it("takes nothing from LuaUI while no gadget has it", function()
+		gh:Update()
+		assert.are.same({ "Update" }, order)
+	end)
+
+	it("gives each event taken to every gadget in turn, after their Update", function()
+		gh.InterfaceEventList[1] = gadget("a")
+		gh.InterfaceEventList[2] = gadget("b")
+		pending = { "click", "menu.unit.mex", 1, "hover", "menu.unit.mex", nil, n = 2 }
+		gh:Update()
+		assert.are.same({
+			"Update",
+			"take",
+			"a click menu.unit.mex 1",
+			"b click menu.unit.mex 1",
+			"a hover menu.unit.mex nil",
+			"b hover menu.unit.mex nil",
+		}, order)
+		order = {}
+		gh:Update()
+		assert.are.same({ "Update", "take" }, order)
+	end)
+end)

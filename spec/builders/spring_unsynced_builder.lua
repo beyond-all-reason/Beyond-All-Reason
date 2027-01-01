@@ -122,15 +122,16 @@ local function makeEnv(self)
 		springTable[k] = v
 	end
 
-	return SpecEnv.new({
+	local widgetHandler = {
+		RemoveWidget = function() end,
+		AddAction = function() end,
+	}
+	local env = SpecEnv.new({
 		Spring = springTable,
 		Game = { footprintScale = 2 },
 		---@diagnostic disable-next-line: missing-fields
 		widget = {},
-		widgetHandler = {
-			RemoveWidget = function() end,
-			AddAction = function() end,
-		},
+		widgetHandler = widgetHandler,
 		WG = {},
 		GL = {},
 		gl = {
@@ -141,11 +142,18 @@ local function makeEnv(self)
 			},
 		},
 		Platform = { gl = not self.headless },
-		CMD = { GUARD = 25 },
+		CMD = { INSERT = 1, GUARD = 25, OPT_META = 4, OPT_SHIFT = 32 },
 		UnitDefs = unitDefs:GetUnitDefsByID(),
 		UnitDefNames = unitDefs:GetUnitDefNames(),
 		includes = self.vfsIncludeOverrides,
 	})
+	widgetHandler.RegisterGlobal = function(_, name, value)
+		env[name] = value
+	end
+	widgetHandler.DeregisterGlobal = function(_, name)
+		env[name] = nil
+	end
+	return env
 end
 
 ---Load the widget at widgetPath into a fresh sandboxed env and call its Initialize.

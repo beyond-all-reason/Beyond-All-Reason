@@ -34,7 +34,13 @@ local originalShieldDamages = table.new(#WeaponDefs, 1) -- [0] goes into hash pa
 local scriptedShieldEntries = {} ---@type [table, function][]
 
 local function registerScriptedShieldEntry(projectileTbl, callback)
-	local index = table.getKeyOf(scriptedShieldEntries, projectileTbl)
+	local index
+	for i = 1, #scriptedShieldEntries do
+		if scriptedShieldEntries[i][1] == projectileTbl then
+			index = i
+			break
+		end
+	end
 	if index then
 		if callback then
 			scriptedShieldEntries[index][2] = callback
@@ -240,7 +246,9 @@ local distanceSquared = math.distance3dSquared
 local spSetUnitShieldRechargeDelay = Spring.SetUnitShieldRechargeDelay
 local spDeleteProjectile = Spring.DeleteProjectile
 local spGetProjectileDefID = Spring.GetProjectileDefID
+local spGetProjectileTeamID = Spring.GetProjectileTeamID
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitWeaponVectors = Spring.GetUnitWeaponVectors
 local spGetUnitsInSphere = Spring.GetUnitsInSphere
@@ -248,29 +256,34 @@ local spGetProjectilesInSphere = Spring.GetProjectilesInSphere
 local spAreTeamsAllied = Spring.AreTeamsAllied
 local spGetUnitIsActive = Spring.GetUnitIsActive
 local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitIsStunned = Spring.GetUnitIsStunned
 local spUseUnitResource = Spring.UseUnitResource
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spGetUnitArmored = Spring.GetUnitArmored
 
+local unitDefWeaponDefs = {}
 local shieldUnitDefs = {}
 local shieldUnitsData = {}
+local armoredUnitDefs = {}
+local explosionLatency = {} -- [weaponDefID] = frames until its last delayed damage
 local forceDeleteWeapons = {}
+local highestWeapDefDamages = {}
+local weaponIgnoreCoverage = {}
+local destroyedUnitData = {}
 local unitDefIDCache = {}
-local unitDefWeaponDefs = {}
 local unitCoverages = {} -- [unitID] = {[shieldUnitID] = true, ...}
 local shieldCoverages = {} -- [shieldUnitID] = {[unitID] = true, ...}
-local weaponIgnoreCoverage = {}
-local projectileIgnoreCoverage = {}
-local highestWeapDefDamages = {}
-local armoredUnitDefs = {}
-local destroyedUnitData = {}
-local hasDestroyedData = false
 local shieldsNeedingUpdate = {} -- shields that are disabled or recovering from overkill
+local projectileIgnoreCoverage = {}
+local projectileExplosions = {} -- [projectileID] = { x, y, z, team, weaponDefID, frame, wasStopped }
+local projectileStoppedByShield = {} -- [projectileID] = gameFrame
+local expiredExplosions = {}
 
 local gameFrame = 0
+local hasDestroyedData = false
 
 for weaponDefID = 0, #WeaponDefs do
-	local weaponDef = WeaponDefs[weaponDefID]
+	local weaponDef = WeaponDefs[weaponDefID] ---@type table
 
 	if weaponDef.type == "Flame" then -- flame projectiles aren't deleted when striking the shield. For compatibility with shield blocking type overrides.
 		forceDeleteWeapons[weaponDefID] = weaponDef
@@ -329,6 +342,9 @@ for weaponDefID = 0, #WeaponDefs do
 		* beamtimeReductionMultiplier
 		* minIntensity
 		* directHitQualifyingMultiplier
+
+	-- See DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE
+	explosionLatency[weaponDefID] = mathMax(math.floor(weaponDef.damageAreaOfEffect / weaponDef.explosionSpeed) - 3, 0)
 end
 
 for unitDefID, unitDef in pairs(UnitDefs) do
@@ -380,6 +396,11 @@ local function getUnitShieldWeaponPosition(shieldUnitID, unitData)
 		local x, y, z = spGetUnitPosition(shieldUnitID, true)
 		return x, y, z, unitData.radius
 	end
+end
+
+-- A stunned shield has shieldEnabled = false; one that was switched off can keep it until the next full scan.
+local function isShieldUp(shieldUnitID, unitData)
+	return unitData.shieldEnabled and (unitData.x ~= nil or spGetUnitIsActive(shieldUnitID)) -- x is set on dead units
 end
 
 local function removeCoveredUnits(shieldUnitID)
@@ -455,7 +476,6 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 		}
 		destroyedUnitData[unitID] = nil -- Handle (maybe) units being recreated and reusing their original ID
 		shieldsNeedingUpdate[unitID] = true -- starts disabled, needs activation on next 30-frame tick
-		setCoveredUnits(unitID)
 	end
 
 	-- Increases performance by reducing global unitDefID lookups
@@ -472,6 +492,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		-- Keep shield data for one frame, since the shieldsrework delays updates until then.
 		destroyedUnitData[unitID] = unitData
 		hasDestroyedData = true
+		unitData.shieldEnabled = isShieldUp(unitID, unitData)
 		unitData.x, unitData.y, unitData.z = getUnitShieldWeaponPosition(unitID, unitData)
 		-- ! Prevent a possible error here, it seems shields are cleaned up faster than unit weapons:
 		local success, state, power = pcall(spGetUnitShieldState, unitID, unitData.shieldWeaponNumber)
@@ -486,16 +507,22 @@ end
 -- Maintaining a cache for every projectile in the game is more expensive
 -- than calling spGetProjectileDefID only when a projectile actually hits a shield.
 
+local function takeShieldDown(unitID, unitData)
+	unitData.shieldEnabled = false
+	unitData.shieldCoverageChecked = false
+	spSetUnitRulesParam(unitID, shieldOnUnitRulesParamIndex, 0, INLOS)
+	removeCoveredUnits(unitID)
+	shieldsNeedingUpdate[unitID] = true
+end
+
 local function suspendShield(unitID, unitData)
 	-- Dummy shield disable via recharge delay. The engine does not support our "downtime" approach.
 	spSetUnitShieldRechargeDelay(unitID, unitData.shieldWeaponNumber, engineRechargeDelayToDisable)
 
 	spSetUnitShieldState(unitID, unitData.shieldWeaponNumber, false)
-	unitData.shieldEnabled = false
 	unitData.shieldDownTime = gameFrame + minDownTime
 	unitData.maxDownTime = gameFrame + maxDownTime
-	spSetUnitRulesParam(unitID, shieldOnUnitRulesParamIndex, 0, INLOS)
-	shieldsNeedingUpdate[unitID] = true
+	takeShieldDown(unitID, unitData)
 end
 
 local function activateShield(unitID, unitData)
@@ -510,22 +537,83 @@ local function activateShield(unitID, unitData)
 	for i = 1, #projectiles do
 		projectileIgnoreCoverage[projectiles[i]] = true
 	end
+
+	setCoveredUnits(unitID)
 end
 
-local function shieldNegatesDamageCheck(unitID, unitTeam, attackerID, attackerTeam)
-	-- It is possible for attackerID to be nil, e.g. damage from death explosion
-	local unitShields = unitCoverages[unitID]
-	-- Empty shield lists are nil'd out, so existence implies non-empty
-	if unitShields and attackerID and not spAreTeamsAllied(unitTeam, attackerTeam) then
-		local attackerShields = unitCoverages[attackerID]
-		if not attackerShields then
-			return true
-		end
+local function tryActivateShield(unitID, unitData)
+	if not spGetUnitIsActive(unitID) or spGetUnitIsStunned(unitID) then
+		return
+	end
 
-		-- The loop only ever checked one entry (break on match, return on mismatch), so use next() directly
-		local shieldUnitID = next(unitShields)
-		if shieldUnitID and not attackerShields[shieldUnitID] then
-			return true
+	if unitData.shieldDownTime < gameFrame and unitData.overKillDamage >= 0 then
+		if unitData.overKillDamage > 0 then
+			spSetUnitShieldState(unitID, unitData.shieldWeaponNumber, unitData.overKillDamage)
+			unitData.overKillDamage = 0
+		end
+		activateShield(unitID, unitData)
+	elseif unitData.maxDownTime < gameFrame then
+		activateShield(unitID, unitData)
+		unitData.overKillDamage = 0
+	end
+end
+
+function gadget:UnitStunned(unitID, unitDefID, unitTeam, stunned)
+	local shieldData = shieldUnitsData[unitID]
+	if not shieldData or shieldData.shieldEnabled ~= stunned then
+		return
+	end
+
+	if stunned then
+		takeShieldDown(unitID, shieldData)
+	else
+		tryActivateShield(unitID, shieldData)
+	end
+end
+
+-- Projectile IDs are reused, so most explosion records can belong to an earlier projectile.
+-- This is more frequent than you might expect, though the engine recycles IDs slowly, mostly.
+-- Explosion speeds in current BAR can take at most 24 frames to deal delayed damages.
+local function getExplosionFromSource(weaponDefID, projectileID)
+	local explosion = projectileExplosions[projectileID]
+	if
+		explosion
+		and (explosion.weaponDefID == weaponDefID and gameFrame - explosion.frame <= explosionLatency[weaponDefID])
+	then
+		return explosion
+	end
+end
+
+local function isExplosionInShield(explosion, shieldUnitID)
+	local x, y, z, radius = getUnitShieldWeaponPosition(shieldUnitID, shieldUnitsData[shieldUnitID])
+	return x and distanceSquared(explosion.x, explosion.y, explosion.z, x, y, z) < radius * radius
+end
+
+local function shieldNegatesDamageCheck(unitID, unitTeam, attackerID, attackerTeam, weaponDefID, projectileID)
+	local explosion = getExplosionFromSource(weaponDefID, projectileID)
+	local sourceTeam = explosion ~= nil and explosion.team or attackerTeam
+	-- Empty shield lists are nil'd out, so existence implies non-empty
+	if sourceTeam and not spAreTeamsAllied(unitTeam, sourceTeam) then
+		local unitShields = unitCoverages[unitID]
+		local attackerShields = unitCoverages[attackerID]
+		local wasStopped = explosion ~= nil and explosion.wasStopped
+		for shieldUnitID in pairs(unitShields) do
+			local isSourceInShield
+			if wasStopped then
+				isSourceInShield = false
+			elseif explosion then
+				isSourceInShield = isExplosionInShield(explosion, shieldUnitID)
+			else
+				isSourceInShield = attackerShields and attackerShields[shieldUnitID]
+			end
+			-- Shields are smart and stop only non-allied projectiles. This stops only non-allied explosions, too.
+			if
+				not isSourceInShield
+				and not spAreTeamsAllied(sourceTeam, spGetUnitTeam(shieldUnitID))
+				and spGetUnitIsActive(shieldUnitID)
+			then
+				return true
+			end
 		end
 	end
 
@@ -546,7 +634,7 @@ local function isAreaBlocked(unitID)
 	if areaCoverage then
 		local unitCoverage = unitCoverages[unitID] -- guaranteed
 		for i = 1, #areaCoverage do
-			if unitCoverage[areaCoverage[i]] then
+			if unitCoverage[areaCoverage[i]] and spGetUnitIsActive(areaCoverage[i]) then
 				return true
 			end
 		end
@@ -587,7 +675,6 @@ function gadget:GameFrame(frame)
 
 				if shieldPower <= 0 then
 					suspendShield(shieldUnitID, shieldData)
-					removeCoveredUnits(shieldUnitID)
 				end
 			else
 				shieldData.shieldDamage = 0
@@ -604,7 +691,9 @@ function gadget:GameFrame(frame)
 				local shieldActive = spGetUnitIsActive(shieldUnitID)
 
 				if shieldActive then
-					if shieldData.overKillDamage ~= 0 then
+					-- A stunned shield still works off its overkill, but gains no charge beyond that.
+					local overKillDamage = shieldData.overKillDamage
+					if overKillDamage < 0 or (overKillDamage > 0 and not spGetUnitIsStunned(shieldUnitID)) then
 						local usedEnergy = spUseUnitResource(shieldUnitID, "e", shieldData.shieldPowerRegenEnergy)
 						if usedEnergy then
 							shieldData.overKillDamage = shieldData.overKillDamage + shieldData.shieldPowerRegen
@@ -615,20 +704,7 @@ function gadget:GameFrame(frame)
 					spSetUnitShieldState(shieldUnitID, shieldData.shieldWeaponNumber, 0)
 				end
 
-				if
-					not shieldData.shieldEnabled
-					and shieldData.shieldDownTime < frame
-					and shieldData.overKillDamage >= 0
-				then
-					if shieldData.overKillDamage > 0 then
-						spSetUnitShieldState(shieldUnitID, shieldData.shieldWeaponNumber, shieldData.overKillDamage)
-						shieldData.overKillDamage = 0
-					end
-					activateShield(shieldUnitID, shieldData)
-				elseif shieldData.maxDownTime < frame then
-					activateShield(shieldUnitID, shieldData)
-					shieldData.overKillDamage = 0
-				end
+				tryActivateShield(shieldUnitID, shieldData)
 			else
 				shieldsNeedingUpdate[shieldUnitID] = nil
 			end
@@ -641,7 +717,7 @@ function gadget:GameFrame(frame)
 			if not spGetUnitIsActive(shieldUnitID) then
 				spSetUnitShieldState(shieldUnitID, shieldData.shieldWeaponNumber, 0)
 				if shieldData.shieldEnabled then
-					shieldsNeedingUpdate[shieldUnitID] = true
+					takeShieldDown(shieldUnitID, shieldData)
 				end
 			end
 		end
@@ -664,6 +740,15 @@ function gadget:GameFrame(frame)
 		-- Periodic cleanup of projectile coverages (projectiles are short-lived)
 		for proID in pairs(projectileIgnoreCoverage) do
 			projectileIgnoreCoverage[proID] = nil
+		end
+		for proID, explosion in pairs(projectileExplosions) do
+			if gameFrame - explosion.frame > explosionLatency[explosion.weaponDefID] then
+				projectileExplosions[proID] = nil
+				expiredExplosions[#expiredExplosions + 1] = explosion -- reuse tables
+			end
+		end
+		for proID in pairs(projectileStoppedByShield) do
+			projectileStoppedByShield[proID] = nil
 		end
 	end
 
@@ -736,8 +821,27 @@ function gadget:UnitPreDamaged(
 		return
 	end
 
-	if shieldNegatesDamageCheck(unitID, unitTeam, attackerID, attackerTeam) then
+	if shieldNegatesDamageCheck(unitID, unitTeam, attackerID, attackerTeam, weaponDefID, projectileID) then
 		return 0, 0
+	end
+end
+
+function gadget:Explosion(weaponDefID, x, y, z, attackerID, projectileID)
+	if projectileID > -1 and next(shieldUnitsData) then
+		local explosion = projectileExplosions[projectileID]
+		if not explosion then
+			local expiredCount = #expiredExplosions
+			explosion = expiredExplosions[expiredCount] or {}
+			expiredExplosions[expiredCount] = nil
+			projectileExplosions[projectileID] = explosion
+		end
+		explosion.x = x
+		explosion.y = y
+		explosion.z = z
+		explosion.team = spGetProjectileTeamID(projectileID)
+		explosion.weaponDefID = weaponDefID
+		explosion.frame = gameFrame
+		explosion.wasStopped = projectileStoppedByShield[projectileID] == gameFrame
 	end
 end
 
@@ -758,7 +862,7 @@ function gadget:ShieldPreDamaged(
 )
 	local weaponDefID
 	local shieldData = shieldUnitsData[shieldUnitID]
-	if not shieldData or not shieldData.shieldEnabled then
+	if not shieldData or not isShieldUp(shieldUnitID, shieldData) then
 		return true
 	end
 
@@ -797,6 +901,7 @@ function gadget:ShieldPreDamaged(
 	-- proID isn't nil if hitscan weapons are used, it's actually -1.
 	if proID > -1 then
 		weaponDefID = spGetProjectileDefID(proID)
+		projectileStoppedByShield[proID] = gameFrame
 		local newShieldDamage = originalShieldDamages[weaponDefID] or 0
 		shieldData.shieldDamage = shieldData.shieldDamage + newShieldDamage
 		if forceDeleteWeapons[weaponDefID] then
@@ -839,7 +944,7 @@ end
 ---@return number shieldHealthRemaining including the (hidden) damage done this frame so far
 local function getUnitShieldState(shieldUnitID)
 	local unitData = shieldUnitsData[shieldUnitID] or destroyedUnitData[shieldUnitID]
-	if unitData and unitData.shieldEnabled then
+	if unitData and isShieldUp(shieldUnitID, unitData) then
 		local power
 		if spGetUnitIsDead(shieldUnitID) == false then
 			_, power = spGetUnitShieldState(shieldUnitID, unitData.shieldWeaponNumber)
@@ -929,7 +1034,7 @@ local function getShieldUnitsInSphere(x, y, z, radius, onlyAlive)
 	local position, intersect = getUnitShieldWeaponPosition, isBallShellIntersection
 
 	for unitID, unitData in pairs(shieldUnitsData) do
-		if unitData.shieldEnabled then
+		if isShieldUp(unitID, unitData) then
 			local sx, sy, sz, shieldRadius = position(unitID, unitData)
 			if sx and intersect(x - sx, y - sy, z - sz, radius, shieldRadius) then
 				count = count + 1
@@ -972,7 +1077,7 @@ local function getBlockingShieldUnits(x, y, z, radius, allyTeam, onlyAlive)
 	local position, blocking = getUnitShieldWeaponPosition, isExternalBallShellIntersection
 
 	for unitID, unitData in pairs(shieldUnitsData) do
-		if unitData.shieldEnabled and allyTeam ~= spGetUnitAllyTeam(unitID) then
+		if isShieldUp(unitID, unitData) and allyTeam ~= spGetUnitAllyTeam(unitID) then
 			local sx, sy, sz, shieldRadius = position(unitID, unitData)
 			if sx and blocking(x - sx, y - sy, z - sz, radius, shieldRadius) then
 				count = count + 1
@@ -1015,7 +1120,7 @@ local function getCoveringShieldUnits(x, y, z, radius, onlyAlive)
 	local position, contained = getUnitShieldWeaponPosition, isBallInsideShell
 
 	for unitID, unitData in pairs(shieldUnitsData) do
-		if unitData.shieldEnabled then
+		if isShieldUp(unitID, unitData) then
 			local sx, sy, sz, shieldRadius = position(unitID, unitData)
 			if sx and contained(x - sx, y - sy, z - sz, radius, shieldRadius) then
 				count = count + 1
@@ -1071,6 +1176,13 @@ function gadget:Initialize()
 	GG.Shields.GetUnitShieldState = getUnitShieldState
 	GG.Shields.IsInShield = isInShield
 	GG.Shields.RegisterShieldPreDamaged = registerShieldPreDamaged
+
+	for weaponDefID = 0, #WeaponDefs do
+		local weaponType = WeaponDefs[weaponDefID].type
+		if not weaponIgnoreCoverage[weaponDefID] and weaponType ~= "BeamLaser" and weaponType ~= "LightningCannon" then
+			gadgetHandler:RegisterExplosion(weaponDefID)
+		end
+	end
 
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
 		local unitDefID = Spring.GetUnitDefID(unitID)

@@ -3,7 +3,7 @@
 
 pipNumber = 2
 
-require("luaui/Widgets/gui_pip")
+require("luaui/Widgets/gui_pip/gui_pip")
 
 -- Override GetInfo to change the name and layer
 widget.GetInfo = function()
@@ -14,7 +14,7 @@ widget.GetInfo = function()
 		version = "1.0",
 		date = "November 2025",
 		license = "GNU GPL, v2 or later",
-		layer = (99020 - pipNumber),
+		layer = -(99020 - pipNumber),
 		enabled = false,
 		handler = true,
 	}

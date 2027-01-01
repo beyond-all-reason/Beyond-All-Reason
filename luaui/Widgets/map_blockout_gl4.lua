@@ -22,6 +22,7 @@ end
 -- ring from being cut by the camera's far plane.
 
 local LuaShader = gl.LuaShader
+---@type table the widget depends on gl4, which provides it
 local InstanceVBOIdTable = gl.InstanceVBOIdTable
 -- Trees without the deferred featureDefID helpers fall back to the immediate element API.
 local pushDefElement = InstanceVBOIdTable and InstanceVBOIdTable.pushDefElement
@@ -33,6 +34,7 @@ local popDefElement = InstanceVBOIdTable and InstanceVBOIdTable.popDefElement
 		InstanceVBOIdTable.popElementInstance(iT, id)
 	end
 local flushDefElements = InstanceVBOIdTable and InstanceVBOIdTable.flushDefElements or function() end
+---@type function?
 local PreloadFeatureDefModel = Spring.PreloadFeatureDefModel
 local Echo = Spring.Echo
 
@@ -138,25 +140,39 @@ void main() {
 }
 ]]
 
+---@type LuaShader?
 local shader
 local vertexVBO, indexVBO
 -- Depth of the layers alone, for screen-space passes that only read the G-buffer depths (the
 -- height fog): the backdrop is in neither, so without this the fog treats it as open sky.
 local GL_DEPTH_COMPONENT24 = 0x81A6
 local GL_R8 = 0x8229
-local depth = { tex = nil, color = nil, fbo = nil, w = 0, h = 0, frame = -1 }
+-- Drawn only while something keeps asking for it, and released DEPTH_KEEP_DRAWS after the last ask.
+local DEPTH_KEEP_DRAWS = 30
+---@type { tex: string?, color: string?, fbo: any, w: integer, h: integer, frame: integer, wanted: integer }
+local depth = { tex = nil, color = nil, fbo = nil, w = 0, h = 0, frame = -1, wanted = 0 }
 local tables = {} -- featureDefID -> instance table
+---@type table<integer, string|false>
 local normalTexOf = {} -- featureDefID -> normal map path or false
 
----@type { def: string?, yaw: number, scale: number }[]
+---@class BlockoutLayer
+---@field def string? feature def name, nil when the layer is empty
+---@field missing string? a def this game lacks: drawn as empty, saved back as it came
+---@field yaw number
+---@field scale number
+
+---@type BlockoutLayer[]
 local layers = {}
 for i = 1, LAYER_COUNT do
 	layers[i] = { def = nil, yaw = 0, scale = 1 }
 end
+---@type { name: string, label: string, defID: integer }[]?
 local catalog -- built on first use: { { name, label, defID }, ... }
 -- one record = worldposyaw (4) + params (4) + instData (4, filled by the VBO table)
+---@type number[]
 local instanceCache = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 local listeners = {}
+local drawIdle = false -- no layer set: DrawWorldPreUnit is removed until refresh() places one
 
 local function buildCatalog()
 	catalog = {}
@@ -171,6 +187,7 @@ local function buildCatalog()
 	end)
 end
 
+---@return table?
 local function getTable(defID)
 	local t = tables[defID]
 	if t ~= nil then
@@ -186,6 +203,7 @@ local function getTable(defID)
 		tables[defID] = false
 		return nil
 	end
+	---@cast def table
 	t = InstanceVBOIdTable.makeInstanceVBOTable(
 		VBO_LAYOUT,
 		4,
@@ -222,12 +240,18 @@ local function refresh()
 	local cx, cz = Game.mapSizeX * 0.5, Game.mapSizeZ * 0.5
 	for i = 1, LAYER_COUNT do
 		local l = layers[i]
+		---@cast l BlockoutLayer
+		---@type table?
 		local def = l.def and FeatureDefNames[l.def]
 		local t = def and getTable(def.id)
 		if t then
 			instanceCache[1], instanceCache[2], instanceCache[3], instanceCache[4] = cx, 0, cz, math.rad(l.yaw)
 			instanceCache[5], instanceCache[6], instanceCache[7], instanceCache[8] = l.scale, 0, 0, 0
 			pushDefElement(t, instanceCache, i, def.id)
+			if drawIdle then
+				drawIdle = false
+				widgetHandler:UpdateCallIn("DrawWorldPreUnit")
+			end
 		end
 	end
 	for _, fn in pairs(listeners) do
@@ -242,6 +266,7 @@ function Blockout.getCatalog()
 	if not catalog then
 		buildCatalog()
 	end
+	---@cast catalog { name: string, label: string, defID: integer }[]
 	return catalog
 end
 
@@ -262,13 +287,13 @@ function Blockout.setLayer(i, fields)
 		return false
 	end
 	if fields.def == false or fields.def == "" then
-		l.def = nil
+		l.def, l.missing = nil, nil
 	elseif fields.def then
 		local fd = FeatureDefNames[fields.def]
 		if not (fd and fd.customParams and fd.customParams.blockout) then
 			return false
 		end
-		l.def = fields.def
+		l.def, l.missing = fields.def, nil
 	end
 	if fields.yaw then
 		l.yaw = ((tonumber(fields.yaw) or 0) % 360)
@@ -285,7 +310,8 @@ function Blockout.getState()
 	local out = { layers = {} }
 	for i = 1, LAYER_COUNT do
 		local l = layers[i]
-		out.layers[i] = { def = l.def or "", yaw = l.yaw, scale = l.scale }
+		---@cast l BlockoutLayer
+		out.layers[i] = { def = l.def or l.missing or "", yaw = l.yaw, scale = l.scale }
 	end
 	return out
 end
@@ -296,9 +322,12 @@ function Blockout.setState(state)
 	for i = 1, LAYER_COUNT do
 		local s = src[i] or {}
 		local def = s.def
+		---@type table|false|nil
 		local fd = def and def ~= "" and FeatureDefNames[def]
+		local known = fd and fd.customParams and fd.customParams.blockout
 		layers[i] = {
-			def = (fd and fd.customParams and fd.customParams.blockout) and def or nil,
+			def = known and def or nil,
+			missing = not fd and type(def) == "string" and def ~= "" and def or nil,
 			yaw = (tonumber(s.yaw) or 0) % 360,
 			scale = math.max(MIN_SCALE, math.min(MAX_SCALE, tonumber(s.scale) or 1)),
 		}
@@ -312,8 +341,10 @@ function Blockout.onChange(key, fn)
 	listeners[key] = fn
 end
 
+---Ask every frame it is read, it is drawn only then: the first ask returns nil.
 ---@return any? texture depth of the layers drawn this frame (screen sized), nil when none are drawn
 function Blockout.getDepthTexture()
+	depth.wanted = DEPTH_KEEP_DRAWS
 	if depth.tex and depth.frame == Spring.GetDrawFrame() then
 		return depth.tex
 	end
@@ -394,6 +425,17 @@ function widget:Initialize()
 		return
 	end
 	WG.Blockout = Blockout
+	-- A map exported from a Terraform Brush project carries its backdrop. A project load
+	-- (environment phase) or the ENV window can still replace it later through WG.Blockout.
+	local mapFile = "mapconfig/blockout.lua"
+	if VFS.FileExists(mapFile, VFS.MAP) then
+		local ok, cfg = pcall(VFS.Include, mapFile, {}, VFS.MAP)
+		if ok and type(cfg) == "table" and type(cfg.layers) == "table" and (tonumber(cfg.version) or 1) <= 1 then
+			Blockout.setState({ layers = cfg.layers }) -- validates defs, clamps yaw and scale, refreshes
+			return
+		end
+		Echo("[Map Blockout] " .. mapFile .. " not applied: " .. tostring(ok and "bad format" or cfg))
+	end
 	refresh()
 end
 
@@ -427,6 +469,7 @@ local function submitLayers()
 	for defID, t in pairs(tables) do
 		if t and t.usedElements > 0 then
 			local nt = normalTexOf[defID]
+			---@cast shader LuaShader
 			shader:SetUniformFloat("hasNormalTex", nt and 1 or 0)
 			if nt then
 				gl.Texture(2, nt)
@@ -450,24 +493,33 @@ function widget:DrawWorldPreUnit()
 		end
 	end
 	if not any then
+		releaseDepthTarget()
+		drawIdle = true
+		widgetHandler:RemoveCallIn("DrawWorldPreUnit")
 		return
 	end
 	gl.DepthTest(GL.LEQUAL)
 	gl.DepthMask(true)
 	gl.DepthClamp(true)
 	gl.Culling(false)
+	---@cast shader LuaShader
 	shader:Activate()
 	submitLayers()
 	-- the same layers once more, into the depth target the fog reads
-	local vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
-	if ensureDepthTarget(vsx, vsy) then
-		gl.ActiveFBO(depth.fbo, function()
-			gl.Viewport(0, 0, vsx, vsy)
-			gl.Clear(GL.DEPTH_BUFFER_BIT, 1)
-			submitLayers()
-		end)
-		gl.Viewport(vpx, vpy, vsx, vsy)
-		depth.frame = Spring.GetDrawFrame()
+	if depth.wanted > 0 then
+		depth.wanted = depth.wanted - 1
+		local vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
+		if ensureDepthTarget(vsx, vsy) then
+			gl.ActiveFBO(depth.fbo, function()
+				gl.Viewport(0, 0, vsx, vsy)
+				gl.Clear(GL.DEPTH_BUFFER_BIT, 1)
+				submitLayers()
+			end)
+			gl.Viewport(vpx, vpy, vsx, vsy)
+			depth.frame = Spring.GetDrawFrame()
+		end
+	elseif depth.fbo then
+		releaseDepthTarget()
 	end
 	shader:Deactivate()
 	gl.DepthClamp(false)

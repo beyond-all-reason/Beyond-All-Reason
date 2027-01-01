@@ -150,6 +150,7 @@ local state = {
 	lastMapmarkCoords = nil,
 	lastUnitShare = nil,
 	lastLineUnitShare = nil,
+	expectedLines = {},
 	-- chat/console lines are drawn into a texture (uiTex) and only redrawn when what they show changes
 	uiDirty = true, ---@type boolean
 	uiShown = false, ---@type boolean
@@ -179,6 +180,9 @@ local state = {
 	prevGameID = nil,
 	prevOrgLines = nil,
 	gameOver = false,
+	serverGone = false --[[@as boolean]], -- after game over: chat reaches nobody anymore
+	serverTraffic = -1,
+	serverSilence = 0,
 	textInputDlist = nil,
 	updateTextInputDlist = true,
 	textCursorRect = nil,
@@ -253,11 +257,7 @@ local emojiAutocompleteAliases = ChatEmoji.GetAutocompleteAliases()
 state.emojiButtonTexture = ChatEmoji.GetImagePath("slight_smile")
 
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
-local anonymousTeamColor = {
-	Spring.GetConfigInt("anonymousColorR", 255) / 255,
-	Spring.GetConfigInt("anonymousColorG", 0) / 255,
-	Spring.GetConfigInt("anonymousColorB", 0) / 255,
-}
+local anonymousTeamColor = { BAR.Utilities.Color.GetAnonymousTeamColor() }
 
 -- Keep only essential locals for GL/Spring/strings (heavily used in loops)
 local glPopMatrix, glPushMatrix, glDeleteList, glCreateList, glCallList, glTranslate, glColor =
@@ -271,28 +271,45 @@ local ColorString, ColorIsDark =
 	BAR.Utilities and BAR.Utilities.Color and BAR.Utilities.Color.ColorIsDark
 
 local soundErrors = {}
-local teamColorKeys = {}
-local teamNames = {}
+local teamNames = {} -- engine names, as playernames is keyed
+
+-- Map points and unit shares: the engine delivers their console line later, so what a click on it needs waits here,
+-- by the line's text. A line that never comes is dropped after a while.
+function state.expectLine(line, data)
+	local now = clock()
+	for text, waiting in pairs(state.expectedLines) do
+		if now - waiting[#waiting].time > 10 then
+			state.expectedLines[text] = nil
+		end
+	end
+	local waiting = state.expectedLines[line] or {}
+	waiting[#waiting + 1] = { data = data, time = now }
+	state.expectedLines[line] = waiting
+end
+
+function state.takeExpectedLine(line)
+	local waiting = state.expectedLines[line]
+	if not waiting then
+		return nil
+	end
+	local expected = table.remove(waiting, 1)
+	if not waiting[1] then
+		state.expectedLines[line] = nil
+	end
+	return expected.data
+end
 
 -- Filter color codes and control characters from player input to prevent injection
 -- Based on engine TextWrap.h constants
 local function stripColorCodes(text)
-	local result = text
-	-- Remove color codes and control characters according to Spring's TextWrap.h:
-	-- ColorCodeIndicator (0xFF / \255) - followed by 3 bytes RGB
-	result = result:gsub("\255...", "")
-	result = result:gsub("\255", "") -- ÿ
-	result = result:gsub("ÿ", "") -- ÿ
-	-- ColorCodeIndicatorEx (0xFE / \254) - followed by 8 bytes RGBA + outline RGBA
-	result = result:gsub("\254........", "")
-	result = result:gsub("\254", "") -- þ
-	result = result:gsub("þ", "") -- þ
-	-- ColorResetIndicator (0x08 / \008) - reset to default color
-	result = result:gsub("\008", "")
+	local result = string.stripColorCodes(text)
 	-- SetColorIndicator (0x01 / \001) - followed by 3 bytes RGB (legacy)
 	result = result:gsub("\001...", "")
 	-- Also strip any remaining standalone control characters that might affect rendering
 	result = result:gsub("\001", "") -- SOH
+	-- Last, as stripping can join two bytes into one of these letters: older engines read them as color codes
+	result = result:gsub("ÿ", "")
+	result = result:gsub("þ", "")
 	return result
 end
 
@@ -366,12 +383,7 @@ local function removeAutocompleteCommand(source, cmd)
 		return
 	end
 	autocompleteCommandRefs[displayCmd] = nil
-	for i = 1, #autocompleteCommands do
-		if autocompleteCommands[i] == displayCmd then
-			table.remove(autocompleteCommands, i)
-			break
-		end
-	end
+	table.removeFirst(autocompleteCommands, displayCmd)
 end
 
 local function clearAutocompleteSource(source)
@@ -472,7 +484,9 @@ local function refreshGivecatAutocompleteFilters()
 	local interfaceFile = VFS.LoadFile("language/" .. language .. "/interface.json")
 		or VFS.LoadFile("language/en/interface.json")
 	clearAutocompleteSource("engine")
-	addAutocompleteCommand("engine", "set")
+	for _, uiCommand in pairs(Spring.GetUICommands()) do
+		addAutocompleteCommand("engine", uiCommand.command:lower())
+	end
 	if not interfaceFile then
 		for _, keybinding in pairs(Spring.GetKeyBindings() or {}) do
 			local cmd = keybinding and keybinding.command
@@ -556,6 +570,7 @@ local function refreshGivecatAutocompleteFilters()
 	end
 end
 
+---@type table<string, [AllyTeamID, boolean, TeamID, PlayerID, number[]?, boolean, string, integer?]>
 local playernames = {}
 local playersList = Spring.GetPlayerList()
 local chatProcessors = {}
@@ -599,6 +614,7 @@ function widget:LanguageChanged()
 		label = BAR.I18N("ui.chat.label"),
 		spectators = BAR.I18N("ui.chat.spectators"),
 		cmd = BAR.I18N("ui.chat.cmd"),
+		noConnection = BAR.I18N("ui.chat.noConnection.mode"),
 		shortcut = BAR.I18N("ui.chat.shortcut"),
 		nohistory = BAR.I18N("ui.chat.nohistory"),
 		scroll = BAR.I18N("ui.chat.scroll", { textColor = "\255\255\255\255", highlightColor = "\255\255\255\001" }),
@@ -636,17 +652,6 @@ local function getAIName(teamID)
 end
 
 local lastMessage
-
-local function findBadWords(str)
-	str = string.lower(str)
-	for w in str:gmatch("%w+") do
-		for _, bw in ipairs(badWords) do
-			if sfind(w, bw) then
-				return w
-			end
-		end
-	end
-end
 
 local function addConsoleLine(gameFrame, lineType, text, orgLineID, consoleLineID)
 	if not text or text == "" then
@@ -720,6 +725,12 @@ local function setCurrentChatLine(line)
 	end
 end
 
+local function teamChatColor(allyTeamID)
+	return allyTeamID == myAllyTeamID and colorAllyStr or colorOtherAllyStr
+end
+
+local shareMessageParams = { amount = true, amount2 = true, name = true, units = true, energy = true, metal = true }
+
 local function addChatLine(
 	gameFrame,
 	lineType,
@@ -752,48 +763,59 @@ local function addChatLine(
 	-- determine text typing start time
 	local startTime = clock()
 
-	local text_orig = text
 	local shareToMe = false
 
-	-- metal/energy given
-	if lineType == LineTypes.Player and ssub(text, 5, 6) == "> " then
-		text = ssub(text, 7)
-		lineType = LineTypes.System
-		-- a share sent to me is a transfer, not chat, so it shows when the sender is muted
-		-- (digits-only amounts: a muted player can't pass text through a fake share)
-		local resource, recipient = string.match(text, "^ui%.playersList%.chat%.give(%a+):amount=%d+:name=([^:]+)$")
-		if not resource then
-			resource, recipient =
-				string.match(text, "^ui%.playersList%.chat%.give(%a+)_taxed:amount=%d+:name=([^:]+):amount2=%d+$")
+	-- metal/energy given: relayed as ally chat, by allies only unless spectating
+	-- (an enemy can type the "Allies: " prefix in all-chat, so the scope alone proves nothing)
+	if
+		lineType == LineTypes.Player
+		and channelScope == "TEAM"
+		and ssub(text, 5, 6) == "> "
+		and (mySpec or (playernames[name] and playernames[name][1] == myAllyTeamID))
+	then
+		-- game_message.lua relays the key with a colon in front
+		local message = ssub(text, 7):gsub("^:", "")
+		local params = string.split(message, ":")
+		-- the relays send at most 4 parameters, each a number or a name (the game's longest is 20 bytes)
+		local withinLimits = #params <= 7
+		for i = 2, #params do
+			withinLimits = withinLimits and slen(params[i]) <= 72
 		end
-		shareToMe = (resource == "Metal" or resource == "Energy") and recipient == myName
-		if shareToMe then
-			ignore = nil
-		end
-		local params = string.split(text, ":")
-		local t = {}
-		if params[1] then
+		-- any player can type such a line, so only these keys and parameters may reach BAR.I18N
+		if withinLimits and params[1] and params[1]:find("^ui%.playersList%.chat%.[%w_]+$") then
+			text = message
+			lineType = LineTypes.System
+			-- a share sent to me is a transfer, not chat, so it shows when the sender is muted
+			-- (digits-only amounts: a muted player can't pass text through a fake share)
+			local resource, recipient = string.match(text, "^ui%.playersList%.chat%.give(%a+):amount=%d+:name=([^:]+)$")
+			if not resource then
+				resource, recipient =
+					string.match(text, "^ui%.playersList%.chat%.give(%a+)_taxed:amount=%d+:name=([^:]+):amount2=%d+$")
+			end
+			shareToMe = (resource == "Metal" or resource == "Energy") and recipient == myName
+			if shareToMe then
+				ignore = nil
+			end
+			local t = {}
 			for k, v in pairs(params) do
 				if k > 1 then
 					local pair = string.split(v, "=")
-					if pair[2] then
+					if pair[2] and shareMessageParams[pair[1]] then
+						-- BAR.I18N looks for placeholders in the values too
+						local value = pair[2]:gsub("%%", "")
 						if playernames[pair[2]] then
 							t[pair[1]] = getPlayerColorString(pair[2], gameFrame) .. playernames[pair[2]][7] .. msgColor
 						elseif params[1]:lower():find("energy", nil, true) then
-							t[pair[1]] = energyValueColor .. pair[2] .. msgColor
+							t[pair[1]] = energyValueColor .. value .. msgColor
 						elseif params[1]:lower():find("metal", nil, true) then
-							t[pair[1]] = metalValueColor .. pair[2] .. msgColor
+							t[pair[1]] = metalValueColor .. value .. msgColor
 						else
-							t[pair[1]] = pair[2]
+							t[pair[1]] = value
 						end
 					end
 				end
 			end
 			text = BAR.I18N(params[1], t)
-			-- Fix a widget crash that could occur with message "> ."
-			if type(text) ~= "string" then
-				text = text_orig
-			end
 			if text:lower():find(i18nStrings.energy, nil, true) then
 				local pos = text:lower():find(i18nStrings.energy, nil, true)
 				local len = slen(i18nStrings.energy)
@@ -812,8 +834,8 @@ local function addChatLine(
 					.. msgColor
 					.. ssub(text, pos + len)
 			end
+			text = msgColor .. text
 		end
-		text = msgColor .. text
 	end
 
 	local channelTag, channelTagWidth
@@ -840,8 +862,29 @@ local function addChatLine(
 		wordwrappedText = ChatEmoji.WordWrapPlain(textLines, lineMaxWidth, font, usedFontSize, channelTagWidth)
 	end
 
-	local lineColor = #wordwrappedText > 1 and ChatEmoji.GetLeadingColorPrefix(wordwrappedText[1]) or ""
+	local lineColor = ChatEmoji.GetLeadingColorPrefix(wordwrappedText[1])
+	local teamChatAllyTeamID
+	if
+		channelScope == "TEAM"
+		and (lineType == LineTypes.Player or lineType == LineTypes.Mapmark)
+		and playernames[name]
+	then
+		local allyTeamID = playernames[name][1]
+		-- Processors may supply their own color. Only defer the normal team-chat color.
+		if lineColor == teamChatColor(allyTeamID) then
+			teamChatAllyTeamID = allyTeamID
+		end
+	end
 	for i, line in ipairs(wordwrappedText) do
+		local lineText = line
+		if teamChatAllyTeamID then
+			-- Wrapping can repeat the leading color when it splits a long word.
+			if ssub(line, 1, #lineColor) == lineColor then
+				lineText = ssub(line, #lineColor + 1)
+			end
+		elseif i > 1 then
+			lineText = lineColor .. line
+		end
 		chatLines[chatLineID] = {
 			startTime = startTime,
 			gameFrame = i == 1 and gameFrame,
@@ -858,7 +901,8 @@ local function addChatLine(
 				and playernames[name][5]
 				and ColorIsDark(playernames[name][5][1], playernames[name][5][2], playernames[name][5][3])
 			) or false,
-			text = (i > 1 and lineColor or "") .. line,
+			text = lineText,
+			teamChatAllyTeamID = teamChatAllyTeamID,
 			richText = hasEmoji and ChatEmoji.HasEmojiCandidate(line),
 			orgLineID = orgLineID,
 			ignore = ignore,
@@ -872,8 +916,8 @@ local function addChatLine(
 			chatLines[chatLineID].text = line
 			if lastLineUnitShare and lastLineUnitShare.newTeamID == myTeamID then
 				chatLines[chatLineID].selectUnits = lastLineUnitShare.unitIDs
-				lastLineUnitShare = nil
 			end
+			lastLineUnitShare = nil
 		end
 		chatLineID = chatLineID + 1
 	end
@@ -944,6 +988,27 @@ local function cancelChatInput()
 	state.uiDirty = true
 end
 
+local function findBadWords(str)
+	str = string.lower(str)
+	for w in str:gmatch("%w+") do
+		for _, bw in ipairs(badWords) do
+			if sfind(w, bw) then
+				return w
+			end
+		end
+	end
+end
+
+local function alertBadWords(badWord)
+	addChatLine(
+		Spring.GetGameFrame(),
+		LineTypes.System,
+		"Moderation",
+		"\255\255\000\000" .. BAR.I18N("ui.chat.moderation.prefix"),
+		BAR.I18N("ui.chat.moderation.blocked", { badWord = badWord })
+	)
+end
+
 state.startMapmarkInput = function(x, y, z, triggerKey, triggerScanCode, waitForTriggerRelease)
 	if not handleTextInput or chobbyInterface or Spring.IsGUIHidden() or showTextInput or widgetHandler.textOwner then
 		return false
@@ -960,7 +1025,7 @@ state.startMapmarkInput = function(x, y, z, triggerKey, triggerScanCode, waitFor
 	state.mapmarkTriggerKey = triggerKey
 	state.mapmarkTriggerScanCode = triggerScanCode
 	state.mapmarkPressedKeys = waitForTriggerRelease and Spring.GetPressedKeys() or nil
-	state.mapmarkPressedScans = waitForTriggerRelease and Spring.GetPressedScans and Spring.GetPressedScans() or nil
+	state.mapmarkPressedScans = waitForTriggerRelease and Spring.GetPressedScans() or nil
 	state.mapmarkTriggerIdentityCaptured = triggerKey ~= nil
 		or triggerScanCode ~= nil
 		or (state.mapmarkPressedKeys and next(state.mapmarkPressedKeys) ~= nil)
@@ -994,7 +1059,7 @@ state.areMapmarkTriggerKeysPressed = function()
 		end
 	end
 
-	local pressedScans = Spring.GetPressedScans and Spring.GetPressedScans() or {}
+	local pressedScans = Spring.GetPressedScans()
 	if state.mapmarkTriggerScanCode and pressedScans[state.mapmarkTriggerScanCode] then
 		return true
 	end
@@ -1155,6 +1220,13 @@ state.stopMapDraw = function()
 	state.mapDrawLastZ = nil
 end
 
+state.isMapDrawKeyPressed = function()
+	if state.mapDrawKey and Spring.GetKeyState(state.mapDrawKey) then
+		return true
+	end
+	return state.mapDrawScanCode ~= nil and Spring.GetPressedScans()[state.mapDrawScanCode] and true or false
+end
+
 local function ensureInputHistoryDraft()
 	if #inputHistory == 0 or inputHistory[#inputHistory] ~= "" then
 		inputHistory[#inputHistory + 1] = ""
@@ -1222,7 +1294,7 @@ function state.updateChatInputGuishader(left, bottom, right, top)
 		RectRound(left, bottom, right, top, elementCorner)
 	end)
 	WG.guishader.RemoveDlist("chatinput")
-	WG.guishader.InsertDlist(state.chatInputGuishaderDlist, "chatinput", nil, widget)
+	WG.guishader.InsertDlist(state.chatInputGuishaderDlist, "chatinput", nil, "Chat")
 end
 
 function state.drawEmojiPickerButton(rect, iconSize)
@@ -1281,7 +1353,7 @@ function state.drawEmojiPickerGrid(inputAlpha, inputFontSize)
 	glColor(0, 0, 0, inputAlpha * 1.12)
 	RectRound(pickerLeft, pickerBottom, pickerRight, pickerTop, elementCorner * 0.7, 0, 0, 1, 1)
 	if WG.guishader then
-		WG.guishader.InsertRect(pickerLeft, pickerBottom, pickerRight, pickerTop, "chatinputemojipicker", widget)
+		WG.guishader.InsertRect(pickerLeft, pickerBottom, pickerRight, pickerTop, "chatinputemojipicker", "Chat")
 	end
 	for i = 1, #emojiAutocompleteAliases do
 		local col = (i - 1) % pickerColumns
@@ -1484,6 +1556,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 	local skipThisMessage = false
 	local textcolor, c
 	local channelScope = nil
+	lastMapmarkCoords, lastLineUnitShare = nil, nil
 
 	-- player message
 	if playernames[ssub(line, 2, (sfind(line, "> ", nil, true) or 1) - 1)] ~= nil then
@@ -1494,6 +1567,10 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 		local channel
 		text, channel = extractChannelPrefix(text)
 		text = cleanUserText(text)
+		-- the engine cuts typed chat to 127 bytes, but game_message.lua relays any length, slow to word wrap
+		if slen(text) > 512 then
+			text = ssub(text, 1, 512):gsub("[\192-\255]?[\128-\191]*$", "") -- no part of a character at the end
+		end
 		if channel == "all" then
 			channelScope = "ALL"
 		elseif channel == "allies" then
@@ -1505,7 +1582,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 		end
 
 		if channel == "allies" then
-			c = playernames[name][1] == myAllyTeamID and colorAllyStr or colorOtherAllyStr
+			c = teamChatColor(playernames[name][1])
 		elseif channel == "spectators" then
 			c = colorSpecStr
 		else
@@ -1563,11 +1640,13 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 			skipThisMessage = shouldHideSpecMessage()
 			textcolor = colorSpecStr
 		else
-			textcolor = playernames[name][1] == myAllyTeamID and colorAllyStr or colorOtherAllyStr
+			channelScope = "TEAM"
+			textcolor = teamChatColor(playernames[name][1])
 		end
 
 		nameText, nameTag, formerTeamSquare = getColoredPlayerName(name, gameFrame, spectator)
 		line = textcolor .. text
+		lastMapmarkCoords = not orgLineID and state.takeExpectedLine(orgLine) or nil
 
 	-- battleroom message
 	elseif ssub(line, 1, 1) == ">" then
@@ -1610,10 +1689,18 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 					units = msgHighlightColor .. shareDesc .. msgColor,
 					name = getPlayerColorString(newTeamName, gameFrame) .. displayName,
 				})
+			nameText = getColoredPlayerName(oldTeamName, gameFrame, false)
 		end
 
-		nameText = getColoredPlayerName(oldTeamName, gameFrame, false)
 		line = text
+		lastLineUnitShare = not orgLineID and state.takeExpectedLine(orgLine) or nil
+
+	-- several console lines in one message
+	elseif sfind(line, "\n", nil, true) then
+		for consoleLine in line:gmatch("[^\n]+") do
+			processAddConsoleLine(gameFrame, consoleLine, orgLineID)
+		end
+		return
 
 	-- console chat
 	else
@@ -1638,6 +1725,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 			"ClientReadNet",
 			"Address",
 			"self%-destruct in ",
+			"Set UnitIconScaleUI to ", -- options re-apply the resolution-adjusted icon scale on load and resize
 		}
 
 		-- Check bypass patterns
@@ -1688,7 +1776,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 					local playername = ssub(line, 1, sfind(line, " unpaused the game", nil, true) - 1)
 					line = formatSystemMessage("ui.chat.unpausedthegame", playername, gameFrame, lineColor)
 				end
-			elseif sfind(line, "Sync error for", nil, true) then
+			elseif sfind(line, "^Sync error for .+ in frame") then
 				local playername = ssub(line, 16, sfind(line, " in frame", nil, true) - 1)
 				lineColor = (playernames[playername] and not playernames[playername][2]) and "\255\255\133\133"
 					or "\255\255\200\200"
@@ -1709,7 +1797,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 				local params = { textColor = lineColor, textColor2 = msgColor }
 				params.name = getPlayerColorString(playername, gameFrame) .. playername .. spectator
 				line = BAR.I18N("ui.chat.connectionattemptfrom", params)
-			elseif sfind(line, "left the game:  normal quit", nil, true) then
+			elseif sfind(line, " left the game:  normal quit", nil, true) then
 				local isSpec = sfind(line, "Spectator", nil, true)
 				local playername = ssub(line, isSpec and 11 or 8, sfind(line, " left the game", nil, true) - 1)
 				lineColor = isSpec and msgHighlightColor or "\255\255\133\133"
@@ -1721,11 +1809,8 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 					lineColor,
 					{ textColor2 = isSpec and msgColor or lineColor }
 				)
-				if spectator ~= "" then
-					-- Append spectator suffix
-					line = line .. spectator:gsub(getPlayerColorString(playername, gameFrame) .. playername, "")
-				end
-			elseif sfind(line, "left the game:  timeout", nil, true) then
+				line = line .. spectator
+			elseif sfind(line, " left the game:  timeout", nil, true) then
 				local isSpec = sfind(line, "Spectator", nil, true)
 				local playername = ssub(line, isSpec and 11 or 8, sfind(line, " left the game", nil, true) - 1)
 				lineColor = isSpec and msgHighlightColor or "\255\255\133\133"
@@ -1737,10 +1822,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 					lineColor,
 					{ textColor2 = isSpec and msgColor or lineColor }
 				)
-				if spectator ~= "" then
-					-- Append spectator suffix
-					line = line .. spectator:gsub(getPlayerColorString(playername, gameFrame) .. playername, "")
-				end
+				line = line .. spectator
 			elseif sfind(line, "Error", nil, true) then
 				lineColor = "\255\255\133\133"
 			elseif sfind(line, "Warning", nil, true) then
@@ -1822,8 +1904,8 @@ local function addLastUnitShareMessage(gameFrame)
 				shareDescription = #unitShare.unitIDs .. " " .. shareDescription
 			end
 			-- Player1 shared units to Player2: 5 Wind Turbine
-			lastLineUnitShare = unitShare
 			local line = oldTeamName .. " shared units to " .. newTeamName .. ": " .. shareDescription
+			state.expectLine(line, unitShare)
 			spEcho(line)
 		end
 	end
@@ -1840,6 +1922,12 @@ function widget:UnitTaken(unitID, _, oldTeamID, newTeamID)
 	local _, _, _, captureProgress, _ = Spring.GetUnitHealth(unitID)
 	local captured = (captureProgress == 1)
 	if (not mySpec and not allyTeamShare) or selfShare or captured then
+		return
+	end
+
+	-- units shared by the Share Unit command (luarules/gadgets/cmd_share_unit.lua) aren't announced
+	-- when used as part of a factory rally. Otherwise, it would spam the chat.
+	if Spring.GetUnitRulesParam(unitID, "isRallyShare") then
 		return
 	end
 
@@ -2056,23 +2144,17 @@ drawChatLine = function(i)
 		)
 		return right, left
 	else
+		local allyTeamID = chatLines[i].teamChatAllyTeamID
+		local text = allyTeamID and teamChatColor(allyTeamID) .. chatLines[i].text or chatLines[i].text
 		if chatLines[i].richText then
-			ChatEmoji.DrawRichText(
-				font,
-				chatLines[i].text,
-				textPosX,
-				fontHeightOffset,
-				usedFontSize,
-				"o",
-				{ 0, 0, 0, 1 }
-			)
+			ChatEmoji.DrawRichText(font, text, textPosX, fontHeightOffset, usedFontSize, "o", { 0, 0, 0, 1 })
 		else
 			font:Begin(true)
 			font:SetOutlineColor(0, 0, 0, 1)
-			font:Print(chatLines[i].text, textPosX, fontHeightOffset, usedFontSize, "o")
+			font:Print(text, textPosX, fontHeightOffset, usedFontSize, "o")
 			font:End()
 		end
-		return state.textRight(font, chatLines[i].text, textPosX, usedFontSize, chatLines[i].richText), left
+		return state.textRight(font, text, textPosX, usedFontSize, chatLines[i].richText), left
 	end
 end
 
@@ -2082,7 +2164,47 @@ function widget:GameFrame(gameFrame)
 	addLastUnitShareMessage(gameFrame)
 end
 
+-- After game over the engine stops watching the connection, and chat sent over a closed one just vanishes.
+-- The server sends each player's info every 2 seconds, also while paused: silence means it is gone.
+function state.watchServerLink(dt)
+	local traffic = Spring.GetPlayerTraffic(Spring.GetMyPlayerID())
+	if traffic ~= state.serverTraffic then
+		state.serverTraffic, state.serverSilence = traffic, 0
+	else
+		state.serverSilence = state.serverSilence + dt
+	end
+	local gone = traffic > 0 and state.serverSilence > 6
+	if gone ~= state.serverGone then
+		state.serverGone = gone
+		updateTextInputDlist = true
+	end
+end
+
+-- The input is open while no one has the keyboard: a window took it meanwhile (the settings' search) and let it go
+-- on closing, so typing would trigger hotkeys. Take it back.
+function state.reclaimText()
+	if widgetHandler.textOwner or not showTextInput then
+		return
+	end
+	widgetHandler.textOwner = widget
+	if not state.mapmarkTriggerDown and not state.mapmarkTextInputPending then
+		Spring.SDLStartTextInput() -- (the window stopped it)
+	end
+	updateTextInputDlist = true
+end
+
 function widget:Update(dt)
+	if gameOver and not Spring.IsReplay() then
+		state.watchServerLink(dt)
+	end
+
+	-- The key's release can go to a text owner or RmlUi instead of reaching this widget.
+	if state.mapDrawActive and not state.isMapDrawKeyPressed() then
+		state.stopMapDraw()
+	end
+
+	state.reclaimText()
+
 	if inputMode == "label" and state.mapmarkTriggerDown then
 		if state.areMapmarkTriggerKeysPressed() == false then
 			state.finishMapmarkTriggerWait()
@@ -2108,6 +2230,14 @@ function widget:Update(dt)
 	if uiSec > 1 then
 		uiSec = 0
 
+		-- the top bar can change its bottom after the chat placed itself under it (a top bar laid
+		-- out later, or one taking over from another): follow it
+		local area = WG.topbar and WG.topbar.GetPosition and WG.topbar.GetPosition()
+		local moved = area and (not topbarArea or area[1] ~= topbarArea[1] or area[2] ~= topbarArea[2])
+		if moved and widget.ViewResize then
+			widget:ViewResize(vsx, vsy)
+		end
+
 		-- restore pregame reconnection messages
 		--if prevOrgLines and Spring.GetGameRulesParam("GameID") then
 		--	if prevGameID == Spring.GetGameRulesParam("GameID") then
@@ -2124,22 +2254,6 @@ function widget:Update(dt)
 		--	setCurrentChatLine(#chatLines)
 		--end
 
-		-- detect team colors changes
-		local changedPlayers = {}
-		local teams = Spring.GetTeamList()
-		for i = 1, #teams do
-			local r, g, b = spGetTeamColor(teams[i])
-			if teamColorKeys[teams[i]] ~= r .. "_" .. g .. "_" .. b then
-				teamColorKeys[teams[i]] = r .. "_" .. g .. "_" .. b
-				for _, playerID in ipairs(Spring.GetPlayerList(teams[i])) do
-					local name = spGetPlayerInfo(playerID, false)
-					name = (
-						(WG.playernames and WG.playernames.getPlayername) and WG.playernames.getPlayername(playerID)
-					) or name
-					changedPlayers[name] = true
-				end
-			end
-		end
 		if WG.ignoredAccounts then
 			-- unhide chats from players that used to be ignored
 			for accountID_or_name, _ in pairs(ignoredAccounts) do
@@ -2175,36 +2289,6 @@ function widget:Update(dt)
 					autocompleteCommands[#autocompleteCommands + 1] = "option " .. option
 				end
 			end
-		end
-
-		-- detect spectator filter change
-		if
-			hideSpecChat ~= (Spring.GetConfigInt("HideSpecChat", 0) == 1)
-			or hideSpecChatPlayer ~= (Spring.GetConfigInt("HideSpecChatPlayer", 1) == 1)
-		then
-			hideSpecChat = (Spring.GetConfigInt("HideSpecChat", 0) == 1)
-			hideSpecChatPlayer = (Spring.GetConfigInt("HideSpecChatPlayer", 1) == 1)
-			for i = 1, #chatLines do
-				if chatLines[i].lineType == LineTypes.Spectator then
-					if shouldHideSpecMessage() then
-						chatLines[i].ignore = true
-					else
-						chatLines[i].ignore = WG.ignoredAccounts[chatLines[i].playerName] and true or nil
-					end
-				elseif chatLines[i].lineType == LineTypes.Mapmark then
-					-- filter spectator map points
-					local spectator = playernames[chatLines[i].playerName] and playernames[chatLines[i].playerName][2]
-						or false
-					if spectator then
-						if shouldHideSpecMessage() then
-							chatLines[i].ignore = true
-						else
-							chatLines[i].ignore = WG.ignoredAccounts[chatLines[i].playerName] and true or nil
-						end
-					end
-				end
-			end
-			state.uiDirty = true
 		end
 	end
 
@@ -2312,11 +2396,14 @@ drawChatInput = function()
 		local usedFont = isCmd and font3 or font
 		local inputBottom = activationArea[2] + chatlogHeightDiff - distance - inputHeight
 		local inputTop = activationArea[2] + chatlogHeightDiff - distance
+		local noConnection = state.serverGone and not isLabel and not isCmd
 		local modeText = i18nStrings.everyone
 		if isLabel then
 			modeText = i18nStrings.label
 		elseif isCmd then
 			modeText = i18nStrings.cmd
+		elseif noConnection then
+			modeText = i18nStrings.noConnection
 		elseif inputMode == "a:" then
 			modeText = i18nStrings.allies
 		elseif inputMode == "s:" then
@@ -2377,6 +2464,8 @@ drawChatInput = function()
 			}
 			if isCmd then
 				r, g, b = 0, 0, 0
+			elseif noConnection then
+				r, g, b = 0.16, 0, 0
 			elseif inputMode == "a:" then
 				r, g, b = 0, 0.1, 0
 			elseif inputMode == "s:" then
@@ -2413,6 +2502,8 @@ drawChatInput = function()
 			usedFont:SetOutlineColor(0.22, 0.22, 0.22, 1)
 			if isCmd then
 				r, g, b = 0.65, 0.65, 0.65
+			elseif noConnection then
+				r, g, b = 0.9, 0.4, 0.4
 			elseif inputMode == "a:" then
 				r, g, b = 0.55, 0.72, 0.55
 			elseif inputMode == "s:" then
@@ -2431,7 +2522,9 @@ drawChatInput = function()
 
 			-- colon
 			if not isCmd then
-				if inputMode == "a:" then
+				if noConnection then
+					r, g, b = 0.8, 0.36, 0.36
+				elseif inputMode == "a:" then
 					r, g, b = 0.53, 0.66, 0.53
 				elseif inputMode == "s:" then
 					r, g, b = 0.66, 0.66, 0.5
@@ -2481,6 +2574,8 @@ drawChatInput = function()
 			-- text message
 			if isCmd then
 				r, g, b = 0.85, 0.85, 0.85
+			elseif noConnection then
+				r, g, b = 0.6, 0.6, 0.6
 			elseif inputMode == "a:" then
 				r, g, b = 0.2, 1, 0.2
 			elseif inputMode == "s:" then
@@ -2571,7 +2666,7 @@ drawChatInput = function()
 						x2 - elementPadding,
 						yPos,
 						"chatinputautocomplete",
-						widget
+						"Chat"
 					)
 				end
 				local addHeight = floor((inputFontSize * scale) * 1.35) - autocLineHeight
@@ -2624,7 +2719,7 @@ drawChatInput = function()
 					"o"
 				)
 				if WG.guishader then
-					WG.guishader.InsertRect(infoLeft, infoBottom, infoRight, infoTop, "chatinputinfo", widget)
+					WG.guishader.InsertRect(infoLeft, infoBottom, infoRight, infoTop, "chatinputinfo", "Chat")
 				end
 			else
 				if WG.guishader then
@@ -3044,7 +3139,7 @@ function state.setChatBlurArea(left, bottom, right, top)
 				or area[5] ~= guishader
 			)
 		then
-			guishader.InsertRect(left, bottom, right, top, "chat", widget)
+			guishader.InsertRect(left, bottom, right, top, "chat", "Chat")
 			state.chatBlurArea = { left, bottom, right, top, guishader }
 		end
 	elseif area then
@@ -3657,6 +3752,21 @@ autocomplete = function(text, fresh)
 	end
 end
 
+-- the limit counts bytes, the cursor counts characters: drops whole characters off the end
+function state.limitInputText()
+	if slen(inputText) <= maxTextInputChars then
+		return
+	end
+	local cut = maxTextInputChars
+	while cut > 0 and ssub(inputText, cut + 1, cut + 1):find("[\128-\191]") do
+		cut = cut - 1
+	end
+	inputText = ssub(inputText, 1, cut)
+	if inputTextPosition > utf8.len(inputText) then
+		inputTextPosition = utf8.len(inputText)
+	end
+end
+
 function state.insertInputTextAtCursor(text)
 	if not text or text == "" then
 		return
@@ -3677,12 +3787,7 @@ function state.insertInputTextAtCursor(text)
 		inputText = utf8.sub(inputText, 1, inputTextPosition) .. text .. utf8.sub(inputText, inputTextPosition + 1)
 	end
 	inputTextPosition = inputTextPosition + utf8.len(text)
-	if string.len(inputText) > maxTextInputChars then
-		inputText = string.sub(inputText, 1, maxTextInputChars)
-		if inputTextPosition > maxTextInputChars then
-			inputTextPosition = maxTextInputChars
-		end
-	end
+	state.limitInputText()
 	inputHistory[#inputHistory] = inputText
 	cursorBlinkTimer = 0
 	autocomplete(inputText)
@@ -3755,6 +3860,12 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 	if key == 13 or key == 271 then -- RETURN / keypad enter
 		if showTextInput then
 			if inputMode == "label" then
+				local badWord = findBadWords(inputText)
+				if badWord ~= nil and inputText ~= lastMessage then
+					alertBadWords(badWord)
+					lastMessage = inputText
+					inputText = ""
+				end
 				if state.mapmarkWorldX and state.mapmarkWorldY and state.mapmarkWorldZ then
 					Spring.MarkerAddPoint(
 						state.mapmarkWorldX,
@@ -3782,6 +3893,8 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 						local command = ssub(inputText, 2)
 						if command == "lr" then
 							command = "luaui reload"
+						elseif command:lower():find("^take%f[%W]") then
+							command = "luarules take2" .. ssub(command, 5)
 						else
 							local configKey, commandSuffix = command:match("^[sS][eE][tT]%s+(%S+)(.*)$")
 							if configKey then
@@ -3799,13 +3912,7 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 					else
 						local badWord = findBadWords(inputText)
 						if badWord ~= nil and inputText ~= lastMessage then
-							addChatLine(
-								Spring.GetGameFrame(),
-								LineTypes.System,
-								"Moderation",
-								"\255\255\000\000" .. BAR.I18N("ui.chat.moderation.prefix"),
-								BAR.I18N("ui.chat.moderation.blocked", { badWord = badWord })
-							)
+							alertBadWords(badWord)
 						else
 							if inputMode == "a:" then
 								Spring.SendAllyChat(inputText)
@@ -3813,6 +3920,15 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 								Spring.SendSpectatorChat(inputText)
 							else
 								Spring.SendPublicChat(inputText)
+							end
+							if state.serverGone then
+								addChatLine(
+									Spring.GetGameFrame(),
+									LineTypes.System,
+									"Connection",
+									"\255\255\000\000" .. BAR.I18N("ui.chat.noConnection.prefix"),
+									BAR.I18N("ui.chat.noConnection.message")
+								)
 							end
 						end
 						lastMessage = inputText
@@ -3851,6 +3967,16 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 		return true
 	end
 
+	-- history view: PGUP/PGDN page through it, HOME/END jump to its oldest/newest line
+	-- (while typing HOME/END move the text cursor, so there it takes CTRL + HOME/END)
+	if historyMode then
+		local page = key == 280 or key == 281
+		if page or ((key == 278 or key == 279) and (ctrl or not showTextInput)) then
+			state.scrollHistory(key == 280 or key == 278, page and maxLinesScroll or math.huge)
+			return true
+		end
+	end
+
 	if not showTextInput then
 		return false
 	end
@@ -3869,12 +3995,7 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 			.. clipboardText
 			.. utf8.sub(inputText, inputTextPosition + 1)
 		inputTextPosition = inputTextPosition + utf8.len(clipboardText)
-		if string.len(inputText) > maxTextInputChars then
-			inputText = string.sub(inputText, 1, maxTextInputChars)
-			if inputTextPosition > maxTextInputChars then
-				inputTextPosition = maxTextInputChars
-			end
-		end
+		state.limitInputText()
 		inputHistory[#inputHistory] = inputText
 		cursorBlinkTimer = 0
 		autocomplete(inputText, true)
@@ -4088,6 +4209,7 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 					.. autocompleteText
 					.. utf8.sub(inputText, inputTextPosition + 1)
 				inputTextPosition = inputTextPosition + utf8.len(autocompleteText)
+				state.limitInputText()
 				inputHistory[#inputHistory] = inputText
 				autocompleteText = nil
 				autocompleteWords = {}
@@ -4302,57 +4424,50 @@ function widget:MouseRelease(x, y, button)
 	return true
 end
 
-function widget:MouseWheel(up, value)
-	if historyMode and not Spring.IsGUIHidden() then
-		local alt, ctrl, meta, shift = Spring.GetModKeyState()
-		if historyMode == "chat" then
-			local scrollCount = 0
-			local scrollAmount = (shift and maxLinesScroll or (ctrl and 3 or 1))
-			local i = currentChatLine
-			while i > 0 and i <= #chatLines do
-				i = i + (up and -1 or 1)
-				if chatLines[i] and not chatLines[i].ignore then
-					currentChatLine = i
-					scrollCount = scrollCount + 1
-					if scrollCount == scrollAmount then
-						break
-					end
+-- scrolls the history view by scrollAmount lines (math.huge: to its oldest/newest line)
+function state.scrollHistory(up, scrollAmount)
+	if historyMode == "chat" then
+		local scrollCount = 0
+		local i = currentChatLine
+		while i > 0 and i <= #chatLines do
+			i = i + (up and -1 or 1)
+			if chatLines[i] and not chatLines[i].ignore then
+				currentChatLine = i
+				scrollCount = scrollCount + 1
+				if scrollCount == scrollAmount then
+					break
 				end
 			end
-			if currentChatLine < maxLinesScroll then
-				currentChatLine = maxLinesScroll
-			end
-		else
-			if up then
-				currentConsoleLine = currentConsoleLine - (shift and maxLinesScroll or (ctrl and 3 or 1))
-				if currentConsoleLine < maxLinesScroll then
-					currentConsoleLine = maxLinesScroll
-					if currentConsoleLine > #consoleLines then
-						currentConsoleLine = #consoleLines
-					end
-				end
-			else
-				currentConsoleLine = currentConsoleLine + (shift and maxLinesScroll or (ctrl and 3 or 1))
+		end
+		if currentChatLine < maxLinesScroll then
+			currentChatLine = maxLinesScroll
+		end
+	else
+		if up then
+			currentConsoleLine = currentConsoleLine - scrollAmount
+			if currentConsoleLine < maxLinesScroll then
+				currentConsoleLine = maxLinesScroll
 				if currentConsoleLine > #consoleLines then
 					currentConsoleLine = #consoleLines
 				end
-				currentChatLine = currentChatLine + (shift and maxLinesScroll or (ctrl and 3 or 1))
-				if currentChatLine > #chatLines then
-					currentChatLine = #chatLines
-				end
 			end
-			--if up then
-			--	currentConsoleLine = currentConsoleLine - (shift and maxLinesScroll or (ctrl and 3 or 1))
-			--else
-			--	currentConsoleLine = currentConsoleLine + (shift and maxLinesScroll or (ctrl and 3 or 1))
-			--end
-			--if currentConsoleLine < maxLinesScroll then
-			--	currentConsoleLine = maxLinesScroll
-			--end
-			--if currentConsoleLine > #consoleLines then
-			--	currentConsoleLine = #consoleLines
-			--end
+		else
+			currentConsoleLine = currentConsoleLine + scrollAmount
+			if currentConsoleLine > #consoleLines then
+				currentConsoleLine = #consoleLines
+			end
+			currentChatLine = currentChatLine + scrollAmount
+			if currentChatLine > #chatLines then
+				currentChatLine = #chatLines
+			end
 		end
+	end
+end
+
+function widget:MouseWheel(up, value)
+	if historyMode and not Spring.IsGUIHidden() then
+		local alt, ctrl, meta, shift = Spring.GetModKeyState()
+		state.scrollHistory(up, shift and maxLinesScroll or (ctrl and 3 or 1))
 		return true
 	else
 		return false
@@ -4380,7 +4495,9 @@ end
 function widget:MapDrawCmd(playerID, cmdType, x, y, z, a, b, c)
 	-- an ignored player's point is dropped and prints no "added point" line to pair with
 	if cmdType == "point" and not (WG.ignoreList and WG.ignoreList.isPlayerIgnored(playerID)) then
-		lastMapmarkCoords = { x, y, z }
+		-- as the engine words it
+		local line = (spGetPlayerInfo(playerID, false) or "") .. " added point: " .. (a or "")
+		state.expectLine(line, { x, y, z })
 	end
 end
 
@@ -4389,13 +4506,69 @@ function widget:AddConsoleLine(lines, priority)
 		return
 	end
 	lines = lines:match("^%[f=[0-9]+%] (.*)$") or lines
-	for line in lines:gmatch("[^\n]+") do
-		processAddConsoleLine(spGetGameFrame(), line)
+	-- kept whole: only the start of a message says who sent it
+	if sfind(lines, "[^\n]") then
+		processAddConsoleLine(spGetGameFrame(), lines)
 	end
+end
+
+-- the spectator chat filter changed (the options, /hidespecchat): the lines already there follow
+function widget:SettingChanged(key)
+	if key ~= "HideSpecChat" and key ~= "HideSpecChatPlayer" then
+		return
+	end
+	hideSpecChat = (Spring.GetConfigInt("HideSpecChat", 0) == 1)
+	hideSpecChatPlayer = (Spring.GetConfigInt("HideSpecChatPlayer", 1) == 1)
+	local ignored = WG.ignoredAccounts or {}
+	for i = 1, #chatLines do
+		local line = chatLines[i]
+		local spectatorLine = line.lineType == LineTypes.Spectator
+		if not spectatorLine and line.lineType == LineTypes.Mapmark then
+			-- spectator map points
+			spectatorLine = playernames[line.playerName] and playernames[line.playerName][2] or false
+		end
+		if spectatorLine then
+			if shouldHideSpecMessage() then
+				line.ignore = true
+			else
+				line.ignore = ignored[line.playerName] and true or nil
+			end
+		end
+	end
+	state.uiDirty = true
+end
+
+function widget:TeamColorsChanged()
+	for _, player in pairs(playernames) do
+		if player[5] then
+			local r, g, b = spGetTeamColor(player[3])
+			if r then
+				player[5] = { r, g, b }
+				player[6] = ColorIsDark(r, g, b)
+			end
+		end
+	end
+	-- the names on the lines already there follow (a line's first row draws the name)
+	for i = 1, #chatLines do
+		local line = chatLines[i]
+		local player = playernames[line.playerName]
+		-- (not a battleroom line: that one has the name in brackets, in its own color)
+		if line.gameFrame and player and player[5] and ssub(line.playerNameText or "", 5) == player[7] then
+			local spectatorLine = line.playerNameTag ~= nil
+			line.playerNameText, line.playerNameTag, line.playerFormerTeamSquare =
+				getColoredPlayerName(line.playerName, line.gameFrame, spectatorLine)
+			line.textOutline = not spectatorLine
+				and (not player[8] or line.gameFrame < player[8])
+				and ColorIsDark(player[5][1], player[5][2], player[5][3])
+		end
+	end
+	state.uiDirty = true
 end
 
 function widget:ViewResize()
 	vsx, vsy = Spring.GetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 	state.minimapViewportY = select(4, Spring.GetViewGeometry())
 
 	widgetScale = vsy * 0.00075 * ui_scale
@@ -4466,7 +4639,7 @@ function widget:ViewResize()
 
 	local chatPanelWidth = activationArea[3] - activationArea[1]
 	local chatTextStartOffset = maxTimeWidth + maxPlayernameWidth + lineSpaceWidth
-	local chatTextEndMargin = floor(38 * widgetScale)
+	local chatTextEndMargin = floor(48 * widgetScale) -- clear of the history view's scrollbar
 	lineMaxWidth =
 		floor(math.max(120, chatPanelWidth - chatTextStartOffset - chatTextEndMargin - (backgroundPadding * 2)))
 	consoleLineMaxWidth = floor((activationArea[3] - activationArea[1]) * 0.88)
@@ -4478,7 +4651,11 @@ end
 function widget:PlayerChanged(playerID)
 	mySpec = spGetSpectatingState()
 	myTeamID = spGetMyTeamID()
-	myAllyTeamID = Spring.GetLocalAllyTeamID()
+	local allyTeamID = Spring.GetLocalAllyTeamID()
+	if myAllyTeamID ~= allyTeamID then
+		myAllyTeamID = allyTeamID
+		state.uiDirty = true
+	end
 	if mySpec and inputMode == "a:" then
 		inputMode = "s:"
 	end
@@ -4561,7 +4738,7 @@ local function hidespecchatplayerCmd(_, _, params)
 		hideSpecChatPlayer = not hideSpecChatPlayer
 	end
 	Spring.SetConfigInt("HideSpecChatPlayer", hideSpecChatPlayer and 1 or 0)
-	if hideSpecChat then
+	if hideSpecChatPlayer then
 		spEcho("Hiding all spectator chat when player")
 	else
 		spEcho("Showing all spectator chat when player again")
@@ -4578,7 +4755,25 @@ local function preventhistorymodeCmd(_, _, params)
 	end
 end
 
+function state.readAINames()
+	for _, teamID in ipairs(Spring.GetTeamList()) do
+		local _, playerID, _, isAiTeam, _, allyTeamID = spGetTeamInfo(teamID, false)
+		if isAiTeam then
+			local r, g, b = spGetTeamColor(teamID)
+			local aiName = getAIName(teamID)
+			playernames[aiName] = { allyTeamID, false, teamID, playerID, { r, g, b }, ColorIsDark(r, g, b), aiName }
+			teamNames[teamID] = aiName
+		end
+	end
+end
+
+-- the AIs get their own names after the widgets have loaded
+function widget:GameStart()
+	state.readAINames()
+end
+
 function widget:Initialize()
+	gameOver = Spring.IsGameOver()
 	Spring.SDLStartTextInput() -- because: touch chobby's text edit field once and widget:TextInput is gone for the game, so we make sure its started!
 
 	-- Ensure ColorString and ColorIsDark are initialized
@@ -4592,30 +4787,18 @@ function widget:Initialize()
 	end
 
 	-- Initialize team data
+	state.readAINames()
 	local gaiaTeamID = Spring.GetGaiaTeamID()
 	local teams = Spring.GetTeamList()
 	for i = 1, #teams do
 		local teamID = teams[i]
-		local r, g, b = spGetTeamColor(teamID)
-		local _, playerID, _, isAiTeam, _, allyTeamID = spGetTeamInfo(teamID, false)
-		teamColorKeys[teamID] = r .. "_" .. g .. "_" .. b
-		local aiName
-		if isAiTeam then
-			aiName = getAIName(teamID)
-			playernames[aiName] = { allyTeamID, false, teamID, playerID, { r, g, b }, ColorIsDark(r, g, b), aiName }
-		end
+		local _, playerID, _, isAiTeam = spGetTeamInfo(teamID, false)
 		if teamID == gaiaTeamID then
 			teamNames[teamID] = "Gaia"
-		else
-			if isAiTeam then
-				teamNames[teamID] = aiName
-			else
-				local name, _, spec, _ = spGetPlayerInfo(playerID, false)
-				name = ((WG.playernames and WG.playernames.getPlayername) and WG.playernames.getPlayername(playerID))
-					or name
-				if not spec then
-					teamNames[teamID] = name
-				end
+		elseif not isAiTeam then
+			local name = spGetPlayerInfo(playerID, false)
+			if name then -- a team whose player resigned has no leader: it keeps its saved name
+				teamNames[teamID] = name
 			end
 		end
 	end
@@ -4875,6 +5058,7 @@ function widget:GetConfigData(data)
 		enableShortcutClick = enableShortcutClick,
 		soundErrors = soundErrors,
 		playernames = playernames,
+		teamNames = teamNames,
 		version = 1,
 	}
 end
@@ -4897,6 +5081,13 @@ function widget:SetConfigData(data)
 			prevGameID = data.gameID
 			prevOrgLines = loadedOrgLines
 		end
+	end
+	if
+		data.teamNames
+		and data.gameID
+		and data.gameID == (Game.gameID and Game.gameID or Spring.GetGameRulesParam("GameID"))
+	then
+		teamNames = data.teamNames
 	end
 	if data.inputHistory ~= nil then
 		inputHistory = data.inputHistory

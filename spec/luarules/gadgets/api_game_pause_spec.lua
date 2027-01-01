@@ -22,6 +22,15 @@ local function loadGadget(synced, world)
 			RemoveSyncAction = function(_, name)
 				world.syncActions[name] = nil
 			end,
+			UpdateCallIn = function(_, name)
+				world.callIns[name] = true
+			end,
+			RemoveCallIn = function(_, name)
+				world.callIns[name] = nil
+			end,
+			RegisterLuaMsg = function(_, messageType, onMessage)
+				world.luaMsgReceivers[messageType] = onMessage
+			end,
 		},
 		BAR = {
 			Utilities = {
@@ -100,6 +109,7 @@ describe("api_game_pause", function()
 				rulesParams = {},
 				sent = {},
 				syncActions = {},
+				luaMsgReceivers = {},
 			}
 			local env
 			gadget, env = loadGadget(true, world)
@@ -153,31 +163,29 @@ describe("api_game_pause", function()
 			gamePause.Pause("published", true)
 			gamePause.Pause("unpublished")
 
-			assert.is_true(gadget:RecvLuaMsg("GamePauseUnpause:2:published", OTHER_PLAYER_ID))
-			assert.is_true(gadget:RecvLuaMsg("GamePauseUnpause:1:published", SPECTATOR_ID))
-			assert.is_true(gadget:RecvLuaMsg("GamePauseUnpause:2:unpublished", OTHER_PLAYER_ID))
+			world.luaMsgReceivers.GamePauseUnpause("2:published", OTHER_PLAYER_ID)
+			world.luaMsgReceivers.GamePauseUnpause("1:published", SPECTATOR_ID)
+			world.luaMsgReceivers.GamePauseUnpause("2:unpublished", OTHER_PLAYER_ID)
 			assert.same({ { "published", 1 } }, Json.decode(world.rulesParams.gamePausePublished))
 
-			assert.is_true(gadget:RecvLuaMsg("GamePauseUnpause:1:published", OTHER_PLAYER_ID))
+			world.luaMsgReceivers.GamePauseUnpause("1:published", OTHER_PLAYER_ID)
 			assert.same({}, Json.decode(world.rulesParams.gamePausePublished))
 			assert.equals(1, world.rulesParams.gamePaused)
 
 			gamePause.Unpause("unpublished")
 			assert.equals(0, world.rulesParams.gamePaused)
-
-			assert.is_nil(gadget:RecvLuaMsg("SomethingElse:1:published", OTHER_PLAYER_ID))
 		end)
 
 		it("forwards a widgets unpause only for the gadget pause in progress", function()
-			assert.is_true(gadget:RecvLuaMsg("GamePauseWidgetsUnpaused:0", OTHER_PLAYER_ID))
+			world.luaMsgReceivers.GamePauseWidgetsUnpaused("0", OTHER_PLAYER_ID)
 			assert.same({}, world.sent)
 
 			gamePause.Pause("first")
-			assert.is_true(gadget:RecvLuaMsg("GamePauseWidgetsUnpaused:0", OTHER_PLAYER_ID))
-			assert.is_true(gadget:RecvLuaMsg("GamePauseWidgetsUnpaused:1", SPECTATOR_ID))
+			world.luaMsgReceivers.GamePauseWidgetsUnpaused("0", OTHER_PLAYER_ID)
+			world.luaMsgReceivers.GamePauseWidgetsUnpaused("1", SPECTATOR_ID)
 			assert.same({ { "GamePause", true } }, world.sent)
 
-			assert.is_true(gadget:RecvLuaMsg("GamePauseWidgetsUnpaused:1", OTHER_PLAYER_ID))
+			world.luaMsgReceivers.GamePauseWidgetsUnpaused("1", OTHER_PLAYER_ID)
 			assert.same({ { "GamePause", true }, { "GamePauseWidgetsUnpaused" } }, world.sent)
 		end)
 	end)
@@ -207,6 +215,7 @@ describe("api_game_pause", function()
 				rulesParams = { gamePaused = 0 },
 				commands = {},
 				syncActions = {},
+				callIns = { GameFrame = true },
 			}
 			gadget = loadGadget(false, world)
 			gadget:Initialize()
@@ -331,7 +340,7 @@ describe("api_game_pause", function()
 			assert.same({ "pause 1" }, world.commands)
 		end)
 
-		it("holds its pauses while catching up and sends them once it is live", function()
+		it("keeps its pauses pending while catching up and sends them once it is live", function()
 			local serverFrame = 1000
 			world.gameFrame = 100
 			gadget:GameProgress(serverFrame)
@@ -345,7 +354,23 @@ describe("api_game_pause", function()
 			assert.same({ "pause 1" }, world.commands)
 		end)
 
-		it("sends the held pause when it becomes the pause controller", function()
+		it("subscribes GameFrame only while catching up", function()
+			assert.is_nil(world.callIns.GameFrame)
+
+			world.gameFrame = 100
+			gadget:GameProgress(100 + CATCH_UP_FRAMES)
+			assert.is_nil(world.callIns.GameFrame)
+
+			gadget:GameProgress(1000)
+			assert.is_true(world.callIns.GameFrame)
+			gadget:GameFrame(1000 - CATCH_UP_FRAMES - 1)
+			assert.is_true(world.callIns.GameFrame)
+
+			gadget:GameFrame(1000 - CATCH_UP_FRAMES)
+			assert.is_nil(world.callIns.GameFrame)
+		end)
+
+		it("sends the pending pause when it becomes the pause controller", function()
 			world.myPlayerID = OTHER_PLAYER_ID
 			gadgetsPause()
 			assert.same({}, world.commands)

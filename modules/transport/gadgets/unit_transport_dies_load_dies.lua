@@ -22,9 +22,13 @@ function gadget:GetInfo()
 		author = "knorke, bluestone, icexuick, beherith",
 		date = "Dec 2012",
 		license = "GNU GPL, v2 or later, horses",
-		layer = 0,
+		layer = 100, -- after the gadgets that kill or unload units in GameFramePost
 		enabled = true,
 	}
+end
+
+if Spring.GetModOptions().beta_tractorbeam == true then
+	return false
 end
 
 local isParatrooper = {}
@@ -49,7 +53,9 @@ function gadget:UnitUnloaded(unitID, unitDefID, teamID, transportID)
 
 	if isParatrooper[unitDefID] then
 		--commandos are given a move order to the location of the ground below where the transport died; remove it
-		Spring.GiveOrderToUnit(unitID, CMD.STOP, {}, 0)
+		if isDeadOrCrashing(transportID) then
+			Spring.GiveOrderToUnit(unitID, CMD.STOP, {}, 0)
+		end
 		return
 	end
 

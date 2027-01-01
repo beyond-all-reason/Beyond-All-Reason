@@ -17,8 +17,7 @@ local function levelHeightMap(level)
 		return
 	end
 	SyncedRun(function(locals)
-		local level = locals.level - locals.prevLevel
-		Spring.LevelHeightMap(0, 0, Game.mapSizeX, Game.mapSizeZ, level)
+		Spring.LevelHeightMap(0, 0, Game.mapSizeX, Game.mapSizeZ, locals.level)
 		Spring.RebuildSmoothMesh(0, 0, Game.mapSizeX, Game.mapSizeZ)
 	end, levelTimeout)
 	currentLevel = level

@@ -18,7 +18,7 @@ end
 
 ---@return number # in seconds, read each time as it can change in game
 local function getDoubleClickTime()
-	return Spring.GetConfigInt("DoubleClickTime", 200) / 1000
+	return Spring.GetConfigFloat("DoubleClickTime", 200) / 1000
 end
 ---@type integer # in pixels, as the Manhattan norm
 local doubleClickDist = 12
@@ -190,6 +190,15 @@ function widget:ActiveCommandChanged(cmdid, type)
 		if selectedUnitID then
 			removeSelectionVolume(selectedUnitID)
 		end
+	end
+end
+
+function widget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
+	if unitID == selectedUnitID then
+		if isVolumeHidden then
+			restoreSelectionVolume(unitID) -- unit hasn't been shared yet so we can restore
+		end
+		selectedUnitID = nil
 	end
 end
 

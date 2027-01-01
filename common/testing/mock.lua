@@ -2,9 +2,8 @@ local function spy(parent, target)
 	local original = parent[target]
 	local calls = {}
 	local wrapper = function(...)
-		local args = { ... }
-		calls[#calls + 1] = table.copy(args)
-		return original(unpack(args))
+		calls[#calls + 1] = table.copy({ ... })
+		return original(...)
 	end
 	parent[target] = wrapper
 	return {
@@ -20,10 +19,9 @@ local function mock(parent, target, fn)
 	local original = parent[target]
 	local calls = {}
 	local wrapper = function(...)
-		local args = { ... }
-		calls[#calls + 1] = table.copy(args)
+		calls[#calls + 1] = table.copy({ ... })
 		if fn ~= nil then
-			return fn(unpack(args))
+			return fn(...)
 		end
 	end
 	parent[target] = wrapper

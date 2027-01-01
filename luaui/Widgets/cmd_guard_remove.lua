@@ -24,8 +24,6 @@ local sequentialCommand = {
 	[CMD.PATROL] = true,
 }
 
-include("keysym.h.lua")
-
 local math_distsq = math.distance3dSquared
 
 local spGetUnitCommandCount = Spring.GetUnitCommandCount
@@ -44,7 +42,7 @@ local updateTime = 0
 local gameTime = 0
 -- Regardless of the preference above, we don't need to go any lower than the double-click speed.
 local function getSafeguardDuration()
-	return math.max(safeguardDurationMin, Spring.GetConfigInt("DoubleClickTime", 200) / 1000)
+	return math.max(safeguardDurationMin, Spring.GetConfigFloat("DoubleClickTime", 200) / 1000)
 end
 local safeguardDuration = getSafeguardDuration()
 

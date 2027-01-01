@@ -352,9 +352,6 @@ function widget:VisibleUnitRemoved(unitID)
 end
 
 function widget:GameFrame(n)
-	if spec and fullview then
-		return
-	end
 	if n % 15 == 2 then
 		for unitID, oldActive in pairs(unitList) do
 			local active = spGetUnitIsActive(unitID)
@@ -393,7 +390,7 @@ function widget:DrawWorld()
 
 	gl.LineWidth(rangeLineWidth * lineScale * 1.0)
 
-	gl.DepthTest(true)
+	gl.DepthTest(false)
 	-- Note that we are skipping the first and last vertex, as those are the center of the circle :
 	circleInstanceVBO.VAO:DrawArrays(GL_LINE_LOOP, circleInstanceVBO.numVertices - 0, 0, circleInstanceVBO.usedElements)
 	-- TODO: In the future, when BASE VERTEX works, use the following line instead:

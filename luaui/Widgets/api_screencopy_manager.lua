@@ -8,7 +8,6 @@ function widget:GetInfo()
 		date = "2022.02.18",
 		license = "GNU GPL, v2 or later",
 		layer = -828888, -- This means it runs late in the render order
-		handler = true,
 		enabled = true,
 	}
 end
@@ -69,8 +68,9 @@ local function CreateCopyTexture(format, filter, name)
 		format = format,
 		min_filter = filter,
 		mag_filter = filter,
-		wrap_s = GL.CLAMP,
-		wrap_t = GL.CLAMP,
+		-- (to the edge texel: GL.CLAMP blends the transparent border into samples past the screen's edge)
+		wrap_s = GL.CLAMP_TO_EDGE,
+		wrap_t = GL.CLAMP_TO_EDGE,
 	})
 	if not texture then
 		spEcho("ScreenCopy Manager failed to create a " .. name)

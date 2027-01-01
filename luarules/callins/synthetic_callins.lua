@@ -51,7 +51,9 @@ local syntheticCallins = {
 		UnitIdlePost = { "GameFramePost", "UnitIdle", "UnitCommand", "UnitTaken", "UnitDestroyed" }, -- See modules/unit_idle_states.lua.
 	},
 
-	unsynced = {},
+	unsynced = {
+		InterfaceEvent = { "Update" }, -- Taken from LuaUI, see luaui/barwidgets.lua "Interface events".
+	},
 }
 
 local syntheticCallinSummaries = {
@@ -388,7 +390,23 @@ end
 -- Unsynced environment
 
 if not Script.GetSynced() then
+	-- LuaUI cannot call LuaRules, so the interface events it kept for us are taken each Update.
+	-- The closure finds LuaUI's global by name on every call, so it survives LuaUI reloads.
+	local takeInterfaceEvents = Script.LuaUI.TakeInterfaceEvents
 
+	function callins.TakeInterfaceEvents(self)
+		local list = self.InterfaceEventList
+		local events, count = takeInterfaceEvents()
+		if not events then
+			return
+		end
+		for i = 1, count * 3, 3 do
+			local kind, id, detail = events[i], events[i + 1], events[i + 2]
+			for _, g in ipairs(list) do
+				g:InterfaceEvent(kind, id, detail)
+			end
+		end
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -442,7 +460,19 @@ local function install(handler)
 	end
 
 	if not Script.GetSynced() then
+		local update = handler.Update
+		local takeInterfaceEvents = callins.TakeInterfaceEvents
 
+		-- (after the gadgets' Update: a gadget erring in InterfaceEvent does not cost them their frame)
+		function handler:Update()
+			update(self)
+
+			if self.InterfaceEventList[1] ~= nil then
+				tracy.ZoneBeginN("G:InterfaceEvent")
+				takeInterfaceEvents(self)
+				tracy.ZoneEnd()
+			end
+		end
 	end
 end
 

@@ -57,8 +57,6 @@ local junoReworkTweaks = require("unitbasedefs/juno_rework").Tweaks
 local navalBalanceTweaks = require("unitbasedefs/naval_balance_tweaks").Tweaks
 local skyshiftUnitTweaks = require("unitbasedefs/skyshiftunits_post").skyshiftUnitTweaks
 local proposed_unit_reworksTweaks = require("unitbasedefs/proposed_unit_reworks_defs").proposed_unit_reworksTweaks
-local techsplitTweaks = require("unitbasedefs/techsplit_defs").techsplitTweaks
-local techsplit_balanceTweaks = require("unitbasedefs/techsplit_balance_defs").techsplit_balanceTweaks
 
 local airRework = require("unitbasedefs/air_rework_defs")
 local airReworkUnitTweaks = airRework.UnitTweaks
@@ -68,6 +66,20 @@ local empReworkUnitTweaks = empRework.UnitTweaks
 local empReworkWeaponTweaks = empRework.WeaponTweaks
 
 local scavWeaponDefPost = require("gamedata/scavengers/weapondef_post").scavWeaponDefPost
+local tractorBeamEnabled = modOptions.beta_tractorbeam == true
+local _tractorbeamDefs = tractorBeamEnabled and VFS.Include("unitbasedefs/tractor_beam_defs.lua") or {}
+local transporterDefs = _tractorbeamDefs.transporters
+local transporterDefaults = _tractorbeamDefs.transporterDefaults
+local labBuildoptions = _tractorbeamDefs.labBuildoptions
+local transporterUnloadSpeed = _tractorbeamDefs.UNLOAD_SPEED or -1
+local knownTransporters = {}
+
+if transporterDefs then
+	-- Set of all transport names managed by transporter_defs (used to scrub factory buildoptions).
+	for k in pairs(transporterDefs) do
+		knownTransporters[k] = true
+	end
+end
 
 --[[ Sanitize to whole frames (plus leeways because float arithmetic is bonkers).
      The engine uses full frames for actual reload times, but forwards the raw
@@ -114,6 +126,7 @@ local shipList = {
 	BOAT5 = true,
 	BOAT9 = true,
 	EPICSHIP = true,
+	HOVER7 = true,
 }
 
 local subList = {
@@ -225,30 +238,6 @@ local function unitDef_Post(name, uDef)
 	local weapondefs = uDef.weapondefs
 	local weapons = uDef.weapons
 
-	local ZOMBIE_WRAITH_RESPAWN_POOL_UNITS = {
-		legsrail = true,
-		corkarg = true,
-		cortermite = true,
-		armsptk = true,
-		armspid = true,
-		corkarganetht4 = true,
-		corthermite = true,
-		armvang = true,
-		armsptkt4 = true,
-		legpede = true,
-		corsktl = true,
-		armflea = true,
-		leganavybattleship = true,
-		legkark = true,
-	}
-	if modOptions.zombies == "spidergeddon" and ZOMBIE_WRAITH_RESPAWN_POOL_UNITS[basename] then
-		customparams.zombie_wraith_respawn_pool = true
-		customparams.zombie_wraith_respawn_delay_multiplier = 3
-		customparams.zombie_wraith_respawn_chance = 1
-		customparams.zombie_rez_power_speed_multiplier = 1.2
-		customparams.zombie_wraith_spawn_max_units_per_spawn_multiplier = 1.8
-	end
-
 	if not uDef.icontype then
 		uDef.icontype = name
 	end
@@ -276,6 +265,52 @@ local function unitDef_Post(name, uDef)
 	end
 
 	----------------------------------------------------------------------------------------------------------
+
+	--- beta tractorbeam mod option
+	if tractorBeamEnabled then
+		-- apply transporter overrides
+		local tentry = transporterDefs[name]
+		if tentry then
+			-- apply shared defaults
+			for k, v in pairs(transporterDefaults) do
+				uDef[k] = v
+			end
+			uDef.objectname = "units/" .. name .. "_tractorbeam.s3o"
+			-- apply per-unit top-level overrides (e.g. script for weaponized transports)
+			for k, v in pairs(tentry) do
+				if k ~= "customparams" then
+					uDef[k] = v
+				end
+			end
+			-- per-unit customparams: a tag the unit already has stays, so tweakunits and tweakdefs win
+			if not uDef.customparams then
+				uDef.customparams = {}
+			end
+			for k, v in pairs(tentry.customparams or {}) do
+				if uDef.customparams[k] == nil then
+					uDef.customparams[k] = v
+				end
+			end
+			if transporterUnloadSpeed >= 0 and uDef.customparams.unloadspeed == nil then
+				uDef.customparams.unloadspeed = transporterUnloadSpeed
+			end
+		end
+		-- apply lab buildoptions: strip known transporters then re-add only the listed ones
+		local labOpts = labBuildoptions[name]
+		if labOpts ~= nil then
+			local filtered = {}
+			for _, unitName in pairs(buildoptions) do
+				if not knownTransporters[unitName] then
+					filtered[#filtered + 1] = unitName
+				end
+			end
+			for _, transportName in ipairs(labOpts) do
+				filtered[#filtered + 1] = transportName
+			end
+			uDef.buildoptions = filtered
+			buildoptions = filtered
+		end
+	end
 
 	if uDef.sounds then
 		if uDef.sounds.ok then
@@ -393,15 +428,6 @@ local function unitDef_Post(name, uDef)
 			and (customparams.metal_extractor and customparams.metal_extractor > 0)
 		then
 			customparams.modoption_blocked = true
-		end
-	end
-
-	if modOptions.legionsimplifiedmexes then
-		local legiont15mex = {
-			legmext15 = true,
-		}
-		if legiont15mex[basename] then
-			uDef.customparams.modoption_blocked = true
 		end
 	end
 
@@ -573,6 +599,11 @@ local function unitDef_Post(name, uDef)
 		uDef.radaremitheight = radarHeight
 	end
 
+	-- GG.Sight's unit sees from high up, so hills do not cut into its disc
+	if name == "vision_grant" then
+		uDef.sightemitheight = 1000
+	end
+
 	-- Wreck and heap standardization
 	if not customparams.iscommander and not customparams.iseffigy then
 		if uDef.featuredefs and uDef.health then
@@ -646,6 +677,12 @@ local function unitDef_Post(name, uDef)
 		uDef.idletime = 1800
 	end
 
+	-- myGravity for air units is a multiplier of the map/global gravity.
+	-- Base gravity is set in modrules, system.forcedMapGravityStrength = 130
+	if uDef.canfly == true and uDef.mygravity == nil then
+		uDef.mygravity = 0.3
+	end
+
 	--Juno Rework
 	if modOptions.junorework == true then
 		junoReworkTweaks(name, uDef)
@@ -679,18 +716,6 @@ local function unitDef_Post(name, uDef)
 	-- Factory costs test
 
 	if modOptions.factory_costs == true then
-	end
-
-	----------------
-	-- Tech Split --
-	----------------
-
-	if modOptions.techsplit == true then
-		uDef = techsplitTweaks(name, uDef)
-	end
-
-	if modOptions.techsplit_balance == true then
-		uDef = techsplit_balanceTweaks(name, uDef)
 	end
 
 	-- Multipliers Modoptions
@@ -1070,26 +1095,6 @@ local function weaponDef_Post(name, wDef)
 	if not SaveDefsToCustomParams then
 		-------------- EXPERIMENTAL MODOPTIONS
 
-		-- Standard Gravity
-		local gravityOverwriteExemptions =
-			{ --add the name of the weapons (or just the name of the unit followed by _ ) to this table to exempt from gravity standardization.
-				"cormship_",
-				"armmship_",
-			}
-		if wDef.gravityaffected == "true" and wDef.mygravity == nil then
-			local isExempt = false
-
-			for _, exemption in ipairs(gravityOverwriteExemptions) do
-				if string.find(name, exemption) then
-					isExempt = true
-					break
-				end
-			end
-			if not isExempt then
-				wDef.mygravity = 0.1445
-			end
-		end
-
 		if wDef.weapontype == "BeamLaser" and wDef.impactonly == 1 then
 			wDef.impactonly = nil
 			wDef.areaofeffect = 11
@@ -1223,8 +1228,8 @@ local function weaponDef_Post(name, wDef)
 			wDef.targetborder = 1 --Aim for just inside the hitsphere
 
 			if
-				Engine.FeatureSupport.targetBorderBug and wDef.weapontype == "BeamLaser"
-				or wDef.weapontype == "LightningCannon"
+				Engine.FeatureSupport.targetBorderBug
+				and (wDef.weapontype == "BeamLaser" or wDef.weapontype == "LightningCannon")
 			then
 				wDef.targetborder = 0.33 --approximates in current engine with bugged calculation, to targetborder = 1.
 			end
@@ -1232,14 +1237,11 @@ local function weaponDef_Post(name, wDef)
 
 		-- Prevent weapons from aiming only at auto-generated targets beyond their own range.
 		if wDef.proximitypriority then
-			local range = math.max(wDef.range or 10, 1) -- prevent div0 -- todo: account for multiplier_weaponrange
-			local rangeBoost = math.max(
-				range
-					+ ((customparams.exclude_preaim and 0) or (customparams.preaim_range or math.max(range * 0.1, 20))),
-				range
-			) -- see unit_preaim
-			local proximity = math.max(wDef.proximitypriority, (-0.4 * rangeBoost - 100) / range) -- see CGameHelper::GenerateWeaponTargets
-			wDef.proximitypriority = math.clamp(proximity, -1, 10) -- upper range allowed for targeting weapons for drone bombers which can overrange massively
+			local range = math.max(wDef.range or 10, 0) -- todo: account for multiplier_weaponrange
+			local boosted = customparams.exclude_preaim and range
+				or range + math.max(20, range * 0.1, (customparams.preaim_range or 0) - range) -- see preaim_range
+			local proximity = math.max(wDef.proximitypriority, (-0.4 * boosted - 100) / boosted) -- see CGameHelper::GenerateWeaponTargets
+			wDef.proximitypriority = math.clamp(proximity, -1, 10)
 		end
 
 		if wDef.craterareaofeffect then

@@ -6,16 +6,11 @@
 -- both sets of numbers would be wrong. So it lives here, once, behind a count of who wants
 -- it - the first subscriber puts the hooks in and the last one takes them out again.
 --
--- VFS.Include runs the file afresh for each includer, which would hand every widget its own
--- copy of that count. The instance is therefore parked on WG, and every later include of
--- this file gets the one already running.
+-- A user widget could replace these functions, so we guard them against accesses.
+-- Only barwidgets.lua should include this file, as widgetHandler.profiling.
 --
 -- Ported out of dbg_widget_profiler, which measured all of this itself before the widget
 -- selector wanted the same numbers.
-
-if WG.widgetProfiling then
-	return WG.widgetProfiling
-end
 
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
@@ -24,6 +19,7 @@ local spGetFPS = Spring.GetFPS
 local spGetConfigFloat = Spring.GetConfigFloat
 local mathExp = math.exp
 local mathMin = math.min
+local mathMax = math.max
 local stringFind = string.find
 local stringSub = string.sub
 local type = type
@@ -58,7 +54,6 @@ local retainSortTime = 100
 local subscribers = {}
 local subscriberCount = 0
 local hooked = false
-local hookedHandler
 
 -- [name][callin] = { time since last sample, time since forever, space since last, space }
 local callinStats = {}
@@ -87,7 +82,8 @@ M.gen = 0
 
 -- Per-callin detail, which only the widget being drilled into pays for.
 local callinAverages = {}
-local detailName
+local detailOf = {} -- [owner] = the widget whose callins it asked for
+local detailNames = {} -- those widgets
 
 local oldUpdateWidgetCallIn
 local oldInsertWidget
@@ -135,16 +131,6 @@ local function arrayInsert(t, f, g)
 	end
 end
 
-local function arrayRemove(t, g)
-	for k = 1, #t do
-		if t[k] == g then
-			table.remove(t, k)
-
-			return
-		end
-	end
-end
-
 -- Wraps one callin of one widget. The timer is taken before the real function and read
 -- after it, and the allocation counter with it; `inHook` keeps a callin that calls another
 -- widget's callin from being counted twice.
@@ -163,7 +149,7 @@ local function hook(w, name)
 		stats = {}
 		callinStats[widgetName] = stats
 	end
-	stats[name] = stats[name] or { 0, 0, 0, 0 }
+	stats[name] = stats[name] or { 0, 0, 0, 0, 0 } -- (time and allocation: this tick, in all; calls this tick)
 	local c = stats[name]
 
 	local t
@@ -176,6 +162,7 @@ local function hook(w, name)
 		c[2] = c[2] + dt
 		c[3] = c[3] + ds
 		c[4] = c[4] + ds
+		c[5] = c[5] + 1
 		inHook = false
 
 		return ...
@@ -199,8 +186,8 @@ local function hook(w, name)
 	return hookFunc
 end
 
-local function startHook(wh)
-	hookedHandler = wh
+local function startHook()
+	local wh = widgetHandler
 	callInsList = callInsList or buildCallInsList(wh)
 
 	for i = 1, #callInsList do
@@ -226,7 +213,7 @@ local function startHook(wh)
 				end
 				arrayInsert(ciList, func, w)
 			else
-				arrayRemove(ciList, w)
+				table.removeFirst(ciList, w)
 			end
 			self:UpdateCallIn(name)
 		else
@@ -253,7 +240,7 @@ local function startHook(wh)
 end
 
 local function stopHook()
-	local wh = hookedHandler
+	local wh = widgetHandler
 	local list = callInsList or buildCallInsList(wh)
 
 	-- Every widget the handler holds, not only the ones still in a callin list: a widget
@@ -312,7 +299,7 @@ local function retick()
 	tick = want or DEFAULT_TICK
 end
 
--- `owner` is the subscribing widget, and the first one's widgetHandler is the one hooked.
+-- `owner` is the subscribing widget's name.
 -- Subscribing twice from the same owner counts once, so a panel can ask on every toggle
 -- without keeping track. `interval` is how often that owner wants the numbers refreshed - a
 -- reader that updates a column a player is glancing at does not need them as often as one
@@ -325,7 +312,7 @@ function M.subscribe(owner, interval)
 	subscriberCount = subscriberCount + 1
 	retick()
 	if subscriberCount == 1 then
-		startHook(owner.widgetHandler)
+		startHook()
 	end
 end
 
@@ -367,12 +354,23 @@ function M.getTick()
 	return tick
 end
 
--- Which widget's per-callin breakdown to keep. Only one at a time: the smoothing behind it
--- costs a table per callin, and nothing reads more than one at once.
-function M.setDetail(name)
-	if detailName ~= name then
-		detailName = name
-		callinAverages = {}
+-- Which widget's per-callin breakdown to keep: one per `owner` (any value; nil: the one the readers without
+-- one share), so a panel asking for none does not take away what another reads. The smoothing behind it costs
+-- a table per callin; a widget asked for anew starts afresh.
+function M.setDetail(name, owner)
+	owner = owner or M
+	if detailOf[owner] == name then
+		return
+	end
+	detailOf[owner] = name
+	detailNames = {}
+	for _, wanted in pairs(detailOf) do
+		detailNames[wanted] = true
+	end
+	for kept in pairs(callinAverages) do
+		if not detailNames[kept] then
+			callinAverages[kept] = nil
+		end
 	end
 end
 
@@ -397,8 +395,8 @@ function M.sample()
 
 	local averageTime = spGetConfigFloat("profiler_averagetime", 2)
 	-- The long-window average is in frames, and a frame is however long the tick or the
-	-- frame rate makes it.
-	local frames = mathMin(1 / tick, spGetFPS()) * retainSortTime
+	-- frame rate makes it. GetFPS is 0 after a second without a drawn frame.
+	local frames = mathMin(1 / tick, mathMax(1, spGetFPS())) * retainSortTime
 	local framesMinusOne = frames - 1
 
 	local totalLoad, totalSpace = 0, 0
@@ -409,7 +407,7 @@ function M.sample()
 		local peakS, peakSName = 0, "-"
 
 		local detail
-		if name == detailName then
+		if detailNames[name] then
 			detail = callinAverages[name]
 			if not detail then
 				detail = {}
@@ -430,16 +428,20 @@ function M.sample()
 				peakS, peakSName = c4, cname
 			end
 			c[3] = 0
+			local calls = c[5] or 0
+			c[5] = 0
 
 			if detail then
 				local relT = 100 * c1 / deltaTime
 				local relS = c3 / deltaTime
+				local relC = calls / deltaTime -- calls a second
 				local prev = detail[cname]
 				if prev then
 					prev[1] = calcLoad(prev[1], relT, averageTime)
 					prev[2] = calcLoad(prev[2], relS, averageTime)
+					prev[3] = calcLoad(prev[3] or relC, relC, averageTime)
 				else
-					detail[cname] = { relT, relS }
+					detail[cname] = { relT, relS, relC }
 				end
 			end
 		end
@@ -470,7 +472,5 @@ function M.sample()
 
 	return true
 end
-
-WG.widgetProfiling = M
 
 return M
