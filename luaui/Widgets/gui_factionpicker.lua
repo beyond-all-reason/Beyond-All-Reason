@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -1,
 		enabled = true,
+		component = "factionpicker",
 	}
 end
 
@@ -177,7 +178,8 @@ local function drawFactionpicker()
 				{ factionRect[i][1] + bgpadding, factionRect[i][2] + bgpadding, factionRect[i][3], factionRect[i][4] },
 				tooltip,
 				nil,
-				BAR.I18N("units.factions." .. factions[i].faction)
+				BAR.I18N("units.factions." .. factions[i].faction),
+				"Factionpicker"
 			)
 		end
 	end
@@ -187,7 +189,7 @@ end
 local function checkGuishader(force)
 	dlistGuishader = WG.FlowUI.guishaderCheckDlist(dlistGuishader, "factionpicker", function()
 		RectRound(backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4], (bgBorder * vsy) * 2)
-	end, force)
+	end, force, "Factionpicker")
 end
 
 function widget:PlayerChanged(playerID)
@@ -350,7 +352,7 @@ function widget:DrawScreen()
 	end
 
 	if dlistGuishader and WG.guishader then
-		WG.guishader.InsertDlist(dlistGuishader, "factionpicker")
+		WG.guishader.InsertDlist(dlistGuishader, "factionpicker", nil, "Factionpicker")
 	end
 
 	if not factionpickerBgTex then

@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -3,
 		enabled = true,
+		component = "gameinfo",
 	}
 end
 
@@ -133,7 +134,7 @@ local function refreshUiDrawing()
 			end)
 		end
 		-- forced when changed: the new list can get the id of the one deleted above
-		WG.guishader.InsertDlist(guishaderList, "displayinfo", changed)
+		WG.guishader.InsertDlist(guishaderList, "displayinfo", changed, "AdvPlayersList Game Info")
 	end
 
 	if right - left >= 1 and top - bottom >= 1 then

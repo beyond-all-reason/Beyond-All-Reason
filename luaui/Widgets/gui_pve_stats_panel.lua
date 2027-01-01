@@ -117,6 +117,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -9,
 		enabled = true,
+		component = "pvestats",
 	}
 end
 

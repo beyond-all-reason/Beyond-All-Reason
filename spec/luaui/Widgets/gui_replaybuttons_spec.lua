@@ -24,7 +24,12 @@ describe("Replay buttons", function()
 		}, { __index = nilOr(noop) })
 		local env = SpecEnv.new({
 			widget = widget,
-			widgetHandler = { RemoveWidget = noop },
+			widgetHandler = {
+				RemoveWidget = noop,
+				IsComponentHidden = function(_, component)
+					return state.hiddenComponent == component
+				end,
+			},
 			WG = {
 				buildmenu = {
 					getIsShowing = function()
@@ -131,14 +136,17 @@ describe("Replay buttons", function()
 			{ shown = true },
 			{ buildmenu = "bottom", shown = true },
 			{ buildmenu = "side", shown = false },
+			{ buildmenu = "side", hiddenComponent = "buildmenu", shown = true },
 			{ buildmenu = "side", alwaysShow = true, shown = true },
 			{ buildmenu = "side", alwaysShow = true, selected = 1, shown = false },
 			{ ordermenuTop = 0.14, shown = true },
 			{ ordermenuTop = 0.29, shown = false },
+			{ ordermenuTop = 0.29, hiddenComponent = "ordermenu", shown = true },
 			{ ordermenuTop = 0.7, shown = true },
 		}) do
 			state.buildmenu, state.ordermenuTop = case.buildmenu, case.ordermenuTop
 			state.alwaysShow, state.selected = case.alwaysShow, case.selected
+			state.hiddenComponent = case.hiddenComponent
 			widget:Update(0.1)
 			assert.are.equal(case.shown, widget:MousePress(10, 150, 1) == true)
 		end

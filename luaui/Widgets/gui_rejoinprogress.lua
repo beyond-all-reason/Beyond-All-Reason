@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 9999,
 		enabled = true,
+		component = "rejoinprogress",
 	}
 end
 
@@ -97,7 +98,7 @@ local function buildStaticRejoin()
 			RectRound(area[1], area[2], area[3], area[4], 5.5 * widgetScale, 0, 0, 1, 1)
 		end)
 		if WG.guishader then
-			WG.guishader.InsertDlist(dlistRejoinGuishader, "rejoinprogress")
+			WG.guishader.InsertDlist(dlistRejoinGuishader, "rejoinprogress", nil, "Rejoin progress")
 		end
 	end
 

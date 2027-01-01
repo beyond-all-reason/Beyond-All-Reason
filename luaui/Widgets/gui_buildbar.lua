@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 1,
 		enabled = false,
+		component = "buildbar",
 	}
 end
 
@@ -174,7 +175,7 @@ local function checkGuishader(force)
 				)
 			end)
 			-- forced: the new list can get the id of the one deleted above
-			WG.guishader.InsertDlist(dlistGuishader, "buildbar", true)
+			WG.guishader.InsertDlist(dlistGuishader, "buildbar", true, "BuildBar")
 		end
 		if not dlistGuishader2 and backgroundOptionsRect then
 			dlistGuishader2 = gl.CreateList(function()
@@ -787,6 +788,12 @@ function widget:Update(dt)
 	end
 
 	local mx, my, lb, mb, rb, moffscreen = GetMouseState()
+	-- 'self' rather than 'widget': this function sits at the Lua 5.1 upvalue cap
+	if not widgetHandler:ModalAllows(self) then
+		-- as if the mouse were elsewhere
+		mx, my, lb, mb, rb = -math.huge, -math.huge, false, false, false
+		buildoptionsArea = nil
+	end
 	if (lb or mb or rb) and openedMenu == -1 then
 		return false
 	end
@@ -1009,7 +1016,7 @@ function widget:Update(dt)
 
 					if dlistGuishader2 then
 						WG.guishader.RemoveDlist("buildbar2")
-						WG.guishader.InsertDlist(dlistGuishader2, "buildbar2")
+						WG.guishader.InsertDlist(dlistGuishader2, "buildbar2", nil, "BuildBar")
 					end
 				elseif openedMenu < 0 then
 					backgroundOptionsRect = nil
@@ -1513,7 +1520,7 @@ function widget:DrawScreen()
 			end
 		else
 			if dlistGuishader then
-				WG.guishader.InsertDlist(dlistGuishader, "buildbar")
+				WG.guishader.InsertDlist(dlistGuishader, "buildbar", nil, "BuildBar")
 			end
 		end
 	end
@@ -1613,7 +1620,7 @@ function widget:DrawScreen()
 			end)
 			if dlistGuishader2 then
 				WG.guishader.RemoveDlist("buildbar2")
-				WG.guishader.InsertDlist(dlistGuishader2, "buildbar2")
+				WG.guishader.InsertDlist(dlistGuishader2, "buildbar2", nil, "BuildBar")
 			end
 			lastGuishaderMenu = openedMenu
 		end

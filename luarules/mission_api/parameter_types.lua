@@ -28,6 +28,7 @@ local types = {
 	ActionIDs = "ActionIDs",
 	UnitFilter = "UnitFilter",
 	UnitFilters = "UnitFilters",
+	UIComponents = "UIComponents",
 
 	-- String Validators:
 	String = "String",
@@ -200,6 +201,38 @@ local enums = {
 local enumSets = {
 	[types.ResourceIncomeSources] = { "extractor", "production", "reclaim", "transfer" },
 	[types.SensorTypes] = { "vision", "radar", "seismic" },
+	-- The components of the widgets in luaui/Widgets, except the replay buttons, which never hide
+	[types.UIComponents] = {
+		"buildbar",
+		"buildmenu",
+		"chat",
+		"clearmapmarks",
+		"commanderhurt",
+		"ecostats",
+		"factionpicker",
+		"factoryqueues",
+		"gameinfo",
+		"idlebuilders",
+		"info",
+		"intel",
+		"mascot",
+		"messages",
+		"minimap",
+		"music",
+		"ordermenu",
+		"pip",
+		"playerlist",
+		"playertv",
+		"pvestats",
+		"rejoinprogress",
+		"screenmode",
+		"spectator_hud",
+		"topbar",
+		"unitgroups",
+		"unitstats",
+		"unittotals",
+		"volume",
+	},
 }
 
 for enumSetName, enumSetValues in pairs(enumSets) do

@@ -11,6 +11,7 @@ function widget:GetInfo()
 		enabled = true,
 		handler = true,
 		modalExempt = true, -- chat stays readable and usable while a window is open
+		component = "chat", -- hides only the history, so Enter does not reach the engine's prompt
 	}
 end
 
@@ -2193,6 +2194,16 @@ function state.reclaimText()
 	updateTextInputDlist = true
 end
 
+-- The history that opens with the input line returns when the component is shown.
+function state.followComponentHidden()
+	local wasHidden = state.componentHidden
+	state.componentHidden = widgetHandler:IsComponentHidden("chat")
+	if wasHidden and not state.componentHidden and showTextInput and showHistoryWhenChatInput then
+		historyMode = "chat"
+		maxLinesScroll = maxLinesScrollChatInput
+	end
+end
+
 function widget:Update(dt)
 	if gameOver and not Spring.IsReplay() then
 		state.watchServerLink(dt)
@@ -2301,7 +2312,8 @@ function widget:Update(dt)
 	end
 
 	local chatlogHeightDiff = historyMode and floor(vsy * (scrollingPosY - posY)) or 0
-	if WG.topbar and WG.topbar.showingQuit() then
+	state.followComponentHidden()
+	if (WG.topbar and WG.topbar.showingQuit()) or state.componentHidden then
 		historyMode = false
 		setCurrentChatLine(#chatLines)
 	elseif math_isInRect(x, y, activationArea[1], activationArea[2], activationArea[3], activationArea[4]) then
@@ -3259,7 +3271,7 @@ function widget:DrawScreen()
 	local x, y, b = spGetMouseState()
 	local chatlogHeightDiff = historyMode and floor(vsy * (scrollingPosY - posY)) or 0
 
-	if hide and not historyMode then
+	if state.componentHidden or (hide and not historyMode) then
 		state.setChatBlurArea(nil)
 		drawTextInput()
 		return
@@ -3943,7 +3955,7 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 		else
 			cancelChatInput()
 			showTextInput = true
-			if showHistoryWhenChatInput then
+			if showHistoryWhenChatInput and not state.componentHidden then
 				historyMode = "chat"
 				maxLinesScroll = maxLinesScrollChatInput
 			end
@@ -4479,6 +4491,7 @@ function widget:WorldTooltip(ttType, data1, data2, data3)
 	local chatlogHeightDiff = historyMode and floor(vsy * (scrollingPosY - posY)) or 0
 	if
 		#chatLines > 0
+		and not state.componentHidden
 		and math_isInRect(
 			x,
 			y,

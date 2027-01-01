@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 1,
 		enabled = true,
+		component = "ordermenu",
 	}
 end
 
@@ -1782,7 +1783,7 @@ function widget:DrawScreen()
 		tracy.ZoneBeginN("W:OrderMenu:DrawScreen:Visible")
 		if displayListGuiShader and WG.guishader then
 			-- forced after a rebuild: the new list can get the id of the one deleted
-			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu", guiShaderListChanged)
+			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu", guiShaderListChanged, "Order menu")
 			guiShaderListChanged = false
 		end
 		if doUpdate and displayListOrders then

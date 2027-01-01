@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or whatever",
 		layer = 111,
 		enabled = true,
+		component = "commanderhurt",
 	}
 end
 

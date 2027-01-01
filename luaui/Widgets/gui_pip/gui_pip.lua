@@ -69,6 +69,7 @@ function widget:GetInfo()
 		layer = -(99020 - pipNumber),
 		enabled = false,
 		handler = true,
+		component = isMinimapMode and "minimap" or "pip",
 		dependents = { -- for widget auto reloader to reload these as well
 			"Picture-in-Picture Minimap",
 			"Picture-in-Picture 2",
@@ -705,6 +706,7 @@ local miscState = {
 	apiTransitionZoomSmoothness = nil,
 	apiDebugSequence = nil, -- Active timed debug sequence (if any)
 	apiInteractionLocked = false,
+	handlerHidden = false, -- hidden as an interface component
 }
 
 -- Rewind: playback state, timeline layout and the materialised effects for the viewed frame
@@ -6841,6 +6843,10 @@ local function RecoverInvalidAnimationState()
 end
 
 function UpdateGuishaderBlur()
+	if miscState.handlerHidden then
+		pipView.RemoveBlur()
+		return
+	end
 	pipView.UpdateBlur()
 end
 
@@ -9786,35 +9792,64 @@ function ClearTrackingApi()
 	return hadTracking and true or false
 end
 
+local function cancelInteraction()
+	interactionState.areDragging = false
+	interactionState.arePanning = false
+	interactionState.areCentering = false
+	interactionState.areIncreasingZoom = false
+	interactionState.areDecreasingZoom = false
+	interactionState.areBoxSelecting = false
+	interactionState.areBoxDeselecting = false
+	pools.CancelFormationDrag()
+	interactionState.areBuildDragging = false
+	interactionState.areAreaDragging = false
+	interactionState.leftMousePressed = false
+	interactionState.rightMousePressed = false
+	interactionState.middleMousePressed = false
+	interactionState.middleMouseMoved = false
+	interactionState.pipMinimapDragging = false
+	interactionState.worldCameraDragging = false
+	interactionState.minimizeButtonDragging = false
+	interactionState.minimizeButtonClickStartX = 0
+	interactionState.minimizeButtonClickStartY = 0
+	interactionState.isMouseOverPip = false
+end
+
 function SetInteractionLockedApi(locked)
 	miscState.apiInteractionLocked = (locked and true) or false
 
 	if miscState.apiInteractionLocked then
 		-- Cancel current input state to avoid sticky drag/pan modes while locked.
-		interactionState.areDragging = false
-		interactionState.arePanning = false
-		interactionState.areCentering = false
-		interactionState.areIncreasingZoom = false
-		interactionState.areDecreasingZoom = false
-		interactionState.areBoxSelecting = false
-		interactionState.areBoxDeselecting = false
-		pools.CancelFormationDrag()
-		interactionState.areBuildDragging = false
-		interactionState.areAreaDragging = false
-		interactionState.leftMousePressed = false
-		interactionState.rightMousePressed = false
-		interactionState.middleMousePressed = false
-		interactionState.middleMouseMoved = false
-		interactionState.pipMinimapDragging = false
-		interactionState.worldCameraDragging = false
-		interactionState.minimizeButtonDragging = false
-		interactionState.minimizeButtonClickStartX = 0
-		interactionState.minimizeButtonClickStartY = 0
-		interactionState.isMouseOverPip = false
+		cancelInteraction()
 	end
 
 	pipR2T.frameNeedsUpdate = true
 	return miscState.apiInteractionLocked
+end
+
+-- The handler does not filter DrawWorld, DrawInMiniMap, or the API.
+function FollowHandlerHidden()
+	local hidden = widgetHandler:IsComponentHidden(isMinimapMode and "minimap" or "pip")
+	if hidden and isMinimapMode then
+		-- a camera anchor or the Minimap widget shutting down can bring the engine's minimap back
+		gl.SlaveMiniMap(true)
+		local _, _, _, _, engineMinimized = Spring.GetMiniMapGeometry()
+		if not engineMinimized then
+			Spring.SendCommands("minimap minimize 1")
+		end
+	end
+	if hidden == miscState.handlerHidden then
+		return
+	end
+	miscState.handlerHidden = hidden
+	if hidden then
+		cancelInteraction()
+		if WG.info and WG.info.clearCustomHover then
+			WG.info.clearCustomHover()
+		end
+	end
+	UpdateGuishaderBlur()
+	pipR2T.frameNeedsUpdate = true
 end
 
 function SetStateApi(stateData, transitionTime)
@@ -10792,6 +10827,7 @@ function widget:Initialize()
 	pipApi.ScreenToWorld = function(mx, my)
 		if
 			miscState.apiInteractionLocked
+			or miscState.handlerHidden
 			or (isMinimapMode and miscState.minimapMinimized)
 			or not IsInsidePipMap(mx, my)
 		then
@@ -10800,7 +10836,7 @@ function widget:Initialize()
 		return PipToWorldCoords(mx, my)
 	end
 	pipApi.IsMinimized = function()
-		return uiState.inMinMode or (isMinimapMode and miscState.minimapMinimized)
+		return uiState.inMinMode or miscState.handlerHidden or (isMinimapMode and miscState.minimapMinimized)
 	end
 	pipApi.GetZoom = function()
 		return cameraState.zoom
@@ -10851,7 +10887,11 @@ function widget:Initialize()
 		local button = buttons[i]
 		if button.command then
 			-- Register with pip-specific action name so each pip instance has unique commands
-			widgetHandler.actionHandler:AddAction(self, button.actionName, button.OnPress, nil, "p")
+			widgetHandler.actionHandler:AddAction(self, button.actionName, function(...)
+				if not miscState.handlerHidden then
+					return button.OnPress(...)
+				end
+			end, nil, "p")
 		end
 	end
 	miscState.hist.RegisterActions(self)
@@ -23687,7 +23727,7 @@ end
 
 function widget:DrawWorld()
 	-- Skip if fully minimized (no world view to show)
-	if uiState.inMinMode and not uiState.isAnimating then
+	if (uiState.inMinMode and not uiState.isAnimating) or miscState.handlerHidden then
 		return
 	end
 
@@ -23806,7 +23846,7 @@ function widget:DrawInMiniMap(minimapWidth, minimapHeight)
 	if isMinimapMode then
 		return
 	end
-	if uiState.inMinMode then
+	if uiState.inMinMode or miscState.handlerHidden then
 		return
 	end
 	if not config.showViewRectangleOnMinimap then
@@ -23911,6 +23951,7 @@ cache.guishaderWasActive = WG.guishader ~= nil
 cache.guishaderCheckTimer = 0
 
 function widget:Update(dt)
+	FollowHandlerHidden()
 	miscState.hist.Advance(dt)
 	local histStore = miscState.hist.Feeds()
 	if histStore then
@@ -24221,7 +24262,7 @@ function widget:Update(dt)
 	local mx, my = spFunc.GetMouseState()
 	local wasMouseOver = interactionState.isMouseOverPip
 	-- Add nil safety for render.dim values
-	if render.dim.l and render.dim.r and render.dim.b and render.dim.t then
+	if not miscState.handlerHidden and render.dim.l and render.dim.r and render.dim.b and render.dim.t then
 		interactionState.isMouseOverPip = (
 			mx >= render.dim.l
 			and mx <= render.dim.r

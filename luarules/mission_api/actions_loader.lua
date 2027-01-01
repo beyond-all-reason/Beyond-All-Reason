@@ -33,6 +33,9 @@ end
 
 local function processRawActions(rawActions)
 	local actions = table.map(rawActions, table.copy)
+	for _, action in pairs(actions) do
+		action.parameters = action.parameters or {}
+	end
 	return actions
 end
 

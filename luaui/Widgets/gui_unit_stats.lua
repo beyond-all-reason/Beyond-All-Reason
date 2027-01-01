@@ -10,6 +10,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -999990,
 		enabled = true,
+		component = "unitstats",
 	}
 end
 
@@ -440,7 +441,7 @@ end
 ------------------------------------------------------------------------------------
 
 local function enableStats()
-	showStats = true
+	showStats = not widgetHandler:IsComponentHidden("unitstats")
 end
 
 local function disableStats()
@@ -1286,7 +1287,7 @@ local function drawStats(uDefID, uID)
 			dlistGuishaderTitle = gl.CreateList(function()
 				RectRound(tLeft, tBottom, tRight, tTop, elementCorner, 1, 1, 1, 0)
 			end)
-			WG.guishader.InsertScreenDlist(dlistGuishaderTitle, "unit_stats_title")
+			WG.guishader.InsertScreenDlist(dlistGuishaderTitle, "unit_stats_title", "Unit Stats")
 
 			local sLeft = floor(screenX - bgpadding)
 			local sBottom = ceil(screenY + cachedContentBottom + (fontSize / 3) + (bgpadding * 0.3))
@@ -1299,7 +1300,7 @@ local function drawStats(uDefID, uID)
 			dlistGuishaderStats = gl.CreateList(function()
 				RectRound(sLeft, sBottom, sRight, sTop, elementCorner, 0, 1, 1, 1)
 			end)
-			WG.guishader.InsertScreenDlist(dlistGuishaderStats, "unit_stats_data")
+			WG.guishader.InsertScreenDlist(dlistGuishaderStats, "unit_stats_data", "Unit Stats")
 		end
 	end
 end

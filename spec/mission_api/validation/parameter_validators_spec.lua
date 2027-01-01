@@ -350,6 +350,36 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
+	describe("UIComponents", function()
+		local function validateComponents(components)
+			return V.validateAction({
+				type = V.actionTypes.HideUI,
+				parameters = { components = components },
+			})
+		end
+
+		it("rejects a single name", function()
+			V.assertMessage(
+				validateComponents("minimap"),
+				"Unexpected parameter type, expected table, got string. Action: a, Parameter: components"
+			)
+		end)
+
+		it("rejects a name that is no component", function()
+			local components = table.concat(V.definitions.ParameterTypes.EnumSets.UIComponents, "', '")
+			V.assertMessage(
+				validateComponents({ "minimap", "mini_map" }),
+				"Invalid UIComponents: 'mini_map'. Must be one of: '"
+					.. components
+					.. "'. Action: a, Parameter: components[2]"
+			)
+		end)
+
+		it("accepts a list of names", function()
+			V.assertNoMessageContaining(validateComponents({ "minimap", "buildmenu" }), "components")
+		end)
+	end)
+
 	describe("UnitDefName", function()
 		it("rejects the wrong type", function()
 			local result = V.validateAction({
