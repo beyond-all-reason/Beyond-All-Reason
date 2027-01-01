@@ -62,7 +62,14 @@ local function loadGadget(world)
 			[RANDOM_CANNON] = weaponDef("random"),
 			[SEQUENTIAL_CANNON] = weaponDef("sequential"),
 			[LOCKED_CANNON] = weaponDef("random_locked"),
-			[EXPIRING_CANNON] = { customParams = { spawns_name = NAMES[1], spawns_expire = "2" } },
+			[EXPIRING_CANNON] = {
+				customParams = {
+					spawns_name = NAMES[1],
+					spawns_expire = "2",
+					spawns_surface = "LAND",
+					spawns_ground_only = true,
+				},
+			},
 		},
 		UnitDefs = {
 			[SPAWNER_DEF_ID] = {
@@ -190,6 +197,13 @@ describe("unit_explosion_spawner", function()
 
 		gadget:UnitCreated(12, UNARMED_DEF_ID, 0)
 		assert.same({ #NAMES, #NAMES, #NAMES }, world.rolls)
+	end)
+
+	it("skips midair impacts for ground-only spawns", function()
+		gadget:Explosion(EXPIRING_CANNON, 100, 100, 100, SPAWNER, PROJECTILE)
+		gadget:GameFrame(1)
+		assert.same({}, world.created)
+		assert.equal(NAMES[1], spawnedBy(SPAWNER, EXPIRING_CANNON))
 	end)
 
 	it("lets the spawned units of every team expire but those of the scavengers", function()

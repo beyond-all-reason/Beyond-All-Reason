@@ -19,6 +19,7 @@ end
 -- unit defs guide
 -- spawns_name = the string of the unit you want to spawn. If you list multiple, also include a spawns_mode entry example: "CORAK ARMPW CORJUGG"
 -- spawns_surface = string. SEA and LAND are the only supported options
+-- spawns_ground_only = skip spawning instead of detonating the unit on a midair impact
 -- spawns_mode = if you have multiple entries, use one of these strings: "random" "random_locked" or "sequential"
 -- spawns_expire = how long before your unit is destroyed in seconds
 -- spawns_ceg = use to spawn an arbitrary ceg in addition to the explosion effect used in the weapondefs. uses Spring.SpawnCEG()
@@ -54,7 +55,6 @@ local sin = math.sin
 local cos = math.cos
 local mathMax = math.max
 local mathSqrt = math.sqrt
-local stringFind = string.find
 local strSplit = string.split
 
 local GAME_SPEED = Game.gameSpeed
@@ -91,6 +91,7 @@ for weaponDefID = 0, #WeaponDefs do
 			expire = wdcp.spawns_expire and (tonumber(wdcp.spawns_expire) * GAME_SPEED),
 			feature = wdcp.spawns_feature,
 			surface = wdcp.spawns_surface,
+			groundOnly = wdcp.spawns_ground_only,
 			mode = wdcp.spawns_mode,
 			ceg = wdcp.spawns_ceg,
 			stun = wdcp.spawns_stun,
@@ -184,7 +185,7 @@ local function SpawnUnit(spawnData)
 				end
 			end
 
-			if not validSurface then
+			if not validSurface or (unitDetonates and spawnDef.groundOnly) then
 				return
 			end
 

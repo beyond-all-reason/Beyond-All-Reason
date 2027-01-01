@@ -1,4 +1,5 @@
 # December
+- [Scav Legion Evo Commander] Bot cannon shots intercepted in midair no longer drop wrecks.
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
 - [Tractor Beams Modoption] Commandos can be hit by direct fire again after their transport is shot down.
