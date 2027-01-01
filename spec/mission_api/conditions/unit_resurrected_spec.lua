@@ -29,20 +29,18 @@ describe("mission_api.conditions.unit_resurrected", function()
 		end
 	end)
 
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
-		local context = ConditionContextBuilder.new():Build()
+		local context = ConditionContextBuilder.new():WithEnv(env):Build()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
 	-- unitID 100 is the resurrected unit; builderID 10 is the engineer resurrecting it.
-	local function created(t, context, unitDefID, unitTeam, builderID)
-		onUnitCreated(t, triggerID, context, 100, unitDefID, unitTeam, builderID)
+	local function created(c, context, unitDefID, unitTeam, builderID)
+		onUnitCreated(c, context, 100, unitDefID, unitTeam, builderID)
 	end
 
 	it("declares its type and parameters", function()
@@ -51,15 +49,15 @@ describe("mission_api.conditions.unit_resurrected", function()
 		for _, parameter in ipairs(unitResurrected.parameters) do
 			names[parameter.name] = true
 		end
-		assert.is_true(names.unitDefName)
-		assert.is_true(names.teamName)
+		assert.is_true(names.includeUnit)
+		assert.is_true(names.excludeUnit)
 		assert.is_true(names.featureName)
-		assert.are.same({ "featureName", "unitDefName" }, unitResurrected.parameters.requiresOneOf)
+		assert.are.same({ "featureName", "includeUnit" }, unitResurrected.parameters.requiresOneOf)
 	end)
 
 	it("does not fire for a unit created with no builder", function()
 		local context, fired = newContext()
-		created(trigger({ unitDefName = "armpw" }), context, 1, 0, nil)
+		created(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, nil)
 		assert.are.equal(0, fired())
 	end)
 
@@ -68,19 +66,19 @@ describe("mission_api.conditions.unit_resurrected", function()
 			return CMD.RECLAIM, 500
 		end
 		local context, fired = newContext()
-		created(trigger({ unitDefName = "armpw" }), context, 1, 0, 10)
+		created(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, 10)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		created(trigger({ unitDefName = "corfast" }), context, 1, 0, 10) -- unitDefID 1 = armpw
+		created(condition({ includeUnit = { unitDefName = { [2] = true } } }), context, 1, 0, 10) -- unitDefID 1 = armpw
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName", function()
 		local context, fired = newContext()
-		created(trigger({ unitDefName = "armpw", teamName = 5 }), context, 1, 0, 10)
+		created(condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 5 } }), context, 1, 0, 10)
 		assert.are.equal(0, fired())
 	end)
 
@@ -89,13 +87,13 @@ describe("mission_api.conditions.unit_resurrected", function()
 		context.DoesFeatureHaveName = function()
 			return false
 		end
-		created(trigger({ featureName = "wreck1" }), context, 1, 0, 10)
+		created(condition({ featureName = "wreck1" }), context, 1, 0, 10)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires for a matching resurrection", function()
 		local context, fired = newContext()
-		created(trigger({ unitDefName = "armpw", teamName = 0 }), context, 1, 0, 10)
+		created(condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0, 10)
 		assert.are.equal(1, fired())
 	end)
 
@@ -110,7 +108,7 @@ describe("mission_api.conditions.unit_resurrected", function()
 			seenFeatureID = featureID
 			return true
 		end
-		created(trigger({ featureName = "wreck1" }), context, 1, 0, 10)
+		created(condition({ featureName = "wreck1" }), context, 1, 0, 10)
 		assert.are.equal(42, seenFeatureID)
 		assert.are.equal(1, fired())
 	end)

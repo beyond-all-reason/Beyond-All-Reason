@@ -8,6 +8,7 @@ local conditionDefinitions = MissionSpecEnv.include(env, "luarules/mission_api/c
 	.LoadConditionDefinitions()
 GG["MissionAPI"].ActionDefinitions = actionDefinitions
 GG["MissionAPI"].ConditionDefinitions = conditionDefinitions
+GG["MissionAPI"].Teams = { player = 0, [0] = "player" }
 local parameterProcessing = MissionSpecEnv.include(env, "luarules/mission_api/parameter_processing.lua")
 GG["MissionAPI"] = nil
 
@@ -27,11 +28,11 @@ describe("mission_api.parameter_processing", function()
 		return actions.a.parameters
 	end
 
-	--- Processes trigger 't', and returns its parameters afterwards.
-	local function processTrigger(trigger)
-		local triggers = { t = trigger }
+	--- Processes the condition of trigger 't', and returns its parameters afterwards.
+	local function processCondition(condition)
+		local triggers = { t = { condition = condition } }
 		parameterProcessing.ProcessTriggerParameters(triggers)
-		return triggers.t.parameters
+		return condition.parameters
 	end
 
 	before_each(function()
@@ -110,7 +111,7 @@ describe("mission_api.parameter_processing", function()
 		it("records the length of the sound file", function()
 			processAction({
 				type = actionTypes.PlaySound,
-				parameters = { soundfile = "sounds/beep.wav" },
+				parameters = { soundFile = "sounds/beep.wav" },
 			})
 
 			assert.are.equal(1.5, (GG["MissionAPI"] --[[@as table<string, any>]]).soundFiles["sounds/beep.wav"])
@@ -153,9 +154,44 @@ describe("mission_api.parameter_processing", function()
 		end)
 	end)
 
+	describe("UnitFilter", function()
+		it("turns the team name into its team ID and the unit def name into a set of its ID", function()
+			local unitFilter = parameterProcessing.ProcessValue(
+				parameterTypes.Types.UnitFilter,
+				{ unitName = "commander", unitDefName = "armwar", teamName = "player" }
+			)
+
+			assert.are.same({ unitName = "commander", unitDefName = { [7] = true }, teamName = 0 }, unitFilter)
+		end)
+	end)
+
+	describe("UnitFilters", function()
+		it("turns the team name of every unit filter into its team ID", function()
+			local unitFilters = parameterProcessing.ProcessValue(
+				parameterTypes.Types.UnitFilters,
+				{ { teamName = "player" }, { unitName = "pawn" } }
+			)
+
+			assert.are.same({ { teamName = 0 }, { unitName = "pawn" } }, unitFilters)
+		end)
+	end)
+
+	describe("MessageType", function()
+		it("turns the message type name into its value", function()
+			local parameters = processAction({
+				type = actionTypes.SendMessage,
+				parameters = { messageKey = "mission.intro", messageType = "Notification" },
+			})
+
+			local messageTypes =
+				MissionSpecEnv.include(env, "luarules/mission_api/parameter_types.lua").Enums.MessageType
+			assert.are.equal(messageTypes.Notification, parameters.messageType)
+		end)
+	end)
+
 	describe("enum sets", function()
 		it("turns the list of values into a set", function()
-			local parameters = processTrigger({
+			local parameters = processCondition({
 				type = conditionTypes.ResourceIncome,
 				parameters = { teamID = 0, resource = "metal", quantity = 1, sources = { "extractor", "reclaim" } },
 			})
@@ -167,7 +203,7 @@ describe("mission_api.parameter_processing", function()
 	it("leaves parameters the mission did not set alone", function()
 		local parameters = processAction({
 			type = actionTypes.PlaySound,
-			parameters = { soundfile = "sounds/beep.wav" },
+			parameters = { soundFile = "sounds/beep.wav" },
 		})
 
 		assert.is_nil(parameters.enqueue)

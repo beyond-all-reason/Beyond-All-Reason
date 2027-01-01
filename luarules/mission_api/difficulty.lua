@@ -7,6 +7,23 @@
 ---
 
 local difficulties = GG["MissionAPI"].Modules.ParameterTypes.Enums.Difficulty
+local parameterTypes = GG["MissionAPI"].Modules.ParameterTypes.Types
+local objectivesLoader = VFS.Include("luarules/mission_api/objectives_loader.lua")
+local objectiveFields = VFS.Include("luarules/mission_api/objectives_schema.lua").Settings
+
+--- Whether a trigger would be included in the final mission script at a given difficulty level.
+local function includesTrigger(trigger, difficulty)
+	local difficultyNames = type(trigger.settings) == "table" and trigger.settings.difficulties
+	if type(difficultyNames) ~= "table" or next(difficultyNames) == nil then
+		return true
+	end
+	for _, name in ipairs(difficultyNames) do
+		if difficulties[name] == difficulty then
+			return true
+		end
+	end
+	return false
+end
 
 local function isDifficultiesTable(value)
 	return type(value) == "table" and value.difficulties ~= nil
@@ -64,16 +81,33 @@ local function resolveParameters(parameters)
 	end
 end
 
---- Resolve trigger parameters, and convert the settings.difficulties names into difficulty
---- values for the runtime check in api_missions_triggers.lua.
-local function resolveTriggers(triggers)
-	for _, trigger in pairs(triggers) do
-		resolveParameters(trigger.parameters)
+local thresholdFields = { "count", "atLeast", "atMost" }
 
-		local triggerDifficulties = trigger.settings.difficulties
-		if triggerDifficulties ~= nil then
-			for i, difficultyName in ipairs(triggerDifficulties) do
-				triggerDifficulties[i] = difficulties[difficultyName]
+local function resolveThresholds(condition)
+	for _, fieldName in ipairs(thresholdFields) do
+		if isDifficultiesTable(condition[fieldName]) then
+			condition[fieldName] = resolve(condition[fieldName])
+		end
+	end
+end
+
+--- Resolve trigger parameters and remove any triggers excluded by the mission difficulty.
+local function resolveTriggers(triggers)
+	local difficulty = GG["MissionAPI"].Difficulty
+	for triggerID, trigger in pairs(triggers) do
+		if not includesTrigger(trigger, difficulty) then
+			triggers[triggerID] = nil
+		end
+	end
+
+	for _, trigger in pairs(triggers) do
+		resolveParameters(trigger.condition.parameters)
+		resolveThresholds(trigger.condition)
+
+		local prerequisites = trigger.settings.prerequisites
+		for i = #prerequisites, 1, -1 do
+			if triggers[prerequisites[i]] == nil then
+				table.remove(prerequisites, i)
 			end
 		end
 	end
@@ -91,38 +125,23 @@ local function resolveCutscenes(cutscenes)
 	end
 end
 
---- Resolve objective fields, inline trigger parameters, and managed objective metadata in
---- place. objectives_loader ran before the difficulty was resolved, so the maxRepeats it
---- derives from amount is filled in here for synthesized triggers.
+--- Resolve objective fields and the parameters of their inline condition in place, and remove
+--- the event triggers that were excluded by the mission difficulty.
 local function resolveObjectives(objectives)
+	local triggers = GG["MissionAPI"].Triggers
 	for objectiveID, objective in pairs(objectives) do
-		if isDifficultiesTable(objective.amount) then
-			objective.amount = resolve(objective.amount)
-
-			local triggerID = GG["MissionAPI"].ObjectiveTriggers[objectiveID]
-			local trigger = triggerID and GG["MissionAPI"].Triggers[triggerID]
-			if trigger then
-				trigger.settings.maxRepeats = objective.amount > 1 and (objective.amount - 1) or nil
-			end
-		end
-
 		for fieldName, value in pairs(objective) do
-			if fieldName ~= "trigger" and isDifficultiesTable(value) then
+			if fieldName ~= "parameters" and isDifficultiesTable(value) then
 				objective[fieldName] = resolve(value)
 			end
 		end
-		resolveParameters(objective.trigger and objective.trigger.parameters)
-	end
-
-	for _, managedObjectives in pairs(GG["MissionAPI"].ManagedObjectives) do
-		for _, metadata in ipairs(managedObjectives) do
-			if isDifficultiesTable(metadata.amount) then
-				metadata.amount = resolve(metadata.amount)
-			end
-			if isDifficultiesTable(metadata.nextStage) then
-				metadata.nextStage = resolve(metadata.nextStage)
+		for fieldName, fieldType in pairs(objectiveFields) do
+			if fieldType == parameterTypes.TriggerID and triggers[objective[fieldName]] == nil then
+				objective[fieldName] = nil
 			end
 		end
+		resolveParameters(objective.parameters)
+		objectivesLoader.ApplyThresholds(objectiveID, objective, triggers)
 	end
 end
 
@@ -143,6 +162,7 @@ end
 
 return {
 	FromName = fromName,
+	IncludesTrigger = includesTrigger,
 	IsDifficultiesTable = isDifficultiesTable,
 	PossibleValues = possibleValues,
 	ResolveTriggers = resolveTriggers,

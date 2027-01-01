@@ -2,80 +2,134 @@ local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnAttackersCountdown', 'targets1Countdown', 'targets2Countdown', 'spawnEnergyGrid1Countdown',
+			'reclaimEnergyGridCountdown', 'stopCountdown', 'reclaimWrecksCountdown', 'artilleryAreaAttackCountdown',
+			'gatherThenMoveOnCountdown',
+		},
+	},
+
 	spawnAttackers = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'spawnAttackers',
 		},
 		actions = { 'spawnAttackers', 'attackGround', 'messageAttackGround', 'spawnEyesA', 'spawnEyesB' },
 	},
 
 	targets1 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 7,
+			countdownID = 'targets1',
 		},
 		actions = { 'spawnTargets1a', 'spawnTargets1b', 'spawnTargets1c', 'attackNamedUnits', 'messageAttackNamedUnits' },
 	},
 
 	targets2 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 13,
+			countdownID = 'targets2',
 		},
 		actions = { 'spawnTargets2', 'fight', 'messageFight' },
 	},
 
 	spawnEnergyGrid1 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'spawnEnergyGrid1',
 		},
 		actions = { 'spawnEnergyGrid1', 'guardEnergyGrid', 'messageGuardEnergyGrid' },
 	},
 
 	reclaimEnergyGrid = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 27,
+			countdownID = 'reclaimEnergyGrid',
 		},
 		actions = { 'reclaimEnergyGrid', 'messageReclaimEnergyGrid' },
 	},
 
 	stop = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 37,
+			countdownID = 'stop',
 		},
 		actions = { 'stop', 'messageStop', 'spawnWreck1', 'spawnWreck2', 'spawnWreck3' },
 	},
 
 	reclaimWrecks = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 40,
+			countdownID = 'reclaimWrecks',
 		},
 		actions = { 'reclaimWrecks', 'messageReclaimWrecks' },
 	},
 
 	artilleryAreaAttack = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 47,
+			countdownID = 'artilleryAreaAttack',
 		},
 		actions = { 'spawnArtilleryTargets', 'spawnArtillery', 'artilleryAreaAttack', 'messageArtilleryAreaAttack' },
 	},
 
 	gatherThenMoveOn = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 60,
+			countdownID = 'gatherThenMoveOn',
 		},
 		actions = { 'spawnGatherers', 'gatherThenMoveOn', 'messageGatherThenMoveOn' },
 	},
 }
 
 local actions = {
+	spawnAttackersCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnAttackers', seconds = 2, displayed = false },
+	},
+
+	targets1Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'targets1', seconds = 7, displayed = false },
+	},
+
+	targets2Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'targets2', seconds = 13, displayed = false },
+	},
+
+	spawnEnergyGrid1Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnEnergyGrid1', seconds = 20, displayed = false },
+	},
+
+	reclaimEnergyGridCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'reclaimEnergyGrid', seconds = 27, displayed = false },
+	},
+
+	stopCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'stop', seconds = 37, displayed = false },
+	},
+
+	reclaimWrecksCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'reclaimWrecks', seconds = 40, displayed = false },
+	},
+
+	artilleryAreaAttackCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'artilleryAreaAttack', seconds = 47, displayed = false },
+	},
+
+	gatherThenMoveOnCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'gatherThenMoveOn', seconds = 60, displayed = false },
+	},
+
 	spawnAttackers = {
 		type = actionTypes.SpawnUnits,
 		parameters = {

@@ -3,7 +3,7 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "Player Input Lock",
-		desc = "Locks the player out of the game while synced code asks for it: only Esc, the quit menu and the menu buttons keep working",
+		desc = "Locks the player out of the game while synced code asks for it: only Esc, the quit menu and the menu buttons keep working, and units stay models instead of distance icons",
 		date = "October 2026",
 		license = "GNU GPL, v2 or later",
 		layer = -99000,
@@ -16,6 +16,9 @@ local spGetConfigInt = Spring.GetConfigInt
 local spSetConfigInt = Spring.SetConfigInt
 local spSetActiveCommand = Spring.SetActiveCommand
 local spGetGameRulesParam = Spring.GetGameRulesParam
+local spSendCommands = Spring.SendCommands
+local spGetConfigString = Spring.GetConfigString
+local spSetConfigString = Spring.SetConfigString
 
 local REASON = "playerInputLock"
 -- Synced code locks with Spring.SetGameRulesParam("playerInputLock", 1) and unlocks with 0. Only
@@ -29,10 +32,29 @@ local KEEP = { "Player Input Lock" }
 -- Edge scrolling moves the camera without any call-in a widget could refuse, so it is
 -- switched off in the config overlay (not persisted) for the lock's duration.
 local EDGE_MOVE_KEYS = { "WindowedEdgeMove", "FullscreenEdgeMove" }
+-- The engine draws unit icons before any widget, so hiding the interface leaves them. Far fade distances
+-- keep units in LOS as models. The engine clamps the value (10000, 600000 after RecoilEngine#3813); radar
+-- blips stay icons. The commands also write the config, so the stored value is written straight back.
+local ICON_FADE_FAR = 1000000
+local ICON_FADE_SETTINGS = {
+	{ key = "UnitIconFadeStart", command = "iconfadestart" },
+	{ key = "UnitIconFadeVanish", command = "iconfadevanish" },
+}
 
 local locked = false
 local gameOver = false
 local savedEdgeMove = {} -- config key -> value before the lock
+
+-- Unlocking reads the stored value then, so a change made in the settings during the lock is kept.
+local function setIconFadeFar(far)
+	for _, setting in ipairs(ICON_FADE_SETTINGS) do
+		local stored = spGetConfigString(setting.key, "")
+		if stored ~= "" then
+			spSendCommands(setting.command .. " " .. (far and ICON_FADE_FAR or stored))
+			spSetConfigString(setting.key, stored)
+		end
+	end
+end
 
 local function lock()
 	widgetHandler:HideInterface(REASON, KEEP)
@@ -42,6 +64,7 @@ local function lock()
 		savedEdgeMove[key] = spGetConfigInt(key, 1)
 		spSetConfigInt(key, 0, true)
 	end
+	setIconFadeFar(true)
 	locked = true
 end
 
@@ -52,6 +75,7 @@ local function unlock()
 		spSetConfigInt(key, value, true)
 	end
 	savedEdgeMove = {}
+	setIconFadeFar(false)
 	locked = false
 end
 

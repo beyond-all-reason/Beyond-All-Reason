@@ -27,17 +27,17 @@ local stockpileCount = MissionSpecEnv.include(env, "luarules/mission_api/conditi
 local onStockpileChanged = stockpileCount.callins.StockpileChanged
 
 describe("mission_api.conditions.stockpile_count", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
-		local context = ConditionContextBuilder.new():Build()
+		local context = ConditionContextBuilder.new():WithEnv(env):Build()
 		return context, context.timesFired
 	end
 
-	local function changed(t, context, unitID, unitDefID, oldCount, newCount)
-		onStockpileChanged(t, "t", context, unitID, unitDefID, 0, 1, oldCount, newCount)
+	local function changed(condition, context, unitID, unitDefID, oldCount, newCount)
+		onStockpileChanged(condition, context, unitID, unitDefID, 0, 1, oldCount, newCount)
 	end
 
 	it("declares its type and parameters", function()
@@ -46,45 +46,45 @@ describe("mission_api.conditions.stockpile_count", function()
 		for _, parameter in ipairs(stockpileCount.parameters) do
 			required[parameter.name] = parameter.required
 		end
-		assert.are.same({ count = true, unitName = false, unitDefName = false, teamName = false }, required)
+		assert.are.same({ count = true, includeUnit = true, excludeUnit = false }, required)
 	end)
 
 	it("fires when the count rises to the threshold", function()
 		local context, fired = newContext()
-		local t = trigger({ count = 2 })
-		changed(t, context, 100, 1, 0, 1)
+		local condition = newCondition({ count = 2 })
+		changed(condition, context, 100, 1, 0, 1)
 		assert.are.equal(0, fired())
-		changed(t, context, 100, 1, 1, 2)
+		changed(condition, context, 100, 1, 1, 2)
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires again when a fired item is restocked to the threshold", function()
 		local context, fired = newContext()
-		local t = trigger({ count = 2 })
-		changed(t, context, 100, 1, 1, 2)
-		changed(t, context, 100, 1, 2, 1)
-		changed(t, context, 100, 1, 1, 2)
+		local condition = newCondition({ count = 2 })
+		changed(condition, context, 100, 1, 1, 2)
+		changed(condition, context, 100, 1, 2, 1)
+		changed(condition, context, 100, 1, 1, 2)
 		assert.are.equal(2, fired())
 	end)
 
 	it("does not fire when the count falls to the threshold", function()
 		local context, fired = newContext()
-		changed(trigger({ count = 2 }), context, 100, 1, 3, 2)
+		changed(newCondition({ count = 2 }), context, 100, 1, 3, 2)
 		assert.are.equal(0, fired())
 	end)
 
 	it("does not fire when the count rises above the threshold", function()
 		local context, fired = newContext()
-		changed(trigger({ count = 2 }), context, 100, 1, 2, 3)
+		changed(newCondition({ count = 2 }), context, 100, 1, 2, 3)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		local t = trigger({ count = 1, unitDefName = "armsilo" })
-		changed(t, context, 100, 2, 0, 1)
+		local condition = newCondition({ count = 1, includeUnit = { unitDefName = { [1] = true } } })
+		changed(condition, context, 100, 2, 0, 1)
 		assert.are.equal(0, fired())
-		changed(t, context, 101, 1, 0, 1)
+		changed(condition, context, 101, 1, 0, 1)
 		assert.are.equal(1, fired())
 	end)
 
@@ -93,10 +93,10 @@ describe("mission_api.conditions.stockpile_count", function()
 		context.DoesUnitHaveName = function(unitID, name)
 			return unitID == 101 and name == "silo"
 		end
-		local t = trigger({ count = 1, unitName = "silo" })
-		changed(t, context, 100, 1, 0, 1)
+		local condition = newCondition({ count = 1, includeUnit = { unitName = "silo" } })
+		changed(condition, context, 100, 1, 0, 1)
 		assert.are.equal(0, fired())
-		changed(t, context, 101, 1, 0, 1)
+		changed(condition, context, 101, 1, 0, 1)
 		assert.are.equal(1, fired())
 	end)
 end)

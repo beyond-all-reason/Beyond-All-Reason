@@ -459,6 +459,8 @@ if gadgetHandler:IsSyncedCode() then
 
 	local debugcommands = nil
 	function gadget:Initialize()
+		-- widgets check this before sending the volume field
+		Spring.SetGameRulesParam("modbroadcast_volume", 1)
 		if Spring.GetModOptions() and Spring.GetModOptions().debugcommands then
 			local debugString = Spring.GetModOptions().debugcommands
 
@@ -683,7 +685,7 @@ if gadgetHandler:IsSyncedCode() then
 		elseif cmd == "godmodeally" then
 			godmodeally(words)
 		elseif cmd == "playertoteam" then
-			playertoteam(words)
+			playertoteam(words, playerID)
 		elseif cmd == "killteam" then
 			killteam(words)
 		elseif cmd == "modmarker" then
@@ -729,9 +731,10 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 		elseif cmd == "modbroadcast" then
-			local colorKey, soundID, text = msg:match("modbroadcast:([^:]*):([^:]*):(.*)$")
-			if colorKey and (soundID and soundID ~= "" or text and text ~= "") then
-				SendToUnsynced("modbroadcast", colorKey, soundID, text)
+			local colorKey, soundID, volumeText, text = msg:match("modbroadcast:([^:]*):([^:]*):([^:]*):(.*)$")
+			if colorKey and (soundID ~= "" or text ~= "") then
+				local volume = (tonumber(volumeText) or 70) / 100
+				SendToUnsynced("modbroadcast", colorKey, soundID, text, volume)
 			end
 		end
 	end
@@ -769,8 +772,23 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	function playertoteam(words)
-		Spring.AssignPlayerToTeam(tonumber(words[2]), tonumber(words[3]))
+	function playertoteam(words, requestPlayerID)
+		local targetPlayerID, teamID = tonumber(words[2]), tonumber(words[3])
+		if not targetPlayerID or not teamID then
+			return
+		end
+		if teamID >= 0 then
+			Spring.AssignPlayerToTeam(targetPlayerID, teamID)
+			return
+		end
+		-- Team -1 = spectate. No synced call does that, so the target's own client resigns.
+		-- The server keeps its own spectator flags, which AssignPlayerToTeam never updates:
+		-- in multiplayer it refuses the resign from anyone who joined as a spectator.
+		local name, _, spec = Spring.GetPlayerInfo(targetPlayerID, false)
+		if name and not spec then
+			local resignAccepted = #Spring.GetPlayerList() <= 1 or startPlayers[name] ~= nil
+			SendToUnsynced("devhelper_spectate", targetPlayerID, requestPlayerID, resignAccepted)
+		end
 	end
 
 	function killteam(words)
@@ -944,7 +962,7 @@ if gadgetHandler:IsSyncedCode() then
 						local fDefID = FeatureDefNames[UnitDefs[unitDefID].corpse].id
 						local fID = Spring.CreateFeature(fDefID, x, y, z, heading, unitTeam)
 						if fID then
-							Spring.SetFeatureResurrect(fID, unitDefID, heading)
+							Spring.SetFeatureResurrect(fID, unitDefID, BAR.Utilities.HeadingToFacing(heading))
 						end
 					end
 				end
@@ -1227,7 +1245,7 @@ else -- UNSYNCED
 			end
 		end)
 		-- soundID normalized and played directly; text sets draw state for DrawScreen.
-		gadgetHandler:AddSyncAction("modbroadcast", function(_, colorKey, soundID, text)
+		gadgetHandler:AddSyncAction("modbroadcast", function(_, colorKey, soundID, text, vol)
 			if soundID and soundID ~= "" then
 				local p = soundID
 				if p:sub(1, 7) ~= "sounds/" then
@@ -1236,7 +1254,9 @@ else -- UNSYNCED
 				if not p:find("%.[%a%d]+$") then
 					p = p .. ".wav"
 				end
-				Spring.PlaySoundFile(p, 0.7, "ui")
+				-- 0.7 = old fixed volume
+				local volume = math.clamp(tonumber(vol) or 0.7, 0, 1.0)
+				Spring.PlaySoundFile(p, volume, "ui")
 			end
 			if text and text ~= "" then
 				local color = MODBROADCAST_COLORS[colorKey] or MODBROADCAST_COLORS.white
@@ -1254,6 +1274,19 @@ else -- UNSYNCED
 				Spring.SelectUnitArray(units, false)
 			end
 			pendingSelectRequests[requestKey] = nil
+		end)
+		gadgetHandler:AddSyncAction("devhelper_spectate", function(_, targetPlayerID, requestPlayerID, resignAccepted)
+			if resignAccepted then
+				if targetPlayerID == myPlayerID then
+					Spring.SendCommands("spectator")
+				end
+			elseif requestPlayerID == myPlayerID then
+				Spring.Echo(
+					"playertoteam: the server still lists "
+						.. (Spring.GetPlayerInfo(targetPlayerID, false) or targetPlayerID)
+						.. " as a spectator, so it would refuse their resign"
+				)
+			end
 		end)
 	end
 
@@ -1299,6 +1332,7 @@ else -- UNSYNCED
 		gadgetHandler:RemoveSyncAction("modwhisper_deliver")
 		gadgetHandler:RemoveSyncAction("modbroadcast")
 		gadgetHandler:RemoveSyncAction("devhelper_selectunits")
+		gadgetHandler:RemoveSyncAction("devhelper_spectate")
 	end
 	function loadMissiles(_, line, words, playerID)
 		if playerID ~= Spring.GetLocalPlayerID() then
@@ -2106,8 +2140,12 @@ else -- UNSYNCED
 			words[2] = words[1]
 			words[1] = Spring.GetLocalPlayerID()
 		end
-		if tonumber(words[2]) < (#Spring.GetTeamList()) - 1 then
-			Spring.SendLuaRulesMsg(PACKET_HEADER .. ":playertoteam:" .. words[1] .. ":" .. words[2])
+		if words[2] == "spec" or words[2] == "spectator" then
+			words[2] = -1
+		end
+		local teamID = tonumber(words[2])
+		if teamID and teamID < (#Spring.GetTeamList()) - 1 then
+			Spring.SendLuaRulesMsg(PACKET_HEADER .. ":playertoteam:" .. words[1] .. ":" .. teamID)
 		end
 	end
 
@@ -2206,8 +2244,8 @@ else -- UNSYNCED
 		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modwhisper:" .. target .. ":" .. message)
 	end
 
-	-- /luarules modbroadcast [color] [sound] <message text> - color/sound
-	-- auto-detected from leading words, both optional.
+	-- /luarules modbroadcast [color] [sound] [vol=N] <message text> - color/sound/volume
+	-- auto-detected from leading words, all optional. N is whole hundredths (70 = 0.7).
 	local MODBROADCAST_COLOR_NAMES = { white = true, red = true, yellow = true, green = true, cyan = true }
 	function modbroadcast(_, line, words, playerID)
 		if playerID ~= Spring.GetLocalPlayerID() then
@@ -2217,7 +2255,7 @@ else -- UNSYNCED
 			return
 		end
 		if not words[1] then
-			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] <message text>")
+			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] [vol=N] <message text>")
 			return
 		end
 		local idx = 1
@@ -2231,12 +2269,18 @@ else -- UNSYNCED
 			soundID = words[idx]
 			idx = idx + 1
 		end
+		local volumeText = ""
+		local volumeWord = words[idx] and words[idx]:match("^vol=(%d+)$")
+		if volumeWord then
+			volumeText = volumeWord
+			idx = idx + 1
+		end
 		local text = words[idx] and table.concat(words, " ", idx) or ""
 		if soundID == "" and text == "" then
-			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] <message text>")
+			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] [vol=N] <message text>")
 			return
 		end
-		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modbroadcast:" .. colorKey .. ":" .. soundID .. ":" .. text)
+		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modbroadcast:" .. colorKey .. ":" .. soundID .. ":" .. volumeText .. ":" .. text)
 	end
 
 	function spawnunitexplosion(_, line, words, playerID)

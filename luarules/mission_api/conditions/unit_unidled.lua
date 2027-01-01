@@ -1,4 +1,5 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
+local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
 -- Fires when a matching unit regains tasks: Its order queue contains a queueing command,
 -- and at least one of those commands is not an "idle task" - a brief automatic task.
@@ -8,15 +9,14 @@ local ACTIVATION = false
 
 return {
 	type = 'UnitUnidled',
+	kind = ConditionKinds.Event,
 	parameters = {
-		{ name = 'unitName',    required = false, type = ParameterTypes.UnitName },
-		{ name = 'unitDefName', required = false, type = ParameterTypes.UnitDefName },
-		{ name = 'teamName',    required = false, type = ParameterTypes.TeamName },
-		requiresOneOf = { 'unitName', 'unitDefName' },
+		{ name = 'includeUnit', required = true,  type = ParameterTypes.UnitFilter },
+		{ name = 'excludeUnit', required = false, type = ParameterTypes.UnitFilters },
 	},
 	callins = {
 		-- Synthetic callin raised once post-frame, per unit whose idle state changed.
-		UnitIdlePost = function(trigger, triggerID, context, unitID, idled)
+		UnitIdlePost = function(condition, context, unitID, idled)
 			if idled ~= ACTIVATION then
 				return
 			end
@@ -26,17 +26,11 @@ return {
 				return
 			end
 
-			local parameters = trigger.parameters
-			if parameters.unitName and not context.DoesUnitHaveName(unitID, parameters.unitName) then
+			local parameters = condition.parameters
+			if not context.IsUnitIncluded(unitID, parameters, unitDefID) then
 				return
 			end
-			if parameters.unitDefName and parameters.unitDefName ~= UnitDefs[unitDefID].name then
-				return
-			end
-			if parameters.teamName and parameters.teamName ~= Spring.GetUnitTeam(unitID) then
-				return
-			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

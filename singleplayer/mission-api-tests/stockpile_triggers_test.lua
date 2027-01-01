@@ -22,10 +22,15 @@ local function trackedUnitID(unitName)
 end
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnSiloCountdown' },
+	},
+
 	spawnSilo = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'spawnSilo',
 		},
 		actions = { 'fundSilo', 'spawnSilo', 'messageSpawnSilo' },
 	},
@@ -33,7 +38,7 @@ local triggers = {
 	firstNukeHalfBuilt = {
 		type = conditionTypes.StockpileProgress,
 		parameters = {
-			unitName = 'silo',
+			includeUnit = { unitName = 'silo' },
 			progress = 0.5,
 		},
 		actions = { 'messageFirstNukeHalfBuilt' },
@@ -42,7 +47,7 @@ local triggers = {
 	firstNukeStocked = {
 		type = conditionTypes.StockpileCount,
 		parameters = {
-			unitName = 'silo',
+			includeUnit = { unitName = 'silo' },
 			count = 1,
 		},
 		actions = { 'messageFirstNukeStocked', 'waitToLaunchFirstNuke' },
@@ -67,7 +72,7 @@ local triggers = {
 	fiveNukesStocked = {
 		type = conditionTypes.StockpileCount,
 		parameters = {
-			unitName = 'silo',
+			includeUnit = { unitName = 'silo' },
 			count = 5,
 		},
 		actions = { 'messageFiveNukesStocked', 'waitToLaunchFiveNukes' },
@@ -91,6 +96,11 @@ local triggers = {
 }
 
 local actions = {
+	spawnSiloCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnSilo', seconds = 2, displayed = false },
+	},
+
 	fundSilo = {
 		type = actionTypes.AddResourcesPerSecond,
 		parameters = {

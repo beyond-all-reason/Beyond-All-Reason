@@ -32,32 +32,42 @@ local triggers = {
 	----------------------------------------------------------------
 	--- Setup ------------------------------------------------------
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'placeSensorsCountdown',
+			'placeTargetsCountdown',
+			'sendTargetsCountdown',
+			'killDeathTargetCountdown',
+		},
+	},
+
 	placeSensors = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 1 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'placeSensors' },
 		actions = { 'spawnSensors', 'spawnEnergy' },
 	},
 
 	-- Targets start outside every sensor, so each one produces a real unseen -> detected edge.
 	placeTargets = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 3 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'placeTargets' },
 		actions = { 'spawnTargets' },
 	},
 
 	-- Each target drives in and straight back out on one queued pair of moves, so the
 	-- detect and undetect edges come from travel rather than from a second timer.
 	sendTargets = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 6 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'sendTargets' },
 		actions = { 'moveSpy', 'moveRadarTarget', 'moveVisionTarget' },
 	},
 
 	-- Late enough that deathTarget has certainly been detected, early enough that it dies
 	-- while still held on radar rather than after drifting off sensors.
 	killDeathTarget = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 25 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'killDeathTarget' },
 		actions = { 'destroyDeathTarget' },
 	},
 
@@ -68,7 +78,7 @@ local triggers = {
 	anyDetected = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'radarTarget',
+			includeUnit = { unitName = 'radarTarget' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageAnyDetected' },
@@ -77,7 +87,7 @@ local triggers = {
 	anyUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'radarTarget',
+			includeUnit = { unitName = 'radarTarget' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageAnyUndetected' },
@@ -89,7 +99,7 @@ local triggers = {
 	radarDetected = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'radarTarget',
+			includeUnit = { unitName = 'radarTarget' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'radar' },
 		},
@@ -101,7 +111,7 @@ local triggers = {
 	radarUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'radarTarget',
+			includeUnit = { unitName = 'radarTarget' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'radar' },
 		},
@@ -114,7 +124,7 @@ local triggers = {
 	visionDetected = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'visionTarget',
+			includeUnit = { unitName = 'visionTarget' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'vision' },
 		},
@@ -126,7 +136,7 @@ local triggers = {
 	visionUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'visionTarget',
+			includeUnit = { unitName = 'visionTarget' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'vision' },
 		},
@@ -142,7 +152,7 @@ local triggers = {
 	seismicDetected = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'spy',
+			includeUnit = { unitName = 'spy' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'seismic' },
 		},
@@ -152,7 +162,7 @@ local triggers = {
 	seismicUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'spy',
+			includeUnit = { unitName = 'spy' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'seismic' },
 		},
@@ -168,7 +178,7 @@ local triggers = {
 	radarOrVisionDetected = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'visionTarget',
+			includeUnit = { unitName = 'visionTarget' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'radar', 'vision' },
 		},
@@ -178,7 +188,7 @@ local triggers = {
 	radarOrVisionUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'visionTarget',
+			includeUnit = { unitName = 'visionTarget' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'radar', 'vision' },
 		},
@@ -192,7 +202,7 @@ local triggers = {
 	seismicOrVisionDetected = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'visionTarget',
+			includeUnit = { unitName = 'visionTarget' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'seismic', 'vision' },
 		},
@@ -202,7 +212,7 @@ local triggers = {
 	seismicOrVisionUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'visionTarget',
+			includeUnit = { unitName = 'visionTarget' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'seismic', 'vision' },
 		},
@@ -220,7 +230,7 @@ local triggers = {
 	anyLevelDetected = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'visionTarget',
+			includeUnit = { unitName = 'visionTarget' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageAnyLevelDetected' },
@@ -229,7 +239,7 @@ local triggers = {
 	anyLevelUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'visionTarget',
+			includeUnit = { unitName = 'visionTarget' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageAnyLevelUndetected' },
@@ -242,7 +252,7 @@ local triggers = {
 	deathDetected = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'deathTarget',
+			includeUnit = { unitName = 'deathTarget' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageDeathDetected' },
@@ -255,7 +265,7 @@ local triggers = {
 	deathUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'deathTarget',
+			includeUnit = { unitName = 'deathTarget' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageDeathUndetected' },
@@ -270,7 +280,7 @@ local triggers = {
 	unscopedDetected = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'radarTarget',
+			includeUnit = { unitName = 'radarTarget' },
 		},
 		actions = { 'messageUnscopedDetected' },
 	},
@@ -278,7 +288,7 @@ local triggers = {
 	unscopedUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'radarTarget',
+			includeUnit = { unitName = 'radarTarget' },
 		},
 		actions = { 'messageUnscopedUndetected' },
 	},
@@ -286,8 +296,7 @@ local triggers = {
 	owningTeamMatches = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'radarTarget',
-			owningTeamName = 'enemy',
+			includeUnit = { unitName = 'radarTarget', teamName = 'enemy' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageOwningTeamMatches' },
@@ -297,8 +306,7 @@ local triggers = {
 	owningTeamUndetected = {
 		type = conditionTypes.UnitUndetected,
 		parameters = {
-			unitName = 'radarTarget',
-			owningTeamName = 'enemy',
+			includeUnit = { unitName = 'radarTarget', teamName = 'enemy' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageOwningTeamUndetected' },
@@ -308,8 +316,7 @@ local triggers = {
 	owningTeamExcludes = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'radarTarget',
-			owningTeamName = 'player',
+			includeUnit = { unitName = 'radarTarget', teamName = 'player' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageOwningTeamExcludes' },
@@ -319,8 +326,7 @@ local triggers = {
 	bothNameFilters = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'radarTarget',
-			unitDefName = 'corfast',
+			includeUnit = { unitName = 'radarTarget', unitDefName = 'corfast' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageBothNameFilters' },
@@ -331,7 +337,7 @@ local triggers = {
 	unitDefNameOnly = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitDefName = 'corfast',
+			includeUnit = { unitDefName = 'corfast' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageUnitDefNameOnly' },
@@ -341,7 +347,7 @@ local triggers = {
 	unitDefNameExcludes = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitDefName = 'armpw',
+			includeUnit = { unitDefName = 'armpw' },
 			sensorAllianceName = 'players',
 		},
 		actions = { 'messageUnitDefNameExcludes' },
@@ -353,7 +359,7 @@ local triggers = {
 	wrongSensorExcludes = {
 		type = conditionTypes.UnitDetected,
 		parameters = {
-			unitName = 'radarTarget',
+			includeUnit = { unitName = 'radarTarget' },
 			sensorAllianceName = 'players',
 			sensorTypes = { 'seismic' },
 		},
@@ -388,6 +394,26 @@ local actions = {
 
 	----------------------------------------------------------------
 	--- Setup ------------------------------------------------------
+
+	placeSensorsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'placeSensors', seconds = 1, displayed = false },
+	},
+
+	placeTargetsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'placeTargets', seconds = 3, displayed = false },
+	},
+
+	sendTargetsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'sendTargets', seconds = 6, displayed = false },
+	},
+
+	killDeathTargetCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'killDeathTarget', seconds = 25, displayed = false },
+	},
 
 	spawnSensors = {
 		type = actionTypes.SpawnUnits,

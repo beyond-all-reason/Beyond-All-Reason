@@ -529,20 +529,6 @@ end
 
 local lightClasses = {}
 
-local function deepcopy(orig)
-	local orig_type = type(orig)
-	local copy
-	if orig_type == "table" then
-		copy = {}
-		for orig_key, orig_value in next, orig, nil do
-			copy[deepcopy(orig_key)] = deepcopy(orig_value)
-		end
-		--setmetatable(copy, deepcopy(getmetatable(orig)))
-	else -- number, string, boolean, etc
-		copy = orig
-	end
-	return copy
-end
 local usedclasses = 0
 local function GetLightClass(baseClassname, colorkey, sizekey, additionaloverrides)
 	local lightClassKey = baseClassname .. (colorkey or "") .. (sizekey or "")
@@ -555,7 +541,7 @@ local function GetLightClass(baseClassname, colorkey, sizekey, additionaloverrid
 	if lightClasses[lightClassKey] then
 		return lightClasses[lightClassKey]
 	else
-		lightClasses[lightClassKey] = deepcopy(BaseClasses[baseClassname])
+		lightClasses[lightClassKey] = table.copy(BaseClasses[baseClassname])
 		lightClasses[lightClassKey].lightClassName = lightClassKey
 		usedclasses = usedclasses + 1
 		local lightConfig = lightClasses[lightClassKey].lightConfig
@@ -2359,8 +2345,42 @@ explosionLightsNames.corcat_exp_heavyrocket = GetLightClass("Explosion", nil, "M
 -- 	 										color2r = 0.36, color2g = 0.12, color2b = 0.48, colortime = 75,
 -- 											sustain = 10, lifetime = 400,
 --     										modelfactor = 0.1, specular = 0.2, scattering = 0.3, lensflare = 6})
+--scavengerbossv5 eater beam: a modest light instead of the auto-sized one
+projectileDefLightsNames.scavengerbossv5_eaterbeam = GetLightClass("LaserProjectile", nil, "Small", {
+	r = 1.0,
+	g = 0.65,
+	b = 0.1,
+	a = 0.18,
+	color2r = 0.15,
+	color2g = 0.04,
+	color2b = 0.015,
+	colortime = 0.03,
+	modelfactor = 0.5,
+	specular = -0.1,
+	scattering = 2.9,
+	lensflare = 0,
+	lifetime = 3,
+	sustain = 2,
+})
+projectileDefLightsNames.scavengerbossv5_scav_eaterbeam = GetLightClass("LaserProjectile", nil, "Small", {
+	r = 0.6,
+	g = 0.2,
+	b = 1.0,
+	a = 0.18,
+	color2r = 0.08,
+	color2g = 0.02,
+	color2b = 0.15,
+	colortime = 0.03,
+	modelfactor = 0.5,
+	specular = -0.1,
+	scattering = 2.9,
+	lensflare = 0,
+	lifetime = 3,
+	sustain = 2,
+})
+
 --scavengerbossv4
-explosionLightsNames.scavengerbossv4_normal_turbo_napalm = GetLightClass("Explosion", "Fire", "SmallMedium", {
+explosionLightsNames.scavengerbossv4_turbo_napalm = GetLightClass("Explosion", "Fire", "SmallMedium", {
 	r = 0.54,
 	g = 0.45,
 	b = 0.12,
@@ -2377,23 +2397,7 @@ explosionLightsNames.scavengerbossv4_normal_turbo_napalm = GetLightClass("Explos
 	lensflare = 0,
 })
 
---duplicate lights from scavengerbossv4_normal_turbo_napalm for all scavengerbossv4 variants, including _scav
-local scavengerBossV4Table = {
-	"scavengerbossv4_veryeasy_turbo_napalm",
-	"scavengerbossv4_easy_turbo_napalm",
-	"scavengerbossv4_hard_turbo_napalm",
-	"scavengerbossv4_veryhard_turbo_napalm",
-	"scavengerbossv4_epic_turbo_napalm",
-	"scavengerbossv4_veryeasy_scav_turbo_napalm",
-	"scavengerbossv4_easy_scav_turbo_napalm",
-	"scavengerbossv4_normal_scav_turbo_napalm",
-	"scavengerbossv4_hard_scav_turbo_napalm",
-	"scavengerbossv4_veryhard_scav_turbo_napalm",
-	"scavengerbossv4_epic_scav_turbo_napalm",
-}
-for _, name in pairs(scavengerBossV4Table) do
-	explosionLightsNames[name] = table.copy(explosionLightsNames.scavengerbossv4_normal_turbo_napalm)
-end
+explosionLightsNames.scavengerbossv4_scav_turbo_napalm = table.copy(explosionLightsNames.scavengerbossv4_turbo_napalm)
 
 -- --armannit3
 -- projectileDefLightsNames["armannit3_ata"] =
@@ -2529,7 +2533,7 @@ function applyScavVariants(name, params)
 	local pos = name:find("_", 1, true)
 	local scavName = string.sub(name, 1, pos - 1) .. "_scav" .. string.sub(name, pos)
 	if WeaponDefNames[scavName] then
-		local paramsScav = deepcopy(params)
+		local paramsScav = table.copy(params)
 		paramsScav.lightConfig.r, paramsScav.lightConfig.g, paramsScav.lightConfig.b = 0.3, 0.1, 0.7
 		paramsScav.lightConfig.color2r, paramsScav.lightConfig.color2g, paramsScav.lightConfig.color2b = 0.3, 0.1, 0.7
 		return scavName, paramsScav

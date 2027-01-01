@@ -1,5 +1,9 @@
+local MissionApiBuilder = VFS.Include("spec/builders/mission_api_builder.lua")
 local TriggerBuilder = VFS.Include("spec/builders/trigger_builder.lua")
 local ConditionContextBuilder = VFS.Include("spec/builders/condition_context_builder.lua")
+
+-- The condition file reads GG['MissionAPI'].Modules.ConditionKinds at load time.
+MissionApiBuilder.new():Install()
 
 local missionStarted = VFS.Include("luarules/mission_api/conditions/mission_started.lua")
 local onGameStart = missionStarted.callins.GameStart
@@ -12,7 +16,7 @@ describe("mission_api.conditions.mission_started", function()
 
 	it("fires when the game starts", function()
 		local context = ConditionContextBuilder.new():Build()
-		onGameStart(TriggerBuilder.new():Build(), "t", context)
+		onGameStart(TriggerBuilder.new():BuildCondition(), context)
 		assert.are.equal(1, context.timesFired())
 	end)
 

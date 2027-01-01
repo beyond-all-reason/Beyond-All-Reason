@@ -80,7 +80,7 @@ if gadgetHandler:IsSyncedCode() then
 			name = name,
 			action = "buildunit_" .. string.lower(name),
 			cursor = name,
-			disabled = builtUnitDef.maxThisUnit <= 0,
+			disabled = builtUnitDef.maxThisUnit <= 0 or tonumber(builtUnitDef.customParams.maxthisunit) == 0,
 		}
 	end
 

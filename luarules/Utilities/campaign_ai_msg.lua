@@ -29,18 +29,27 @@ local topic = { -- Message topic
 	AI_CONSTRUCTION_PARAMS = 16, -- construct params
 	AI_MILITARY_PARAMS = 17,
 
+	-- Broadcasts and syncs start at 50
+	UPDATE_CEASEFIRES = 51,
+
 	-- Base starts at 100
-	BASE_PLAN_ID = 101,
-	BASE_ADD_BUILDTASK = 102,
-	BASE_DEL_BUILDTASK = 103,
-	BASE_PLAN_CANCEL = 104,
-	BASE_PARAMS = 105,
+	BASE_REGION_ID = 101,
+	BASE_REGION_CANCEL = 102,
+	BASE_ADD_BUILDTASK = 103,
+	BASE_DEL_BUILDTASK = 104,
+	BASE_PLAN_CANCEL = 105,
+	BASE_PARAMS = 106,
+	BASE_REGION_ZONE = 107,
+	BASE_ZONE_CANCEL = 108,
+	BASE_REGION_SNAPSHOT = 109,
 
 	-- Squad Request starts at 200
 	SQUAD_REQUEST_ID = 201,
 	SQUAD_REQUEST_COMPOSE = 202,
 	SQUAD_REQUEST_CANCEL = 203,
 	SQUAD_REQUEST_PARAMS = 204,
+	SQUAD_REQUEST_ASSEMBLE = 205,
+	SQUAD_REQUEST_FINISH = 206,
 	-- Squad starts at 210
 	SQUAD_ID = 211,
 	SQUAD_DISBAND = 212,
@@ -48,6 +57,9 @@ local topic = { -- Message topic
 	SQUAD_PARAMS = 214,
 	SQUAD_PATH_PARAMS = 215,
 	SQUAD_ESCORT = 216,
+	SQUAD_RETREAT = 217,
+	SQUAD_ROUTE = 218,
+	SQUAD_PATROL = 219,
 
 	-- Region starts at 300
 	BUILD_REGION_ID = 301,
@@ -63,8 +75,12 @@ local topic = { -- Message topic
 
 local signal = { -- Trigger signal
 	PREFIX = "ai_", -- signal message prefix
+	MESSAGE_TYPE = "ChaiSignal",
+	BASE_PLAN_FINISHED = 101,
 	SQUAD_FINISHED = 201,
-	SQUAD_DESTROYED = 202,
+	SQUAD_DISBANDED = 202,
+	SQUAD_RETREATED = 203,
+	SQUAD_POINT_REACHED = 204,
 	REGION_ENTER = 301,
 	REGION_EXIT = 302,
 }
@@ -114,6 +130,17 @@ local base = {
 	-- Base maintenance parameters
 	RECLAIM_CONVERT = 11, -- efficiency ratio threshold
 	RECLAIM_ENERGY = 12, -- efficiency ratio threshold
+
+	REGION_STATE = 21, -- active, inactive, maintenance
+
+	REGION_ZONE = 22, -- define polygon zone
+	REGION_MASK = 23, -- list of UnitDefIDs to form SBlockingMap::StructMask
+}
+
+local baseState = {
+	ACTIVE = 1,
+	INACTIVE = 2,
+	MAINTENANCE = 3,
 }
 
 local plan = { -- Build plan params
@@ -135,6 +162,9 @@ local squad = { -- Squad params
 	REBUILD = 4,
 	RETREAT = 5,
 	PRIO_TARGET = 6,
+	REPEAT_DELAY = 7,
+	GROUP_RANGE = 8,
+	SAME_SPEED = 9,
 }
 
 local task = { -- Task types
@@ -142,10 +172,6 @@ local task = { -- Task types
 	SCOUT = 2,
 	RAID = 3,
 	ATTACK = 4,
-	BOMBER = 5,
-	ARTILLERY = 6,
-	ANTI_AIR = 7,
-	SUPPORT = 8,
 }
 
 local pathing = { -- Pathing params
@@ -241,6 +267,7 @@ return {
 	UpdateLoop = updateLoop,
 	Construct = construct,
 	Base = base,
+	BaseState = baseState,
 	Plan = plan,
 	Military = military,
 	Squad = squad,

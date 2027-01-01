@@ -25,7 +25,7 @@ Spring.SetConfigFloat("unitSunMult", 1.0)
 Spring.SetConfigFloat("unitExposureMult", 1.0)
 Spring.SetConfigFloat("modelGamma", 1.0)
 
--- BAR requires higher textureatlas size for particles than the default of 2048x2048
+-- 8192: BARshockwave1.tga is 6144 wide; at 4096 the projectile atlas needs 3 pages, using more VRAM
 local maxTextureAtlasSize = 8192
 Spring.SetConfigInt("MaxTextureAtlasSizeX", maxTextureAtlasSize)
 Spring.SetConfigInt("MaxTextureAtlasSizeY", maxTextureAtlasSize)
@@ -123,15 +123,14 @@ end
 Spring.SetConfigInt("UnitIconFadeVanish", Spring.GetConfigInt("UnitIconFadeStart", 3000))
 
 -- change some default value(s), upp the version and set what needs to be set
+local savedVersion = Spring.GetConfigInt("version", 0)
 local version = 3
-if Spring.GetConfigInt("version", 0) < version then
-	Spring.SetConfigInt("version", version)
-
+if savedVersion < version then
 	-- set icon settings
 	Spring.SetConfigInt("UnitIconsAsUI", 1)
-	Spring.SetConfigFloat("UnitIconScaleUI", 1.05)
-	Spring.SetConfigInt("UnitIconFadeVanish", 3000)
-	Spring.SetConfigInt("UnitIconFadeStart", 3000)
+	Spring.SetConfigFloat("UnitIconScaleUI", 1.15)
+	Spring.SetConfigInt("UnitIconFadeVanish", 3300)
+	Spring.SetConfigInt("UnitIconFadeStart", 3300)
 	Spring.SetConfigInt("UnitIconsHideWithUI", 1)
 
 	if Spring.GetConfigInt("UnitIconFadeVanish", 2700) < 2700 then
@@ -143,35 +142,26 @@ if Spring.GetConfigInt("version", 0) < version then
 
 	Spring.SetConfigInt("VSyncGame", -1)
 	Spring.SetConfigInt("CamMode", 3)
-end
-version = 4
-if Spring.GetConfigInt("version", 0) < version then
-	Spring.SetConfigInt("version", version)
 
-	if Spring.GetConfigFloat("ui_scale", 1) == 1 then
-		Spring.SetConfigFloat("ui_scale", 0.94)
-	end
+
+	Spring.SetConfigInt("MaxParticles", 30000)
+	Spring.SetConfigFloat("EdgeMoveWidth", 0.02)
+	Spring.SetConfigInt("EdgeMoveDynamic", 1)
 end
 version = 5
-if Spring.GetConfigInt("version", 0) < version then
-	Spring.SetConfigInt("version", version)
-
+if savedVersion < version then
 	Spring.SetConfigInt("CamSpringMinZoomDistance", 300)
 	Spring.SetConfigInt("OverheadMinZoomDistance", 300)
 end
 version = 8
-if Spring.GetConfigInt("version", 0) < version then
-	Spring.SetConfigInt("version", version)
-
+if savedVersion < version then
 	local voiceset = Spring.GetConfigString("voiceset", "")
 	if voiceset == "en/allison" then
 		Spring.SetConfigString("voiceset", "en/cephis")
 	end
 end
 version = 9
-if Spring.GetConfigInt("version", 0) < version then
-	Spring.SetConfigInt("version", version)
-
+if savedVersion < version then
 	if Spring.GetConfigInt("NanoParticleLights", 1) == 0 then
 		Spring.SetConfigInt("NanoParticlesUpdateLuaUI", 0)
 	else
@@ -187,9 +177,7 @@ end
 -- Not bumped on older engines, so the switch still happens once they update.
 if Engine.FeatureSupport.smoothCameraHeightTracking then
 	version = 10
-	if Spring.GetConfigInt("version", 0) < version then
-		Spring.SetConfigInt("version", version)
-
+	if savedVersion < version then
 		-- Spring camera defaults to smooth; terrain (1) is the engine default, any other mode was chosen.
 		if Spring.GetConfigInt("CamSpringTrackMapHeightMode", 1) == 1 then
 			Spring.SetConfigInt("CamSpringTrackMapHeightMode", 2)
@@ -200,13 +188,50 @@ end
 -- The same engines draw CEG and nano particles far cheaper: both budgets go up by half, once.
 if Engine.FeatureSupport.nanoParticlesGL4 then
 	version = 11
-	if Spring.GetConfigInt("version", 0) < version then
-		Spring.SetConfigInt("version", version)
+	if savedVersion < version then
+		Spring.SetConfigInt("MaxParticles", math.floor(Spring.GetConfigInt("MaxParticles", 30000) * 1.5))
+		Spring.SetConfigInt("MaxNanoParticles", Spring.GetConfigInt("MaxParticles", 30000) * 0.6)
+	end
 
-		Spring.SetConfigInt("MaxParticles", math.floor(Spring.GetConfigInt("MaxParticles", 10000) * 1.5))
-		Spring.SetConfigInt("MaxNanoParticles", Spring.GetConfigInt("MaxParticles", 15000) * 0.6)
+	version = 12
+	if savedVersion < version then
+		-- Music defaulted to the engine's 100, halve it!
+		if Spring.GetConfigInt("snd_volmusic", 100) >= 99 then
+			Spring.SetConfigInt("snd_volmusic", 50)
+		end
 	end
 end
+
+local maxParticlesCeiling = 1e6 -- NB: An absurdly high value
+if
+	Spring.GetConfigInt("MaxParticles", 30000) > maxParticlesCeiling
+	or Spring.GetConfigInt("MaxNanoParticles", 0) > maxParticlesCeiling
+then
+	if Engine.FeatureSupport.nanoParticlesGL4 then
+		Spring.SetConfigInt("MaxParticles", 45000)
+		Spring.SetConfigInt("MaxNanoParticles", 27000)
+	else
+		Spring.SetConfigInt("MaxParticles", 30000)
+		Spring.SetConfigInt("MaxNanoParticles", 0)
+	end
+end
+
+-- The interface reads ui_scale: the player's ui_scale_user (the options slider, 1 by default)
+-- times ui_scale_base, which only this file sets, to tune the overall interface size.
+local uiScaleBase = 0.95
+Spring.SetConfigFloat("ui_scale_base", uiScaleBase)
+local uiScaleUser = Spring.GetConfigFloat("ui_scale_user", -1)
+if uiScaleUser < 0 then
+	-- First launch with the split: the old 0.94 default becomes 1, a chosen scale keeps its size.
+	local uiScale = Spring.GetConfigFloat("ui_scale", -1)
+	if uiScale < 0 or math.abs(uiScale - 0.94) < 0.001 then
+		uiScaleUser = 1
+	else
+		uiScaleUser = math.clamp(math.round(uiScale / uiScaleBase, 2), 0.8, 1.4)
+	end
+	Spring.SetConfigFloat("ui_scale_user", uiScaleUser)
+end
+Spring.SetConfigFloat("ui_scale", uiScaleUser * uiScaleBase)
 
 Spring.SetConfigInt("NanoParticleMode", 1)
 Spring.SetConfigInt("UnitIconsSortedByDepth", 1)
@@ -219,8 +244,9 @@ if oldMinCamHeight ~= -1 then
 	Spring.SetConfigInt("OverheadMinZoomDistance", oldMinCamHeight)
 end
 
--- in case we forget to save it once again
-Spring.SetConfigInt("version", version)
+if savedVersion < version then
+	Spring.SetConfigInt("version", version)
+end
 
 -- VSyncGame is the mode (1 on, -1 adaptive, 0 off)
 Spring.SetConfigInt("VSync", Spring.GetConfigInt("VSyncGame", -1) * Spring.GetConfigInt("VSyncFraction", 1))

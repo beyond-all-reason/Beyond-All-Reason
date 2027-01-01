@@ -1,4 +1,5 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
+local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
 -- Docking drones, hats, and attached turrets raise UnitLoaded as well.
 -- A transportName is checked whether it's an actual transport. A transportDefName is not.
@@ -6,6 +7,7 @@ local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 
 return {
 	type = 'TransportUnloaded',
+	kind = ConditionKinds.Event,
 	parameters = {
 		{ name = 'transportName',    required = false, type = ParameterTypes.UnitName },
 		{ name = 'transportDefName', required = false, type = ParameterTypes.UnitDefName },
@@ -15,8 +17,8 @@ return {
 		requiresOneOf = { 'transportName', 'transportDefName' },
 	},
 	callins = {
-		UnitUnloaded = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
-			local parameters = trigger.parameters
+		UnitUnloaded = function(condition, context, unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
+			local parameters = condition.parameters
 			if parameters.transportDefName then
 				if parameters.transportDefName ~= UnitDefs[transportDefID].name then
 					return
@@ -37,7 +39,7 @@ return {
 			if parameters.passengerDefName and parameters.passengerDefName ~= UnitDefs[unitDefID].name then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

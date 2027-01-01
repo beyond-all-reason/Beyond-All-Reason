@@ -14,7 +14,7 @@ local function transferUnits(unitName, newTeam, captured)
 		-- Gift units to allies even with captured=true to comply with sharing rules.
 		local given = Spring.GetUnitAllyTeam(unitID) == newAllyTeamID
 		GG['MissionAPI'].capturingUnits = captured
-		Spring.TransferUnit(unitID, newTeam, given)
+		GG.ForceUnitTransfer(unitID, newTeam, given)
 		GG['MissionAPI'].capturingUnits = nil
 	end
 	GG['MissionAPI'].transferringUnits = nil

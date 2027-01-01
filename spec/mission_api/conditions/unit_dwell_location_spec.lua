@@ -3,15 +3,21 @@ local TriggerBuilder = VFS.Include("spec/builders/trigger_builder.lua")
 local ConditionContextBuilder = VFS.Include("spec/builders/condition_context_builder.lua")
 local MissionSpecEnv = require("mission_api.spec_helper")
 
-local env = MissionSpecEnv.new()
+local env = MissionSpecEnv.new({
+	UnitDefs = { [1] = { name = "armpw" } },
+})
+env.Spring.GetUnitDefID = function()
+	return 1
+end
 
 -- The trigger file reads GG['MissionAPI'].Modules.ParameterTypes at load, and Spring inside its handlers.
 MissionApiBuilder.new():Install()
 
 local unitDwellLocation = MissionSpecEnv.include(env, "luarules/mission_api/conditions/unit_dwell_location.lua")
-local onUnitsEnteredArea = unitDwellLocation.callins.UnitsEnteredArea
-local onUnitsLeftArea = unitDwellLocation.callins.UnitsLeftArea
-local onGameFrame = unitDwellLocation.callins.GameFrame
+local callins = ConditionContextBuilder.DispatchedCallins(unitDwellLocation.callins)
+local onUnitsEnteredArea = callins.UnitsEnteredArea
+local onUnitsLeftArea = callins.UnitsLeftArea
+local onGameFrame = callins.GameFrame
 
 describe("mission_api.conditions.unit_dwell_location", function()
 	before_each(function()
@@ -20,16 +26,15 @@ describe("mission_api.conditions.unit_dwell_location", function()
 		end
 	end)
 
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function buildCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
-		local context = ConditionContextBuilder.new():Build()
+		local context = ConditionContextBuilder.new():WithEnv(env):Build()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
 	local area = { x = 0, z = 0, radius = 100 }
 
 	it("declares its type and parameters, requiring an area and duration", function()
@@ -41,94 +46,106 @@ describe("mission_api.conditions.unit_dwell_location", function()
 				required[parameter.name] = true
 			end
 		end
-		assert.are.same({ area = true, duration = true }, required)
-		assert.is_true(names.unitName)
-		assert.is_true(names.unitDefName)
-		assert.is_true(names.teamName)
-		assert.are.same({ "unitName", "unitDefName" }, unitDwellLocation.parameters.requiresOneOf)
+		assert.are.same({ area = true, duration = true, includeUnit = true }, required)
+		assert.is_true(names.includeUnit)
+		assert.is_true(names.excludeUnit)
+		assert.is_nil(unitDwellLocation.parameters.requiresOneOf)
 	end)
 
 	it("does not fire before the unit has dwelt for the full duration", function()
-		local t = trigger({ area = area, duration = 3, unitDefName = "armpw" })
+		local condition = buildCondition({ area = area, duration = 3, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
-		onUnitsEnteredArea(t, triggerID, context, { 100 }) -- enters on frame 10
-		onGameFrame(t, triggerID, context, 11)
-		onGameFrame(t, triggerID, context, 12)
+		onUnitsEnteredArea(condition, context, { 100 }) -- enters on frame 10
+		onGameFrame(condition, context, 11)
+		onGameFrame(condition, context, 12)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires once the unit has dwelt for the full duration", function()
-		local t = trigger({ area = area, duration = 2, unitDefName = "armpw" })
+		local condition = buildCondition({ area = area, duration = 2, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
-		onUnitsEnteredArea(t, triggerID, context, { 100 }) -- enters on frame 10
-		onGameFrame(t, triggerID, context, 11)
-		onGameFrame(t, triggerID, context, 12)
+		onUnitsEnteredArea(condition, context, { 100 }) -- enters on frame 10
+		onGameFrame(condition, context, 11)
+		onGameFrame(condition, context, 12)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not fire again for the same dwell once activated", function()
-		local t = trigger({ area = area, duration = 1, unitDefName = "armpw" })
+		local condition = buildCondition({ area = area, duration = 1, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
-		onUnitsEnteredArea(t, triggerID, context, { 100 })
-		onGameFrame(t, triggerID, context, 11) -- fires here
-		onGameFrame(t, triggerID, context, 12)
-		onGameFrame(t, triggerID, context, 13)
+		onUnitsEnteredArea(condition, context, { 100 })
+		onGameFrame(condition, context, 11) -- fires here
+		onGameFrame(condition, context, 12)
+		onGameFrame(condition, context, 13)
 		assert.are.equal(1, fired())
 	end)
 
-	it("restarts the dwell for a unit that leaves and re-enters", function()
-		local t = trigger({ area = area, duration = 2, unitDefName = "armpw" })
+	it("stops requesting activations once its trigger is exhausted", function()
+		local condition = TriggerBuilder.new()
+			:WithParameters({ area = area, duration = 1, includeUnit = { unitDefName = { [1] = true } } })
+			:WithSettings({ repeating = true, maxRepeats = 0 })
+			:BuildCondition()
+		condition.trigger.triggered = true
+		condition.trigger.repeatCount = 1
 		local context, fired = newContext()
-		onUnitsEnteredArea(t, triggerID, context, { 100 }) -- enters on frame 10
-		onGameFrame(t, triggerID, context, 11)
-		onUnitsLeftArea(t, triggerID, context, { 100 })
+		onUnitsEnteredArea(condition, context, { 100 })
+		onGameFrame(condition, context, 11)
+		assert.are.equal(0, fired())
+	end)
+
+	it("restarts the dwell for a unit that leaves and re-enters", function()
+		local condition = buildCondition({ area = area, duration = 2, includeUnit = { unitDefName = { [1] = true } } })
+		local context, fired = newContext()
+		onUnitsEnteredArea(condition, context, { 100 }) -- enters on frame 10
+		onGameFrame(condition, context, 11)
+		onUnitsLeftArea(condition, context, { 100 })
 		env.Spring.GetGameFrame = function()
 			return 12
 		end
-		onUnitsEnteredArea(t, triggerID, context, { 100 }) -- re-enters on frame 12
-		onGameFrame(t, triggerID, context, 13)
+		onUnitsEnteredArea(condition, context, { 100 }) -- re-enters on frame 12
+		onGameFrame(condition, context, 13)
 		assert.are.equal(0, fired())
-		onGameFrame(t, triggerID, context, 14)
+		onGameFrame(condition, context, 14)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not start a dwell for a unit the filters reject", function()
-		local t = trigger({ area = area, duration = 1, unitName = "scouts" })
+		local condition = buildCondition({ area = area, duration = 1, includeUnit = { unitName = "scouts" } })
 		local context, fired = newContext()
-		context.DoesUnitMatch = function()
+		context.IsUnitIncluded = function()
 			return false
 		end
-		onUnitsEnteredArea(t, triggerID, context, { 100 })
-		onGameFrame(t, triggerID, context, 11)
+		onUnitsEnteredArea(condition, context, { 100 })
+		onGameFrame(condition, context, 11)
 		assert.are.equal(0, fired())
 	end)
 
 	it("does not fire for a unit that lost its name while dwelling", function()
-		local t = trigger({ area = area, duration = 1, unitName = "scouts" })
+		local condition = buildCondition({ area = area, duration = 1, includeUnit = { unitName = "scouts" } })
 		local context, fired = newContext()
-		onUnitsEnteredArea(t, triggerID, context, { 100 })
+		onUnitsEnteredArea(condition, context, { 100 })
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		onGameFrame(t, triggerID, context, 11)
+		onGameFrame(condition, context, 11)
 		assert.are.equal(0, fired())
 	end)
 
 	it("tracks multiple units independently", function()
-		local t = trigger({ area = area, duration = 1, unitDefName = "armpw" })
+		local condition = buildCondition({ area = area, duration = 1, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
-		onUnitsEnteredArea(t, triggerID, context, { 100, 101 })
-		onGameFrame(t, triggerID, context, 11)
+		onUnitsEnteredArea(condition, context, { 100, 101 })
+		onGameFrame(condition, context, 11)
 		assert.are.equal(2, fired())
 	end)
 
 	it("fires a duration of 0 on the frame after entering", function()
-		local t = trigger({ area = area, duration = 0, unitDefName = "armpw" })
+		local condition = buildCondition({ area = area, duration = 0, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
-		onUnitsEnteredArea(t, triggerID, context, { 100 })
-		onGameFrame(t, triggerID, context, 10)
+		onUnitsEnteredArea(condition, context, { 100 })
+		onGameFrame(condition, context, 10)
 		assert.are.equal(0, fired())
-		onGameFrame(t, triggerID, context, 11)
+		onGameFrame(condition, context, 11)
 		assert.are.equal(1, fired())
 	end)
 end)

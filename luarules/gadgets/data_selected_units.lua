@@ -31,38 +31,30 @@ local spectatorSelectionLimit = 400
 
 local HEADER_SEL_UNCOMPRESSED = "cos2"
 local HEADER_SEL_COMPRESSED = "cosz"
-local HEADER_LENGTH = string.len(HEADER_SEL_UNCOMPRESSED)
 
 if gadgetHandler:IsSyncedCode() then
-	local validation = string.randomString(2)
-	_G.validationSelunits = validation
+	local authToken = string.randomString(2)
+	_G.authTokenSelunits = authToken
 
-	local vb1, vb2 = string.byte(validation, 1, 2)
-	local h3, h4, h5 = string.byte(HEADER_SEL_UNCOMPRESSED, 1, 3)
-	local uncompressedHeaderByte = string.byte(HEADER_SEL_UNCOMPRESSED, 4)
-	local compressedHeaderByte = string.byte(HEADER_SEL_COMPRESSED, 4)
-	local strSub = string.sub
-
-	function gadget:RecvLuaMsg(inMsg, playerID)
-		if #inMsg < HEADER_LENGTH + 2 or #inMsg > maxSelectionPayloadSize + HEADER_LENGTH + 2 then
+	local function sendSelectionToUnsynced(playerID, payload, compressed)
+		if #payload > maxSelectionPayloadSize then
 			return
 		end
-		local b1, b2, b3, b4, b5, b6 = string.byte(inMsg, 1, 6)
-		if b1 ~= vb1 or b2 ~= vb2 or b3 ~= h3 or b4 ~= h4 or b5 ~= h5 then
-			return
-		end
-
-		local compressed
-		if b6 == uncompressedHeaderByte or b6 == compressedHeaderByte then
-			compressed = b6 == compressedHeaderByte
-		else
-			return
-		end
-
 		-- Replayed messages retain demo player IDs, whose spectator state cannot identify live spectators.
-		local payload = strSub(inMsg, 7)
 		SendToUnsynced("selectionUpdate", playerID, payload, compressed)
-		return true
+	end
+
+	local function onUncompressedSelection(payload, playerID)
+		sendSelectionToUnsynced(playerID, payload, false)
+	end
+
+	local function onCompressedSelection(payload, playerID)
+		sendSelectionToUnsynced(playerID, payload, true)
+	end
+
+	function gadget:Initialize()
+		gadgetHandler:RegisterLuaMsg(HEADER_SEL_UNCOMPRESSED, onUncompressedSelection, authToken)
+		gadgetHandler:RegisterLuaMsg(HEADER_SEL_COMPRESSED, onCompressedSelection, authToken)
 	end
 else
 	local ZlibCompress = Spring.ZlibCompress
@@ -96,9 +88,7 @@ else
 	local selectedNowMap = {}
 	local semanticConfirmationPending = false
 	local nextSemanticConfirmationAt = 0.0
-	local selectionUpdatePending = false
-	local nextSelectionUpdateAt = 0.0
-	local validation = SYNCED.validationSelunits
+	local authToken = SYNCED.authTokenSelunits
 
 	local function PackUnitIDCached(unitID)
 		local packed = packedUnitIDCache[unitID]
@@ -230,12 +220,6 @@ else
 		end
 	end
 
-	function gadget:CommandsChanged(id, params, options)
-		selectionUpdatePending = true
-		nextSelectionUpdateAt = timeSeconds + updateDelay
-		sendSelectedUnits()
-	end
-
 	function gadget:Update()
 		local deltaTime = GetLastUpdateSeconds() or 0
 		if time + deltaTime == time then
@@ -244,14 +228,10 @@ else
 		time = time + deltaTime
 		timeSeconds = timeSeconds + deltaTime
 
-		local periodicUpdateDue = time >= updateDelay
-		local pendingUpdateDue = selectionUpdatePending and timeSeconds >= nextSelectionUpdateAt
-		if not periodicUpdateDue and not pendingUpdateDue then
+		if time < updateDelay then
 			return
 		end
-		if periodicUpdateDue then
-			time = 0
-		end
+		time = 0
 
 		if fullSelectionUpdateInt ~= 0 and timeSeconds >= nextFullSelectionUpdateAt then
 			--its time for a full update
@@ -263,14 +243,7 @@ else
 			until nextFullSelectionUpdateAt > timeSeconds
 		end
 
-		local updateAccepted = sendSelectedUnits(pendingUpdateDue)
-		if pendingUpdateDue then
-			if updateAccepted then
-				selectionUpdatePending = false
-			else
-				nextSelectionUpdateAt = nextSpectatorSelectionUpdateAt
-			end
-		end
+		sendSelectedUnits()
 	end
 
 	function sendUnitsMsg(msg, allowCompression)
@@ -281,12 +254,12 @@ else
 			header = HEADER_SEL_COMPRESSED
 		end
 
-		SendLuaRulesMsg(validation .. header .. finalMsg)
+		SendLuaRulesMsg(header .. authToken .. ":" .. finalMsg)
 	end
 
-	local function sendSpectatorSelection(units, unitCount, forceSnapshot)
+	local function sendSpectatorSelection(units, unitCount)
 		if timeSeconds < nextSpectatorSelectionUpdateAt then
-			return false
+			return
 		end
 		nextSpectatorSelectionUpdateAt = timeSeconds + spectatorUpdateDelay
 
@@ -303,8 +276,8 @@ else
 				end
 			end
 		end
-		if not changed and not forceSnapshot then
-			return true
+		if not changed then
+			return
 		end
 
 		if unitCount == 0 then
@@ -319,26 +292,25 @@ else
 		end
 		replaceLastSelection(units, unitCount)
 		semanticConfirmationPending = false
-		return true
 	end
 
-	function sendSelectedUnits(forceSnapshot)
+	function sendSelectedUnits()
 		local units = GetSelectedUnits()
 		local unitCount = #units
 		if myIsSpec then
-			if not sendSpectatorSelections then
-				return true
+			if sendSpectatorSelections then
+				sendSpectatorSelection(units, unitCount)
 			end
-			return sendSpectatorSelection(units, unitCount, forceSnapshot)
+			return
 		end
 
 		if unitCount == 0 then
-			if forceSnapshot or myLastSelectedCount > 0 then
+			if myLastSelectedCount > 0 then
 				sendUnitsMsg(CLEAR_ALL_MSG, true)
 				replaceLastSelection(units, 0)
 			end
 			semanticConfirmationPending = false
-			return true
+			return
 		end
 
 		for i = 1, unitCount do
@@ -373,7 +345,7 @@ else
 		end
 
 		local totalChanges = totalAddCount + totalRemCount
-		if totalChanges == 0 and not forceSnapshot then
+		if totalChanges == 0 then
 			if semanticConfirmationPending and timeSeconds >= nextSemanticConfirmationAt then
 				local confirmationPlan =
 					SelectionProtocol.BuildSnapshotPlan(units, unitCount, GetTeamUnitsSorted(myTeamID) or {})
@@ -386,13 +358,13 @@ else
 				semanticConfirmationPending = false
 			end
 			clearSelectedNowMap(units, unitCount)
-			return true
+			return
 		end
 
 		local fullDeltaLength = 5 + totalChanges * 2
 		local snapshotPlan
 		local explicitLength = 3 + unitCount * 2
-		if explicitLength <= maxSelectionPayloadSize and (forceSnapshot or explicitLength <= fullDeltaLength) then
+		if explicitLength <= maxSelectionPayloadSize and explicitLength <= fullDeltaLength then
 			snapshotPlan = {
 				opcode = SelectionProtocol.OP_SET_EXPLICIT,
 				units = units,
@@ -401,15 +373,12 @@ else
 			}
 		end
 
-		if
-			not snapshotPlan
-			and (forceSnapshot or totalChanges >= semanticSelectionMinChanges or semanticConfirmationPending)
-		then
+		if not snapshotPlan and (totalChanges >= semanticSelectionMinChanges or semanticConfirmationPending) then
 			local teamUnitsByDef = GetTeamUnitsSorted(myTeamID) or {}
 			local semanticPlan = SelectionProtocol.BuildSnapshotPlan(units, unitCount, teamUnitsByDef)
 			if
 				semanticPlan.byteLength <= maxSelectionPayloadSize
-				and (forceSnapshot or semanticConfirmationPending or semanticPlan.byteLength < fullDeltaLength)
+				and (semanticConfirmationPending or semanticPlan.byteLength < fullDeltaLength)
 				and (not snapshotPlan or semanticPlan.byteLength < snapshotPlan.byteLength)
 			then
 				snapshotPlan = semanticPlan
@@ -448,6 +417,5 @@ else
 			semanticConfirmationPending = false
 		end
 		clearSelectedNowMap(units, unitCount)
-		return true
 	end
 end

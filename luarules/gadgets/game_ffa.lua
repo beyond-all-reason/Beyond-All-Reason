@@ -21,11 +21,6 @@ if gadgetHandler:IsSyncedCode() then
 	local earlyDropGrace = Game.gameSpeed * 60 * 1 -- in frames
 	local lateDropGrace = Game.gameSpeed * 60 * 2 -- in frames
 
-	local isTeamFFA = BAR.Utilities.Gametype.IsTeams()
-	if isTeamFFA then
-		lateDropGrace = Game.gameSpeed * 8
-	end
-
 	local leaveWreckage = Spring.GetModOptions().ffa_wreckage or false
 	local leaveWreckageFromFrame = Game.gameSpeed * 60 * 3
 
@@ -37,7 +32,10 @@ if gadgetHandler:IsSyncedCode() then
 	local droppedTeam = {}
 	local teamsWithUnitsToKill = {}
 	local gaiaTeamID = Spring.GetGaiaTeamID()
-	local teamList = Spring.GetTeamList()
+	-- sessions that never end keep their abandoned teams, same test as in game_end
+	local neverEnd = Spring.GetModOptions().deathmode == "neverend"
+		or tostring(Spring.GetModOptions().editor_sandbox or "") == "1"
+	local teamList = neverEnd and {} or Spring.GetTeamList()
 	local teamInfo = {}
 
 	function gadget:Initialize()
@@ -83,6 +81,25 @@ if gadgetHandler:IsSyncedCode() then
 
 		Spring.KillTeam(teamID)
 		deadTeam[teamID] = true
+		droppedTeam[teamID] = nil
+	end
+
+	-- SimpleAI plays for an AI without its host. That team stays, unless its side had players and lost them all.
+	-- The Take Manager sets both tables.
+	local function staysWithoutHost(teamID)
+		if not (GG.playingAiTeams and GG.playingAiTeams[teamID]) then
+			return false
+		end
+		if GG.playsWithoutHost[teamID] then
+			return true
+		end
+		local allyTeamID = select(6, Spring.GetTeamInfo(teamID, false))
+		for _, teammateID in ipairs(Spring.GetTeamList(allyTeamID)) do
+			if #GetPlayerList(teammateID, true) > 0 then
+				return true
+			end
+		end
+		return false
 	end
 
 	function gadget:GameFrame(gameFrame)
@@ -102,7 +119,7 @@ if gadgetHandler:IsSyncedCode() then
 				if not teamInfo[teamID] then
 					teamInfo[teamID] = {
 						players = GetPlayerList(teamID),
-						isLuaAiGaia = teamID == gaiaTeamID or GetTeamLuaAI(teamID) ~= "",
+						isLuaAiGaia = teamID == gaiaTeamID or (GetTeamLuaAI(teamID) or "") ~= "",
 						hostingPlayerID = GetAIInfo(teamID) and select(3, GetAIInfo(teamID)) or nil,
 					}
 				end
@@ -110,8 +127,11 @@ if gadgetHandler:IsSyncedCode() then
 				allResigned = true
 				noneControlling = true
 
-				-- team is handled by lua scripts
-				if teamInfo[teamID] then
+				-- team is handled by lua scripts, or never had an owner
+				if
+					teamInfo[teamID].isLuaAiGaia
+					or (#teamInfo[teamID].players == 0 and not teamInfo[teamID].hostingPlayerID)
+				then
 					allResigned, noneControlling = false, false
 				end
 
@@ -126,7 +146,11 @@ if gadgetHandler:IsSyncedCode() then
 					allResigned = false
 					noneControlling = noneControlling
 						and not select(2, GetPlayerInfo(teamInfo[teamID].hostingPlayerID, false))
+						and not staysWithoutHost(teamID)
 				end
+
+				-- a player can be moved onto the team later in the game
+				noneControlling = noneControlling and #GetPlayerList(teamID, true) == 0
 
 				if noneControlling then
 					if allResigned then
@@ -154,7 +178,6 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 				destroyTeam(teamID)
-				droppedTeam[teamID] = nil
 			end
 		end
 	end

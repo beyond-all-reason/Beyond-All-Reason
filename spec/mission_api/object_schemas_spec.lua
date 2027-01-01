@@ -23,6 +23,7 @@ describe("mission_api object schemas", function()
 			triggers_schema = triggersSchema,
 			countdowns_schema = countdownsSchema,
 			cutscenes_schema = cutscenesSchema,
+			cutscene_script = { Settings = cutscenesSchema.ScriptSettings },
 		}) do
 			for fieldName, fieldType in pairs(schema.Settings) do
 				if Types[fieldType] == nil then
@@ -38,8 +39,7 @@ describe("mission_api object schemas", function()
 	it("describes an objective's fields", function()
 		assert.are.same({
 			textKey = Types.String,
-			trigger = Types.Table,
-			amount = Types.Quantity,
+			image = Types.ImageFile,
 			nextStage = Types.StageID,
 			coop = Types.Boolean,
 			hidden = Types.Boolean,

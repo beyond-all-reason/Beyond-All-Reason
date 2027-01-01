@@ -83,9 +83,6 @@ uniform float attachedtounitID = 0;
 uniform float windX = 0;
 uniform float windZ = 0;
 
-uniform float radiusMultiplier = 1.0;
-uniform float intensityMultiplier = 1.0;
-
 out DataVS {
 	flat vec4 v_worldPosRad;
 	flat vec4 v_worldPosRad2;

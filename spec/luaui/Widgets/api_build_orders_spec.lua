@@ -366,6 +366,48 @@ describe("api_build_orders", function()
 			end
 		end)
 
+		it("inserts the blueprint as one block where the held modifier says", function()
+			local bo = widget.WG.api_build_orders
+			local CMD = widget.env.CMD
+			local arrayCalls = widget.captureArrayOrders()
+			local guards, shiftSeen = {}, nil
+			widget.env.Spring.GiveOrderToUnit = function(...)
+				guards[#guards + 1] = { ... }
+			end
+			widget.WG.CommandInsert = {
+				GetPositions = function(groups, shift)
+					shiftSeen = shift
+					local positions = {}
+					for _, group in ipairs(groups) do
+						for _, unitID in ipairs(group.units) do
+							positions[unitID] = unitID == 4 and 3
+						end
+					end
+					return positions
+				end,
+			}
+			local cmdOpts = { shift = true, meta = true, coded = CMD.OPT_SHIFT + CMD.OPT_META }
+			local solars = { building(1, 11, "armsolr", 0), building(2, 11, "armsolr", 16) }
+			bo.distributeBuildOrders(bo.groupBuilders({ 4, 5 }), solars, cmdOpts)
+
+			assert.is_true(shiftSeen)
+			assert.equals(2, #arrayCalls)
+			assert.same({
+				{ CMD.INSERT, { 3, -21, CMD.OPT_SHIFT, 0, 0, 0, 0 }, { "alt" } },
+				{ CMD.INSERT, { 4, -21, CMD.OPT_SHIFT, 16, 0, 0, 0 }, { "alt" } },
+			}, callForBuilder(arrayCalls, 4).orders)
+			assert.same({
+				{ -21, { 0, 0, 0, 0 }, { "shift" } },
+				{ -21, { 16, 0, 0, 0 }, { "shift" } },
+			}, callForBuilder(arrayCalls, 5).orders)
+
+			-- armrcon (3) can build no solar
+			bo.distributeBuildOrders(bo.groupBuilders({ 3, 4 }), solars, cmdOpts)
+			assert.equals(1, #guards)
+			assert.equals(3, guards[1][1])
+			assert.same({ "shift" }, guards[1][4])
+		end)
+
 		it("distributes 3 buildings 2:1 by builder count (two corcon vs one armcon)", function()
 			-- Proportionality tracks each group's total build power, which scales
 			-- with builder count: two corcon (power 200) take twice the share of one

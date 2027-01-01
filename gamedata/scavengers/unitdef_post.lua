@@ -110,7 +110,10 @@ local function scavUnitDef_Post(name, uDef)
 	-- Set autoheal of scav units
 	if uDef.health then
 		if not string.find(name, "scavbeacon") then
-			uDef.health = uDef.health * 1.25
+			-- anti-nukes keep base health for the full spy stun
+			if uDef.customparams.unitgroup ~= "antinuke" then
+				uDef.health = uDef.health * 1.25
+			end
 			if uDef.metalcost then
 				uDef.metalcost = uDef.metalcost * 1.1
 			end
@@ -492,7 +495,7 @@ local function scavUnitDef_Post(name, uDef)
 		local numBuildoptions = #uDef.buildoptions
 		uDef.buildoptions[numBuildoptions + 1] = "armrattet4_scav" -- Ratte - Very Heavy Tank
 		uDef.buildoptions[numBuildoptions + 2] = "armsptkt4_scav" -- Epic Recluse
-		uDef.buildoptions[numBuildoptions + 3] = "armpwt4_scav" -- Epic Pawn
+		uDef.buildoptions[numBuildoptions + 3] = "armmygalomorph_scav" -- Mygalomorph
 		uDef.buildoptions[numBuildoptions + 4] = "armvadert4_scav" -- Epic Tumbleweed - Nuclear Rolling Bomb
 		uDef.buildoptions[numBuildoptions + 5] = "armdronecarryland_scav" -- Nexus Terra - Drone Carrier
 	end
@@ -502,7 +505,7 @@ local function scavUnitDef_Post(name, uDef)
 		local numBuildoptions = #uDef.buildoptions
 		uDef.buildoptions[numBuildoptions + 1] = "armrattet4_scav" -- Ratte - Very Heavy Tank
 		uDef.buildoptions[numBuildoptions + 2] = "armsptkt4_scav" -- Epic Recluse
-		uDef.buildoptions[numBuildoptions + 3] = "armpwt4_scav" -- Epic Pawn
+		uDef.buildoptions[numBuildoptions + 3] = "armmygalomorph_scav" -- Mygalomorph
 		uDef.buildoptions[numBuildoptions + 4] = "armvadert4_scav" -- Epic Tumbleweed - Nuclear Rolling Bomb
 	end
 

@@ -33,43 +33,29 @@ local playerCountScalingEnd = 64
 --------------------------------------------------------------------------------
 
 local PackU16 = VFS.PackU16
+local MESSAGE_TYPE = "£"
 local MOUSE_POS_BYTES = numMousePos * 4
-local MSG_PAYLOAD_BYTES = MOUSE_POS_BYTES + 1
 
 if gadgetHandler:IsSyncedCode() then
-	local validation = string.randomString(2)
-	_G.validationMouse = validation
+	local authToken = string.randomString(2)
+	_G.authTokenMouse = authToken
 
 	local SendToUnsynced = SendToUnsynced
-	local strSub = string.sub
-	local strByte = string.byte
-	local expectedPrefix = "£" .. validation
-	local EXPECTED_PREFIX_LEN = #expectedPrefix
-	local EXPECTED_MSG_LEN = EXPECTED_PREFIX_LEN + MSG_PAYLOAD_BYTES
-
-	-- Cache prefix bytes to avoid string allocations in the hot path
-	-- Note: "£" is 2 UTF-8 bytes (0xC2, 0xA3 = 194, 163)
-	local ep1, ep2, ep3, ep4 = strByte(expectedPrefix, 1, 4)
 	local paused = false
 
-	function gadget:RecvLuaMsg(msg, playerID)
-		if #msg ~= EXPECTED_MSG_LEN then
+	local function onMousePosition(payload, playerID)
+		if paused or #payload ~= MOUSE_POS_BYTES then
 			return
 		end
-		local b1, b2, b3, b4 = strByte(msg, 1, 4)
-		if b1 ~= ep1 or b2 ~= ep2 or b3 ~= ep3 or b4 ~= ep4 then
-			return
-		end
-		if paused then
-			return
-		end
-
-		SendToUnsynced("mouseBroadcast", playerID, strSub(msg, EXPECTED_PREFIX_LEN + 1, EXPECTED_MSG_LEN))
-		return true
+		SendToUnsynced("mouseBroadcast", playerID, payload)
 	end
 
 	function gadget:GamePaused(_, isPaused)
 		paused = isPaused
+	end
+
+	function gadget:Initialize()
+		gadgetHandler:RegisterLuaMsg(MESSAGE_TYPE, onMousePosition, authToken)
 	end
 else
 	--------------------------------------------------------------------------------
@@ -91,10 +77,9 @@ else
 	local floor = math.floor
 	local abs = math.abs
 	local strByte = string.byte
-	local CLICK_BYTE = string.byte("1")
 
-	local validation = SYNCED.validationMouse
-	local msgPrefix = "£" .. validation
+	local authToken = SYNCED.authTokenMouse
+	local msgPrefix = MESSAGE_TYPE .. authToken .. ":"
 
 	local myPlayerID = Spring.GetLocalPlayerID()
 	local spec, _ = GetSpectatingState()
@@ -112,7 +97,7 @@ else
 	local wasBroadcastActive = false
 
 	local tableConcat = table.concat
-	local sendParts = { msgPrefix, false, false, false, false, false }
+	local sendParts = { msgPrefix, false, false, false, false }
 
 	local function ResetCursorBroadcastState()
 		for i = 0, numMousePos * 2 + 1 do
@@ -154,9 +139,8 @@ else
 		updateTick = updateTimer + saveEach
 	end
 
-	local function sendPositionPacket(clickChar)
-		sendParts[2] = clickChar
-		local pn = 2
+	local function sendPositionPacket()
+		local pn = 1
 		for i = numMousePos, 1, -1 do
 			local xStr = poshistory[i * 2]
 			local zStr = poshistory[i * 2 + 1]
@@ -208,22 +192,22 @@ else
 	end
 
 	function handleMouseBroadcastEvent(_, playerID, payload)
-		if not payload or #payload ~= MSG_PAYLOAD_BYTES then
+		if not payload or #payload ~= MOUSE_POS_BYTES then
 			return
 		end
 		if not LuaUICallIn("MouseCursorEvent") then
 			return
 		end
 
-		local clickByte, x1b1, x1b2, z1b1, z1b2 = strByte(payload, 1, MSG_PAYLOAD_BYTES)
+		local x1b1, x1b2, z1b1, z1b2 = strByte(payload, 1, MOUSE_POS_BYTES)
 		local x1 = x1b1 + x1b2 * 256
 		local z1 = z1b1 + z1b2 * 256
 		if Spring.CanSpectateAllTeams() then
-			LuaUI.MouseCursorEvent(playerID, x1, z1, x1, z1, clickByte == CLICK_BYTE)
+			LuaUI.MouseCursorEvent(playerID, x1, z1, x1, z1, false)
 		else
 			local _, _, targetSpec, _, allyTeamID = GetPlayerInfo(playerID, false)
 			if not targetSpec and allyTeamID == myAllyTeamID then
-				LuaUI.MouseCursorEvent(playerID, x1, z1, x1, z1, clickByte == CLICK_BYTE)
+				LuaUI.MouseCursorEvent(playerID, x1, z1, x1, z1, false)
 			end
 		end
 	end
@@ -261,7 +245,7 @@ else
 			n = 0
 			updateTimer = 0
 			updateTick = saveEach
-			sendPositionPacket("0")
+			sendPositionPacket()
 		end
 	end
 
@@ -287,7 +271,7 @@ else
 			updateTick = saveEach
 			updateTimer = 0
 			n = 0
-			sendPositionPacket("0")
+			sendPositionPacket()
 		end
 	end
 end

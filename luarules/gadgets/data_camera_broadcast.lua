@@ -23,26 +23,17 @@ local PACKET_HEADER = "="
 
 if gadgetHandler:IsSyncedCode() then
 
-	local validation = string.randomString(2)
-	_G.validationCam = validation
+	local authToken = string.randomString(2)
+	_G.authTokenCam = authToken
 
 	local SendToUnsynced = SendToUnsynced
-	local expectedPrefix = PACKET_HEADER .. validation
-	local expectedPrefixLen = #expectedPrefix
 
-	-- Cache prefix bytes to avoid string allocations in the hot path
-	local ep1, ep2, ep3 = string.byte(expectedPrefix, 1, 3)
+	local function onCameraState(payload, playerID)
+		SendToUnsynced("cameraBroadcast", playerID, payload)
+	end
 
-	function gadget:RecvLuaMsg(msg, playerID)
-		if #msg < expectedPrefixLen then
-			return
-		end
-		local b1, b2, b3 = string.byte(msg, 1, 3)
-		if b1 ~= ep1 or b2 ~= ep2 or b3 ~= ep3 then
-			return
-		end
-		SendToUnsynced("cameraBroadcast", playerID, msg)
-		return true
+	function gadget:Initialize()
+		gadgetHandler:RegisterLuaMsg(PACKET_HEADER, onCameraState, authToken)
 	end
 else -- UNSYNCED
 	local GetCameraState = Spring.GetCameraState
@@ -88,9 +79,8 @@ else -- UNSYNCED
 	local CAMERA_NAMES = {}
 	local CAMERA_STATE_FORMATS = {}
 
-	local validation = SYNCED.validationCam
-	local msgPrefix = PACKET_HEADER .. validation
-	local msgPrefixLen = #msgPrefix
+	local authToken = SYNCED.authTokenCam
+	local msgPrefix = PACKET_HEADER .. authToken .. ":"
 
 	------------------------------------------------
 	-- H4X
@@ -218,7 +208,7 @@ else -- UNSYNCED
 	end
 
 	local function PacketToCameraState(p)
-		local offset = msgPrefixLen + 1
+		local offset = 1
 		local cameraID = CustomUnpackU8(p, offset)
 		local name = CAMERA_NAMES[cameraID]
 		local stateFormat = CAMERA_STATE_FORMATS[name]
@@ -226,7 +216,7 @@ else -- UNSYNCED
 			return nil
 		end
 		local packedStateBytes = floor((#stateFormat * FLOAT_BITS + 7) / 8)
-		if #p ~= msgPrefixLen + 1 + packedStateBytes then
+		if #p ~= 1 + packedStateBytes then
 			return nil
 		end
 		local result = {

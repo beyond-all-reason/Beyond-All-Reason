@@ -8,19 +8,24 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnSceneCountdown', 'giveAndCaptureCountdown' },
+	},
+
 	spawnScene = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScene',
 		},
 		actions = { 'spawnGift', 'spawnSpoils', 'spawnPrize', 'spawnDecoy' },
 	},
 
 	-- Split off the spawn, since an order does not take on the frame its target unit is spawned.
 	giveAndCapture = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'giveAndCapture',
 		},
 		actions = { 'transferGift', 'transferSpoils', 'orderDecoyCapture' },
 	},
@@ -28,7 +33,7 @@ local triggers = {
 	giftReceived = {
 		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitName = 'gift',
+			includeUnit = { unitName = 'gift' },
 			oldTeamName = 'enemy',
 			newTeamName = 'player',
 			ignoreMissionActions = false,
@@ -40,7 +45,7 @@ local triggers = {
 	giftReceivedByDefault = {
 		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitName = 'gift',
+			includeUnit = { unitName = 'gift' },
 		},
 		actions = { 'messageGiftReceivedByDefault' },
 	},
@@ -49,7 +54,7 @@ local triggers = {
 	giftCaptured = {
 		type = conditionTypes.UnitCaptured,
 		parameters = {
-			unitName = 'gift',
+			includeUnit = { unitName = 'gift' },
 			ignoreMissionActions = false,
 		},
 		actions = { 'messageGiftCaptured' },
@@ -58,7 +63,7 @@ local triggers = {
 	spoilsCaptured = {
 		type = conditionTypes.UnitCaptured,
 		parameters = {
-			unitName = 'spoils',
+			includeUnit = { unitName = 'spoils' },
 			ignoreMissionActions = false,
 		},
 		actions = { 'messageSpoilsCaptured' },
@@ -68,7 +73,7 @@ local triggers = {
 	spoilsReceived = {
 		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitName = 'spoils',
+			includeUnit = { unitName = 'spoils' },
 			ignoreMissionActions = false,
 		},
 		actions = { 'messageSpoilsReceived' },
@@ -77,7 +82,7 @@ local triggers = {
 	prizeCaptured = {
 		type = conditionTypes.UnitCaptured,
 		parameters = {
-			unitName = 'prize',
+			includeUnit = { unitName = 'prize' },
 		},
 		actions = { 'messagePrizeCaptured' },
 	},
@@ -86,7 +91,7 @@ local triggers = {
 	prizeReceived = {
 		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitName = 'prize',
+			includeUnit = { unitName = 'prize' },
 		},
 		actions = { 'messagePrizeReceived' },
 	},
@@ -95,7 +100,7 @@ local triggers = {
 	windShared = {
 		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitDefName = 'armwin',
+			includeUnit = { unitDefName = 'armwin' },
 			newTeamName = 'player',
 		},
 		actions = { 'messageWindShared' },
@@ -104,6 +109,16 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnSceneCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScene', seconds = 1, displayed = false },
+	},
+
+	giveAndCaptureCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'giveAndCapture', seconds = 3, displayed = false },
+	},
 
 	spawnGift = {
 		type = actionTypes.SpawnUnits,

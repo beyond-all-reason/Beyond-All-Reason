@@ -1,7 +1,9 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
+local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
 return {
 	type = 'FeatureDestroyed',
+	kind = ConditionKinds.Event,
 	parameters = {
 		{ name = 'featureName',    required = false, type = ParameterTypes.FeatureName },
 		{ name = 'featureDefName', required = false, type = ParameterTypes.FeatureDefName },
@@ -10,25 +12,25 @@ return {
 		requiresOneOf = { 'featureName', 'featureDefName', 'allianceName', 'area' },
 	},
 	callins = {
-		FeatureDestroyed = function(trigger, triggerID, context, featureID, featureDefID, attackerAllyTeamID, reclaimerTeamID, reclaimLeft)
+		FeatureDestroyed = function(condition, context, featureID, featureDefID, attackerAllyTeamID, reclaimerTeamID, reclaimLeft)
 			-- Skip when the feature was fully reclaimed (handled by FeatureReclaimed):
 			if reclaimerTeamID and reclaimLeft <= 0 then
 				return
 			end
 
-			if trigger.parameters.featureName and not context.DoesFeatureHaveName(featureID, trigger.parameters.featureName) then
+			if condition.parameters.featureName and not context.DoesFeatureHaveName(featureID, condition.parameters.featureName) then
 				return
 			end
-			if trigger.parameters.featureDefName and trigger.parameters.featureDefName ~= FeatureDefs[featureDefID].name then
+			if condition.parameters.featureDefName and condition.parameters.featureDefName ~= FeatureDefs[featureDefID].name then
 				return
 			end
-			if trigger.parameters.allianceName and attackerAllyTeamID ~= trigger.parameters.allianceName then
+			if condition.parameters.allianceName and attackerAllyTeamID ~= condition.parameters.allianceName then
 				return
 			end
-			if trigger.parameters.area and not context.IsFeatureInArea(featureID, trigger.parameters.area) then
+			if condition.parameters.area and not context.IsFeatureInArea(featureID, condition.parameters.area) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

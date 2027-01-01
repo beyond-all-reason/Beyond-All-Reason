@@ -1723,20 +1723,6 @@ end
 
 local distortionClasses = {}
 
-local function deepcopy(orig)
-	local orig_type = type(orig)
-	local copy
-	if orig_type == "table" then
-		copy = {}
-		for orig_key, orig_value in next, orig, nil do
-			copy[deepcopy(orig_key)] = deepcopy(orig_value)
-		end
-		--setmetatable(copy, deepcopy(getmetatable(orig)))
-	else -- number, string, boolean, etc
-		copy = orig
-	end
-	return copy
-end
 local usedclasses = 0
 local function GetDistortionClass(baseClassname, sizekey, additionaloverrides)
 	local distortionClassKey = baseClassname .. (sizekey or "")
@@ -1752,7 +1738,7 @@ local function GetDistortionClass(baseClassname, sizekey, additionaloverrides)
 		if not BaseClasses[baseClassname] then
 			error("BaseClasses[" .. tostring(baseClassname) .. "] is nil!")
 		end
-		distortionClasses[distortionClassKey] = deepcopy(BaseClasses[baseClassname])
+		distortionClasses[distortionClassKey] = table.copy(BaseClasses[baseClassname])
 		distortionClasses[distortionClassKey].distortionClassName = distortionClassKey
 		usedclasses = usedclasses + 1
 		local distortionConfig = distortionClasses[distortionClassKey].distortionConfig or {}
@@ -3141,31 +3127,21 @@ projectileDefDistortionsNames.legerailtank_t3_rail_accelerator =
 	GetDistortionClass("RailgunTrailProjectile", "Femto", {})
 
 local scavbosses = {
-	"veryeasy",
-	"easy",
-	"normal",
-	"hard",
-	"veryhard",
-	"epic",
-	"veryeasy_scav",
-	"easy_scav",
-	"normal_scav",
-	"hard_scav",
-	"veryhard_scav",
-	"epic_scav",
+	"scavengerbossv4",
+	"scavengerbossv4_scav",
 }
 
 for i, name in pairs(scavbosses) do
-	muzzleFlashDistortionsNames["scavengerbossv4_" .. name .. "_shoulderturrets"] = {
+	muzzleFlashDistortionsNames[name .. "_shoulderturrets"] = {
 		GetDistortionClass("MuzzleShockWaveXS", "Nano"),
 	}
-	muzzleFlashDistortionsNames["scavengerbossv4_" .. name .. "_turbo_shoulderturrets"] = {
+	muzzleFlashDistortionsNames[name .. "_turbo_shoulderturrets"] = {
 		GetDistortionClass("MuzzleShockWaveXS", "Tiny"),
 	}
-	explosionDistortionsNames["scavengerbossv4_" .. name .. "_missilelauncher"] = {
+	explosionDistortionsNames[name .. "_missilelauncher"] = {
 		GetDistortionClass("AirShockWave", "Smallest"),
 	}
-	explosionDistortionsNames["scavengerbossv4_" .. name .. "_turbo_missilelauncher"] = {
+	explosionDistortionsNames[name .. "_turbo_missilelauncher"] = {
 		GetDistortionClass("AirShockWave", "Smaller"),
 	}
 end
@@ -3180,7 +3156,7 @@ function applyScavVariants(name, params)
 		scavName = name .. "_scav"
 	end
 	if WeaponDefNames[scavName] then
-		local paramsScav = deepcopy(params)
+		local paramsScav = table.copy(params)
 		--paramsScav.distortionConfig.color2r, paramsScav.distortionConfig.color2g, paramsScav.distortionConfig.color2b = 0.3, 0.1, 0.7
 		return scavName, paramsScav
 	end

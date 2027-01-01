@@ -36,8 +36,17 @@ AI may assist with explanations, summaries, or drafting, but must not replace un
 ## Prohibited content
 
 **AI-generated media is not permitted.**  
-This includes, but is not limited to: art, images, videos, and audio.  
-Only text and code are eligible for AI assistance, subject to the rules above.
+This includes, but is not limited to: art, textures, 3D models, skyboxes, concept art, images, videos, voices and audio, placeholders included.  
+Generative AI tools may not be used to create or redraw media (for example text-to-image, image-to-image, generative fill or expand, text-to-texture, AI voice generation), even if a human edits the result afterwards.  
+Third-party assets must be human-made as well.
+
+**Text that ships with the game must be written by humans.**  
+This covers dialogue, lore, codex entries, unit descriptions, store page and marketing text, and localization.  
+AI may be used for text in issues, discussions and documentation, subject to the rules above.
+
+**Procedural tools are allowed.**  
+Tools that build content from rules and parameters set by a human are fine. For example: procedural terrain generation, noise and pattern generators, and node-based material and texture tools.  
+These tools must not use generative AI models.
 
 ## Enforcement
 
@@ -49,6 +58,8 @@ Maintainers may enforce this policy at their discretion.
 Beyond All Reason is maintained by humans.
 
 Every issue, discussion, and pull request is read and reviewed by maintainers who volunteer their time and expertise. Submitting low-effort, unverified, or poorly understood work shifts the burden of validation onto maintainers and is considered disrespectful of that effort.
+
+The ban on AI-generated media exists to respect the artists who make BAR, to keep the trust of our players, and to keep every asset in the game fully human-authored.
 
 The primary behavior this policy seeks to prevent is **Vibe Coding**, defined as the uncritical generation and submission of AI-produced code without sufficient understanding, verification, or accountability by the contributor. This policy exists to prevent wasted maintainer time and to ensure high standards of code quality and maintainability.
 

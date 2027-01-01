@@ -42,6 +42,41 @@ describe("mission_api.stages", function()
 		end)
 	end)
 
+	describe("StageChanged", function()
+		local calls ---@type string[]
+
+		before_each(function()
+			calls = {}
+			GG["MissionAPI"].Modules.Objectives.ActivateObjective = function(objectiveID)
+				calls[#calls + 1] = "activated " .. objectiveID
+			end
+			stages.StageChanged(function()
+				calls[#calls + 1] = "changed to " .. stages.GetCurrentStageID()
+			end)
+		end)
+
+		after_each(function()
+			stages.StageChanged(nil)
+		end)
+
+		it("calls back once per change, after the new stage's objectives are activated", function()
+			stages.ChangeStage("second")
+			stages.ChangeStage("third")
+			assert.are.same({ "activated c", "changed to second", "changed to third" }, calls)
+		end)
+
+		it("does not call back for an unknown stage", function()
+			stages.ChangeStage("nope")
+			assert.are.same({}, calls)
+		end)
+
+		it("does not call back when the initial stage is set and activated", function()
+			stages.SetInitialStage("second")
+			stages.ActivateStage("second")
+			assert.are.same({ "activated c" }, calls)
+		end)
+	end)
+
 	describe("SetInitialStage", function()
 		it("sets the current stage without activating its objectives", function()
 			local activated = {}
@@ -78,6 +113,28 @@ describe("mission_api.stages_loader", function()
 		-- api_missions defaults a missing Stages section to {} before calling this.
 		it("returns an empty table when there are no stages", function()
 			assert.are.same({}, stagesLoader.ProcessRawStages({}))
+		end)
+	end)
+
+	describe("IndexStagesByObjective", function()
+		it("inverts the stage to objective mapping", function()
+			local index = stagesLoader.IndexStagesByObjective({
+				first = { objectives = { "a", "b" } },
+				second = { objectives = { "b" } },
+			})
+			assert.are.same({ "first" }, index.a)
+			table.sort(index.b)
+			assert.are.same({ "first", "second" }, index.b)
+		end)
+
+		it("omits objectives that appear in no stage", function()
+			local index = stagesLoader.IndexStagesByObjective({ first = { objectives = { "a" } } })
+			assert.is_nil(index.unused)
+		end)
+
+		it("handles missing or malformed stages", function()
+			assert.are.same({}, stagesLoader.IndexStagesByObjective(nil))
+			assert.are.same({}, stagesLoader.IndexStagesByObjective({ bad = "notATable" }))
 		end)
 	end)
 end)

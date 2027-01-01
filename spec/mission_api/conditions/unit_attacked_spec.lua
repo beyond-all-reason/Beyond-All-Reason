@@ -21,37 +21,34 @@ local onUnitDamaged = unitAttacked.callins.UnitDamaged
 
 describe("mission_api.conditions.unit_attacked", function()
 	before_each(function()
-		-- Teams 0 and 1 are enemies; team 2 is allied with team 0.
+		-- Teams 0 and 2 are in alliance 0; team 1 is in alliance 1.
+		env.Spring.GetTeamAllyTeamID = function(teamID)
+			return teamID == 1 and 1 or 0
+		end
 		env.Spring.AreTeamsAllied = function(team1ID, team2ID)
-			if team1ID == team2ID then
-				return true
-			end
-			return (team1ID == 0 and team2ID == 2) or (team1ID == 2 and team2ID == 0)
+			return env.Spring.GetTeamAllyTeamID(team1ID) == env.Spring.GetTeamAllyTeamID(team2ID)
 		end
 	end)
 
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
-		local context = ConditionContextBuilder.new():Build()
+		local context = ConditionContextBuilder.new():WithEnv(env):Build()
 		return context, context.timesFired
 	end
-
-	local triggerID = "t"
 
 	-- unitID 100 takes the hit. A live attacker is unitID 50 (a corak) on `attackerTeam`. The engine
 	-- reports a dead attacker with no attacker info at all; the gadget then recovers `attackerTeam`
 	-- from the projectile when there is one, which `attackerDead` models.
-	local function damaged(trigger, context, hit)
+	local function damaged(condition, context, hit)
 		local attackerID, attackerDefID
 		if hit.attackerTeam and not hit.attackerDead then
 			attackerID, attackerDefID = 50, 2
 		end
 		onUnitDamaged(
-			trigger,
-			triggerID,
+			condition,
 			context,
 			100,
 			hit.unitDefID,
@@ -74,15 +71,14 @@ describe("mission_api.conditions.unit_attacked", function()
 		for _, parameter in ipairs(unitAttacked.parameters) do
 			names[parameter.name] = true
 		end
-		assert.is_true(names.unitName)
-		assert.is_true(names.unitDefName)
-		assert.is_true(names.teamName)
-		assert.are.same({ "unitName", "unitDefName" }, unitAttacked.parameters.requiresOneOf)
+		assert.is_true(names.includeUnit)
+		assert.is_true(names.excludeUnit)
+		assert.is_nil(unitAttacked.parameters.requiresOneOf)
 	end)
 
 	it("fires when an enemy weapon hits a matching unit", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw", teamName = 0 }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,
@@ -95,7 +91,7 @@ describe("mission_api.conditions.unit_attacked", function()
 	it("fires once per hit", function()
 		local context, fired = newContext()
 		for _ = 1, 3 do
-			damaged(trigger({ unitDefName = "armpw" }), context, {
+			damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 				unitDefID = 1,
 				unitTeam = 0,
 				damage = 50,
@@ -111,7 +107,7 @@ describe("mission_api.conditions.unit_attacked", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		damaged(trigger({ unitName = "target" }), context, {
+		damaged(condition({ includeUnit = { unitName = "target" } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,
@@ -123,7 +119,7 @@ describe("mission_api.conditions.unit_attacked", function()
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "corak" }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [2] = true } } }), context, {
 			unitDefID = 1, -- armpw
 			unitTeam = 0,
 			damage = 50,
@@ -135,7 +131,7 @@ describe("mission_api.conditions.unit_attacked", function()
 
 	it("filters by teamName, which is the attacked unit's team", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw", teamName = 1 }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 1 } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,
@@ -147,7 +143,7 @@ describe("mission_api.conditions.unit_attacked", function()
 
 	it("counts paralyze damage as an attack", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw" }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,
@@ -160,7 +156,7 @@ describe("mission_api.conditions.unit_attacked", function()
 
 	it("includes hits that deal no damage", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw" }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 0,
@@ -172,7 +168,7 @@ describe("mission_api.conditions.unit_attacked", function()
 
 	it("ignores damage from the unit's own team", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw" }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,
@@ -184,7 +180,7 @@ describe("mission_api.conditions.unit_attacked", function()
 
 	it("ignores damage from an allied team", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw" }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,
@@ -194,9 +190,24 @@ describe("mission_api.conditions.unit_attacked", function()
 		assert.are.equal(0, fired())
 	end)
 
+	it("fires for damage from another alliance under a ceasefire", function()
+		env.Spring.AreTeamsAllied = function()
+			return true
+		end
+		local context, fired = newContext()
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
+			unitDefID = 1,
+			unitTeam = 0,
+			damage = 50,
+			weaponDefID = WEAPON,
+			attackerTeam = 1,
+		})
+		assert.are.equal(1, fired())
+	end)
+
 	it("fires for a dead attacker's projectile once its team is recovered", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw" }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,
@@ -210,7 +221,7 @@ describe("mission_api.conditions.unit_attacked", function()
 	-- Death and self-destruct explosions use real weapons but arrive with no attacker and no projectile.
 	it("ignores weapon damage with no team to blame", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw" }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,
@@ -235,7 +246,7 @@ describe("mission_api.conditions.unit_attacked", function()
 			Game.envDamageTypes.KilledByLua,
 		}
 		for _, weaponDefID in ipairs(environmental) do
-			damaged(trigger({ unitDefName = "armpw" }), context, {
+			damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 				unitDefID = 1,
 				unitTeam = 0,
 				damage = 50,
@@ -248,7 +259,7 @@ describe("mission_api.conditions.unit_attacked", function()
 
 	it("counts being crushed as an attack", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw" }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,
@@ -261,7 +272,7 @@ describe("mission_api.conditions.unit_attacked", function()
 	-- The game registers scripted damage types (timed areas, ...) below the engine's lowest index.
 	it("counts the game's scripted damage types as attacks", function()
 		local context, fired = newContext()
-		damaged(trigger({ unitDefName = "armpw" }), context, {
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
 			unitDefID = 1,
 			unitTeam = 0,
 			damage = 50,

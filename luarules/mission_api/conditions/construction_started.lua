@@ -1,11 +1,9 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
+local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
-local function matchesBuild(trigger, context, unitDefID, unitTeam, builderID)
-	local parameters = trigger.parameters
-	if parameters.unitDefName and parameters.unitDefName ~= UnitDefs[unitDefID].name then
-		return false
-	end
-	if parameters.teamName and unitTeam ~= parameters.teamName then
+local function matchesBuild(condition, context, unitID, unitDefID, unitTeam, builderID)
+	local parameters = condition.parameters
+	if not context.IsUnitIncluded(unitID, parameters, unitDefID, unitTeam) then
 		return false
 	end
 	if parameters.builderName and not context.DoesUnitHaveName(builderID, parameters.builderName) then
@@ -17,39 +15,45 @@ local function matchesBuild(trigger, context, unitDefID, unitTeam, builderID)
 	return true
 end
 
--- ConstructionStarted activates once per buildee: on its own build frame, or on the first
--- build-assist the filters take. Only an activation that goes through claims the buildee.
-local function startConstruction(trigger, triggerID, context, buildeeID)
-	if not context.HasConstructionStarted(buildeeID, triggerID) and context.ActivateTrigger(trigger) then
-		context.ClaimConstructionStart(buildeeID, triggerID)
+local function claimBuildee(condition, context, buildeeID, activated)
+	if activated then
+		context.ClaimConstructionStart(buildeeID, condition)
+	end
+end
+
+-- Activates at most once for each buildee, no matter how many builders work on it.
+local function startConstruction(condition, context, buildeeID)
+	if not context.HasConstructionStarted(buildeeID, condition) then
+		context.ActivateTrigger(condition, claimBuildee, buildeeID)
 	end
 end
 
 return {
 	type = 'ConstructionStarted',
+	kind = ConditionKinds.Event,
 	parameters = {
-		{ name = 'unitDefName',    required = true,  type = ParameterTypes.UnitDefName },
-		{ name = 'teamName',       required = false, type = ParameterTypes.TeamName },
+		{ name = 'includeUnit',    required = true,  type = ParameterTypes.UnitFilter },
+		{ name = 'excludeUnit',    required = false, type = ParameterTypes.UnitFilters },
 		{ name = 'builderName',    required = false, type = ParameterTypes.UnitName },
 		{ name = 'builderDefName', required = false, type = ParameterTypes.UnitDefName },
 	},
 	callins = {
-		UnitCreated = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, builderID)
+		UnitCreated = function(condition, context, unitID, unitDefID, unitTeam, builderID)
 			-- Catch for spawned units and resurrected units. Unit loadouts can include in-progress constructions.
 			if not (builderID or GG['MissionAPI'].spawnedUnitIsBeingBuilt) or not Spring.GetUnitIsBeingBuilt(unitID) then
 				return
 			end
-			if not matchesBuild(trigger, context, unitDefID, unitTeam, builderID) then
+			if not matchesBuild(condition, context, unitID, unitDefID, unitTeam, builderID) then
 				return
 			end
-			startConstruction(trigger, triggerID, context, unitID)
+			startConstruction(condition, context, unitID)
 		end,
 		-- The triggers gadget resolves matching build placements into potential trigger subjects.
-		BuildAssisted = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, builderID)
-			if not matchesBuild(trigger, context, unitDefID, unitTeam, builderID) then
+		BuildAssisted = function(condition, context, unitID, unitDefID, unitTeam, builderID)
+			if not matchesBuild(condition, context, unitID, unitDefID, unitTeam, builderID) then
 				return
 			end
-			startConstruction(trigger, triggerID, context, unitID)
+			startConstruction(condition, context, unitID)
 		end,
 	},
 }

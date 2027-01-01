@@ -39,11 +39,11 @@ local INLOS, INRADAR, PREVLOS, CONTRADAR = 1, 2, 4, 8
 local SENSOR_ALLY, OTHER_ALLY, GAIA_ALLY = 0, 1, 2
 
 describe("mission_api.conditions.unit_detected", function()
-	-- The latch lives in detection_levels, keyed by triggerID, and the spec harness caches
-	-- includes, so each test takes fresh IDs rather than sharing state with the one before it.
+	-- The latch lives in detection_levels, keyed by the condition, and the spec harness caches
+	-- includes, so each test builds a new condition rather than sharing state with the one before it.
 	---@type table<integer, table<integer, integer>>
 	local losStatus
-	local nextTriggerID, nextUnitID = 0, 1000
+	local nextUnitID = 1000
 
 	before_each(function()
 		losStatus = {}
@@ -68,33 +68,29 @@ describe("mission_api.conditions.unit_detected", function()
 		end
 	end)
 
-	local function freshTriggerID()
-		nextTriggerID = nextTriggerID + 1
-		return "detected-" .. nextTriggerID
-	end
-
 	local function freshUnitID()
 		nextUnitID = nextUnitID + 1
 		return nextUnitID
 	end
 
-	local function trigger(parameters, settings)
-		return TriggerBuilder.new():WithParameters(parameters):WithSettings(settings):Build()
+	local function buildCondition(parameters, settings)
+		return TriggerBuilder.new():WithParameters(parameters):WithSettings(settings):BuildCondition()
 	end
 
 	local function newContext()
-		local context = ConditionContextBuilder.new():Build()
+		local context = ConditionContextBuilder.new():WithEnv(env):Build()
 		return context, context.timesFired
 	end
 
 	---Runs one detection sweep over the given units, which is what the gadget raises per frame.
-	local function update(conditionType, triggerID, context, unitIDs)
-		DetectionLevels.BeginUpdate()
+	local function update(condition, context, unitIDs)
 		local dirtyUnits = {}
 		for _, unitID in ipairs(unitIDs) do
 			dirtyUnits[unitID] = true
 		end
-		onDetectionUpdate(conditionType, triggerID, context, dirtyUnits)
+		DetectionLevels.Update(dirtyUnits, function(_, ...)
+			onDetectionUpdate(condition, context, ...)
+		end)
 	end
 
 	local function seeUnit(unitID, allyTeamID)
@@ -124,12 +120,11 @@ describe("mission_api.conditions.unit_detected", function()
 			for _, parameter in ipairs(unitDetected.parameters) do
 				names[parameter.name] = true
 			end
-			assert.is_true(names.unitName)
-			assert.is_true(names.unitDefName)
-			assert.is_true(names.owningTeamName)
+			assert.is_true(names.includeUnit)
+			assert.is_true(names.excludeUnit)
 			assert.is_true(names.sensorAllianceName)
 			assert.is_true(names.sensorTypes)
-			assert.are.same({ "unitName", "unitDefName" }, unitDetected.parameters.requiresOneOf)
+			assert.is_nil(unitDetected.parameters.requiresOneOf)
 		end)
 
 		it("filters on unitName", function()
@@ -139,7 +134,7 @@ describe("mission_api.conditions.unit_detected", function()
 			end
 			local unitID = freshUnitID()
 			seeUnit(unitID)
-			update(trigger({ unitName = "engineers" }), freshTriggerID(), context, { unitID })
+			update(buildCondition({ includeUnit = { unitName = "engineers" } }), context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 
@@ -147,7 +142,7 @@ describe("mission_api.conditions.unit_detected", function()
 			local context, fired = newContext()
 			local unitID = freshUnitID()
 			seeUnit(unitID)
-			update(trigger({ unitDefName = "corfast" }), freshTriggerID(), context, { unitID })
+			update(buildCondition({ includeUnit = { unitDefName = { [2] = true } } }), context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 
@@ -158,7 +153,11 @@ describe("mission_api.conditions.unit_detected", function()
 			end
 			local unitID = freshUnitID()
 			seeUnit(unitID)
-			update(trigger({ unitDefName = "armpw", owningTeamName = 3 }), freshTriggerID(), context, { unitID })
+			update(
+				buildCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 3 } }),
+				context,
+				{ unitID }
+			)
 			assert.are.equal(0, fired())
 		end)
 
@@ -166,8 +165,9 @@ describe("mission_api.conditions.unit_detected", function()
 			local context, fired = newContext()
 			local unitID = freshUnitID()
 			seeUnit(unitID, OTHER_ALLY)
-			local t = trigger({ unitDefName = "armpw", sensorAllianceName = SENSOR_ALLY })
-			update(t, freshTriggerID(), context, { unitID })
+			local condition =
+				buildCondition({ includeUnit = { unitDefName = { [1] = true } }, sensorAllianceName = SENSOR_ALLY })
+			update(condition, context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 
@@ -175,8 +175,9 @@ describe("mission_api.conditions.unit_detected", function()
 			local context, fired = newContext()
 			local unitID = freshUnitID()
 			radarUnit(unitID)
-			local t = trigger({ unitDefName = "armpw", sensorTypes = { vision = true } })
-			update(t, freshTriggerID(), context, { unitID })
+			local condition =
+				buildCondition({ includeUnit = { unitDefName = { [1] = true } }, sensorTypes = { vision = true } })
+			update(condition, context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 	end)
@@ -189,7 +190,7 @@ describe("mission_api.conditions.unit_detected", function()
 			local context, fired = newContext()
 			local unitID = freshUnitID()
 			seeUnit(unitID)
-			update(trigger({ unitDefName = "armpw" }), freshTriggerID(), context, { unitID })
+			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { unitID })
 			assert.are.equal(1, fired())
 		end)
 
@@ -197,7 +198,7 @@ describe("mission_api.conditions.unit_detected", function()
 			local context, fired = newContext()
 			local unitID = freshUnitID()
 			seeUnit(unitID, OTHER_ALLY)
-			update(trigger({ unitDefName = "armpw" }), freshTriggerID(), context, { unitID })
+			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { unitID })
 			assert.are.equal(1, fired())
 		end)
 
@@ -210,7 +211,7 @@ describe("mission_api.conditions.unit_detected", function()
 				return OTHER_ALLY
 			end
 			seeUnit(unitID, OTHER_ALLY)
-			update(trigger({ unitDefName = "armpw" }), freshTriggerID(), context, { unitID })
+			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 
@@ -222,8 +223,7 @@ describe("mission_api.conditions.unit_detected", function()
 			end
 			losStatus[unitID] = { [OTHER_ALLY] = INLOS, [SENSOR_ALLY] = INRADAR }
 			update(
-				trigger({ unitDefName = "armpw", sensorTypes = { radar = true } }),
-				freshTriggerID(),
+				buildCondition({ includeUnit = { unitDefName = { [1] = true } }, sensorTypes = { radar = true } }),
 				context,
 				{ unitID }
 			)
@@ -235,9 +235,9 @@ describe("mission_api.conditions.unit_detected", function()
 		it("ignores a unit that is never detected", function()
 			local context, fired = newContext()
 			local unitID = freshUnitID()
-			local t, triggerID = trigger({ unitDefName = "armpw" }), freshTriggerID()
-			update(t, triggerID, context, { unitID })
-			update(t, triggerID, context, { unitID })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
+			update(condition, context, { unitID })
+			update(condition, context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 
@@ -248,7 +248,7 @@ describe("mission_api.conditions.unit_detected", function()
 			end
 			local unitID = freshUnitID()
 			seeUnit(unitID)
-			update(trigger({ unitDefName = "armpw" }), freshTriggerID(), context, { unitID })
+			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 
@@ -256,7 +256,7 @@ describe("mission_api.conditions.unit_detected", function()
 			local context, fired = newContext()
 			local unitID = freshUnitID()
 			seeUnit(unitID, GAIA_ALLY)
-			update(trigger({ unitDefName = "armpw" }), freshTriggerID(), context, { unitID })
+			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 	end)
@@ -264,27 +264,27 @@ describe("mission_api.conditions.unit_detected", function()
 	describe("rising and falling", function()
 		it("activates on the rise", function()
 			local context, fired = newContext()
-			local t, triggerID = trigger({ unitDefName = "armpw" }), freshTriggerID()
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 			assert.are.equal(0, fired())
 
 			seeUnit(unitID)
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 			assert.are.equal(1, fired())
 		end)
 
 		-- The fall belongs to UnitUndetected. This trigger must stay silent through it.
 		it("does not activate on the fall", function()
 			local context, fired = newContext()
-			local t, triggerID = trigger({ unitDefName = "armpw" }), freshTriggerID()
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(1, fired())
 		end)
@@ -296,13 +296,13 @@ describe("mission_api.conditions.unit_detected", function()
 	describe("activation counts", function()
 		it("adds nothing for updates that change no level", function()
 			local context, fired = newContext()
-			local t, triggerID = trigger({ unitDefName = "armpw" }), freshTriggerID()
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 			seeUnit(unitID)
 
-			update(t, triggerID, context, { unitID })
-			update(t, triggerID, context, { unitID })
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
+			update(condition, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(1, fired())
 		end)
@@ -312,7 +312,7 @@ describe("mission_api.conditions.unit_detected", function()
 			local first, second = freshUnitID(), freshUnitID()
 			seeUnit(first)
 			seeUnit(second)
-			update(trigger({ unitDefName = "armpw" }), freshTriggerID(), context, { first, second })
+			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { first, second })
 			assert.are.equal(2, fired())
 		end)
 
@@ -326,7 +326,7 @@ describe("mission_api.conditions.unit_detected", function()
 			end
 			seeUnit(matching)
 			seeUnit(other)
-			update(trigger({ unitDefName = "armpw" }), freshTriggerID(), context, { matching, other })
+			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { matching, other })
 			assert.are.equal(1, fired())
 		end)
 	end)
@@ -350,8 +350,9 @@ describe("mission_api.conditions.unit_detected", function()
 				local context, fired = newContext()
 				local unitID = freshUnitID()
 				level.reach(unitID)
-				local t = trigger({ unitDefName = "armpw", sensorTypes = sensorTypes })
-				update(t, freshTriggerID(), context, { unitID })
+				local condition =
+					buildCondition({ includeUnit = { unitDefName = { [1] = true } }, sensorTypes = sensorTypes })
+				update(condition, context, { unitID })
 				if fired() > 0 then
 					activating[#activating + 1] = level.name
 				end
@@ -406,31 +407,31 @@ describe("mission_api.conditions.unit_detected", function()
 			local unitID = freshUnitID()
 			radarUnit(unitID)
 			seeUnit(unitID) -- radar and vision reporting in the same frame
-			update(trigger({ unitDefName = "armpw" }), freshTriggerID(), context, { unitID })
+			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { unitID })
 			assert.are.equal(1, fired())
 		end)
 
 		it("activates once for a unit that stays detected across updates", function()
 			local context, fired = newContext()
-			local t, triggerID = trigger({ unitDefName = "armpw" }), freshTriggerID()
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 			seeUnit(unitID)
 
 			for _ = 1, 10 do
-				update(t, triggerID, context, { unitID })
+				update(condition, context, { unitID })
 			end
 			assert.are.equal(1, fired())
 		end)
 
 		it("activates once for a unit climbing from radar into vision", function()
 			local context, fired = newContext()
-			local t, triggerID = trigger({ unitDefName = "armpw" }), freshTriggerID()
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			radarUnit(unitID)
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 			seeUnit(unitID)
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(1, fired())
 		end)
@@ -442,16 +443,15 @@ describe("mission_api.conditions.unit_detected", function()
 	describe("a repeating trigger", function()
 		it("activates again for each new rise", function()
 			local context, fired = newContext()
-			local t = trigger({ unitDefName = "armpw" }, { repeating = true })
-			local triggerID = freshTriggerID()
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } }, { repeating = true })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 			seeUnit(unitID)
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(2, fired())
 		end)
@@ -460,16 +460,16 @@ describe("mission_api.conditions.unit_detected", function()
 	describe("a destroyed unit", function()
 		it("drops its latch without activating, and can be detected again", function()
 			local context, fired = newContext()
-			local t, triggerID = trigger({ unitDefName = "armpw" }), freshTriggerID()
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, triggerID, context, { unitID })
-			onDestroyed(t, triggerID, context, unitID)
+			update(condition, context, { unitID })
+			onDestroyed(condition, context, unitID)
 			assert.are.equal(1, fired())
 
 			-- Rearmed: the same level now reads as a rise rather than as no change.
-			update(t, triggerID, context, { unitID })
+			update(condition, context, { unitID })
 			assert.are.equal(2, fired())
 		end)
 	end)

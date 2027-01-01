@@ -19,40 +19,38 @@ local unitExists = MissionSpecEnv.include(env, "luarules/mission_api/conditions/
 local onMetaUnitAdded = unitExists.callins.MetaUnitAdded
 
 describe("mission_api.conditions.unit_exists", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
-		local context = ConditionContextBuilder.new():Build()
+		local context = ConditionContextBuilder.new():WithEnv(env):Build()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
-	it("declares its type and parameters, requiring unitDefName", function()
+	it("declares its type and parameters, requiring includeUnit", function()
 		assert.are.equal("UnitExists", unitExists.type)
-		assert.are.equal("unitDefName", unitExists.parameters[1].name)
+		assert.are.equal("includeUnit", unitExists.parameters[1].name)
 		assert.is_true(unitExists.parameters[1].required)
-		assert.are.equal("teamName", unitExists.parameters[2].name)
+		assert.are.equal("excludeUnit", unitExists.parameters[2].name)
 		assert.is_falsy(unitExists.parameters[2].required)
 	end)
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		onMetaUnitAdded(trigger({ unitDefName = "corfast" }), triggerID, context, 100, 1, 0) -- unitDefID 1 = armpw
+		onMetaUnitAdded(condition({ includeUnit = { unitDefName = { [2] = true } } }), context, 100, 1, 0) -- unitDefID 1 = armpw
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName", function()
 		local context, fired = newContext()
-		onMetaUnitAdded(trigger({ unitDefName = "armpw", teamName = 5 }), triggerID, context, 100, 1, 0)
+		onMetaUnitAdded(condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 5 } }), context, 100, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires for a matching unit", function()
 		local context, fired = newContext()
-		onMetaUnitAdded(trigger({ unitDefName = "armpw", teamName = 0 }), triggerID, context, 100, 1, 0)
+		onMetaUnitAdded(condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 100, 1, 0)
 		assert.are.equal(1, fired())
 	end)
 end)
