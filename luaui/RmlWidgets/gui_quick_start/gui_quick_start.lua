@@ -11,7 +11,7 @@ function widget:GetInfo()
 		author = "SethDGamre",
 		date = "2025-07",
 		license = "GNU GPL, v2 or later",
-		layer = 2, --after pregame_build
+		layer = 2, -- after Pregame builder selection
 		enabled = true,
 	}
 end
@@ -47,7 +47,7 @@ local wgGridMenu
 ---@type any
 local wgTopbar
 ---@type any
-local wgPregameBuild
+local wgPregameQueue
 ---@type any
 local wgPregameUI
 ---@type any
@@ -156,10 +156,6 @@ local function updateSpawnPositions(spawnPositions)
 	end
 
 	externalSpawnPositionsChanged = true
-
-	if WG["pregame-build"] and WG["pregame-build"].forceRefresh then
-		WG["pregame-build"].forceRefresh()
-	end
 end
 
 local function getCachedGameRules()
@@ -342,21 +338,20 @@ local function isWithinBuildRange(commanderX, commanderZ, buildX, buildZ, instan
 	)
 end
 
+local function getCommanderPosition()
+	if wgPregameQueue then
+		local x, z, defID = wgPregameQueue.getStart()
+		if defID then
+			return x, z, defID
+		end
+	end
+	return 0, 0
+end
+
 local function updateTraversabilityGrid()
 	local myTeamID = spGetMyTeamID()
-	if not myTeamID then
-		return false
-	end
-
-	local startDefID = Spring.GetTeamRulesParam(myTeamID, "startUnit")
+	local commanderX, commanderZ, startDefID = getCommanderPosition()
 	if not startDefID then
-		return false
-	end
-
-	local commanderX, commanderY, commanderZ = Spring.GetTeamStartPosition(myTeamID)
-	-- Returns 0, 0, 0 when none chosen (was -100, -100, -100 previously)
-	local startChosen = (commanderX ~= 0) or (commanderY ~= 0) or (commanderZ ~= 0)
-	if not startChosen then
 		if overlapLinesDisplayList then
 			gl.DeleteList(overlapLinesDisplayList)
 			overlapLinesDisplayList = nil
@@ -636,14 +631,8 @@ local function populatePreloadedBuildQueue(commanderPositionChanged)
 		return false
 	end
 
-	local myTeamID = spGetMyTeamID()
-	if not myTeamID or not wgPregameBuild or not wgPregameBuild.setBuildQueue then
-		return false
-	end
-
-	local commanderX, commanderY, commanderZ = Spring.GetTeamStartPosition(myTeamID)
-	local startChosen = (commanderX ~= 0) or (commanderY ~= 0) or (commanderZ ~= 0)
-	if not startChosen then
+	local commanderX, commanderZ, startDefID = getCommanderPosition()
+	if not startDefID then
 		lastPreloadedCommanderX = nil
 		lastPreloadedCommanderZ = nil
 		return false
@@ -656,18 +645,10 @@ local function populatePreloadedBuildQueue(commanderPositionChanged)
 		return false
 	end
 
-	local startDefID = Spring.GetTeamRulesParam(myTeamID, "startUnit")
-	if not startDefID then
-		return false
-	end
-
-	local currentBuildQueue = wgPregameBuild.getBuildQueue and wgPregameBuild.getBuildQueue() or {}
+	local currentBuildQueue = wgPregameQueue.getBuildQueue and wgPregameQueue.getBuildQueue() or {}
 	local playerBuildQueue = getPlayerBuildQueue(currentBuildQueue)
 	local buildQueue = createPreloadedBuildQueue(startDefID, commanderX, commanderZ, playerBuildQueue)
-	wgPregameBuild.setBuildQueue(buildQueue)
-	if wgPregameBuild.forceRefresh then
-		wgPregameBuild.forceRefresh()
-	end
+	wgPregameQueue.setSuggestions(buildQueue)
 	lastPreloadedCommanderX = commanderX
 	lastPreloadedCommanderZ = commanderZ
 	return true
@@ -745,20 +726,14 @@ local function calculateBudgetForItem(unitDefID, gameRules, shouldApplyDiscount,
 	return calculateBudgetWithDiscount(unitDefID, gameRules.factoryDiscountAmount, shouldApplyDiscount, isFirstFactory)
 end
 
-local function getCommanderPosition(myTeamID)
-	local commanderX, commanderY, commanderZ = Spring.GetTeamStartPosition(myTeamID)
-	return commanderX or 0, commanderZ or 0
-end
-
 local function computeProjectedUsage()
-	local myTeamID = spGetMyTeamID()
 	local gameRules = getCachedGameRules()
 	local pregame = wgGetBuildQueueFunc and wgGetBuildQueueFunc() or {}
 	local pregameUnitSelected = wgGetPregameUnitSelectedFunc and wgGetPregameUnitSelectedFunc() or -1
 
 	local budgetUsed = 0
 	local firstFactoryPlaced = false
-	local commanderX, commanderZ = getCommanderPosition(myTeamID)
+	local commanderX, commanderZ = getCommanderPosition()
 
 	if pregame and #pregame > 0 then
 		for i = 1, #pregame do
@@ -881,12 +856,11 @@ local function updateUnitCostOverride(unitDefID, unitDef, gameRules, factoryAlre
 end
 
 local function updateAllCostOverrides(force)
-	local myTeamID = spGetMyTeamID()
 	local gameRules = getCachedGameRules()
-	local buildQueue = wgPregameBuild and wgPregameBuild.getBuildQueue and wgPregameBuild.getBuildQueue() or {}
+	local buildQueue = wgPregameQueue and wgPregameQueue.getBuildQueue and wgPregameQueue.getBuildQueue() or {}
 
 	local factoryAlreadyPlaced = false
-	local commanderX, commanderZ = getCommanderPosition(myTeamID)
+	local commanderX, commanderZ = getCommanderPosition()
 
 	for i = 1, #buildQueue do
 		local queueItem = buildQueue[i]
@@ -930,7 +904,7 @@ local function updateDataModel(forceUpdate)
 		return
 	end
 
-	local buildQueue = wgPregameBuild and wgPregameBuild.getBuildQueue and wgPregameBuild.getBuildQueue() or {}
+	local buildQueue = wgPregameQueue and wgPregameQueue.getBuildQueue and wgPregameQueue.getBuildQueue() or {}
 	local currentQueueLength = #buildQueue
 	local currentTime = os.clock()
 
@@ -1038,7 +1012,6 @@ local function updateDataModel(forceUpdate)
 end
 
 local function getBuildQueueSpawnStatus(buildQueue, selectedBuildData)
-	local myTeamID = spGetMyTeamID()
 	local gameRules = getCachedGameRules()
 	local spawnResults = {
 		queueSpawned = {},
@@ -1047,7 +1020,7 @@ local function getBuildQueueSpawnStatus(buildQueue, selectedBuildData)
 
 	local remainingBudget = gameRules.budgetTotal
 	local firstFactoryPlaced = false
-	local commanderX, commanderZ = getCommanderPosition(myTeamID)
+	local commanderX, commanderZ = getCommanderPosition()
 
 	if buildQueue and #buildQueue > 0 then
 		for i = 1, #buildQueue do
@@ -1103,7 +1076,7 @@ local function setAutoGenerateSuggestions(enabled)
 	Spring.SetConfigInt(AUTO_GENERATE_SUGGESTIONS_CONFIG, autoGenerateSuggestions and 1 or 0)
 	lastPreloadedCommanderX = nil
 	lastPreloadedCommanderZ = nil
-	if not wgPregameBuild or not wgPregameBuild.setBuildQueue then
+	if not wgPregameQueue or not wgPregameQueue.setSuggestions then
 		return
 	end
 	if autoGenerateSuggestions then
@@ -1115,11 +1088,7 @@ local function setAutoGenerateSuggestions(enabled)
 		end
 		return
 	end
-	local currentBuildQueue = wgPregameBuild.getBuildQueue and wgPregameBuild.getBuildQueue() or {}
-	wgPregameBuild.setBuildQueue(getPlayerBuildQueue(currentBuildQueue))
-	if wgPregameBuild.forceRefresh then
-		wgPregameBuild.forceRefresh()
-	end
+	wgPregameQueue.setSuggestions({})
 	updateDataModel(true)
 end
 
@@ -1151,13 +1120,14 @@ function widget:Initialize()
 	wgBuildMenu = WG.buildmenu
 	wgGridMenu = WG.gridmenu
 	wgTopbar = WG.topbar
-	wgPregameBuild = WG["pregame-build"]
+	wgPregameQueue = WG.pregameQueue
 	wgPregameUI = WG.pregameui
 	wgPregameUIDraft = WG.pregameui_draft
-	wgGetBuildQueueFunc = wgPregameBuild and wgPregameBuild.getBuildQueue
-	wgGetBuildPositionsFunc = wgPregameBuild and wgPregameBuild.getBuildPositions
+	wgGetBuildQueueFunc = wgPregameQueue and wgPregameQueue.getBuildQueue
+	wgGetBuildPositionsFunc = wgPregameQueue and wgPregameQueue.getBuildPositions
 	wgGetPregameUnitSelectedFunc = function()
-		return WG["pregame-unit-selected"] or -1
+		local _, cmd = Spring.GetActiveCommand()
+		return cmd and cmd < 0 and -cmd or -1
 	end
 
 	updateUIElementText(document, "qs-budget-header", spI18N("ui.quickStart.preGameResources"))

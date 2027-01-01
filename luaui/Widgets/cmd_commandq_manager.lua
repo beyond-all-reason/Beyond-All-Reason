@@ -24,7 +24,6 @@ local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 local spGetUnitCommandCount = Spring.GetUnitCommandCount
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetUnitCommands = Spring.GetUnitCommands
-local spGetGameFrame = Spring.GetGameFrame
 
 local CMDREPAIR = CMD.REPAIR
 local CMDRECLAIM = CMD.RECLAIM
@@ -57,34 +56,23 @@ end
 
 -- Main functions
 function SkipCurrentCommand()
-	ProcessSelectedUnits(function(id, force)
-		if force then
-			RemoveCommand(nil, 1, nil)
-		else
-			RemoveCommand(id, 1, spGetUnitCommandCount(id))
-		end
+	ProcessSelectedUnits(function(id)
+		RemoveCommand(id, 1, spGetUnitCommandCount(id))
 	end)
 	return true
 end
 
 function CancelLastCommand()
-	ProcessSelectedUnits(function(id, force)
-		if force then
-			RemoveCommand(nil, #WG["pregame-build"].getBuildQueue(), nil)
-		else
-			local commandQueueSize = spGetUnitCommandCount(id)
-			if not commandQueueSize or commandQueueSize < 1 then
-				return
-			end
-			RemoveCommand(id, commandQueueSize, commandQueueSize)
-		end
+	ProcessSelectedUnits(function(id)
+		local commandQueueSize = spGetUnitCommandCount(id)
+		RemoveCommand(id, commandQueueSize, commandQueueSize)
 	end)
 	return true
 end
 
 -- Helper functions
 function RemoveCommand(unitID, cmdIndex, commandQueueSize)
-	if spGetGameFrame() > 0 then
+	if commandQueueSize and commandQueueSize > 0 then
 		local cmdID, cmdOptions, cmdTag, _, cmdParam2, _, _, cmdParam5 = spGetUnitCurrentCommand(unitID, cmdIndex)
 		local commandDeleted = false
 		if cmdID == CMDCAPTURE or (areaTargetCmds[cmdID] and cmdParam2) then -- second param means it is an area order
@@ -133,28 +121,13 @@ function RemoveCommand(unitID, cmdIndex, commandQueueSize)
 		if commandQueueSize == 1 then
 			spGiveOrderToUnit(unitID, CMD.STOP, {}, 0)
 		end
-	else
-		if WG["pregame-build"] then
-			local buildQueue = WG["pregame-build"].getBuildQueue()
-			local newQueue = {}
-			for k, item in ipairs(buildQueue) do
-				if k ~= cmdIndex then
-					newQueue[#newQueue + 1] = item
-				end
-			end
-			WG["pregame-build"].setBuildQueue(newQueue)
-		end
 	end
 end
 
 function ProcessSelectedUnits(processCommandFunc)
 	local selectedUnits = spGetSelectedUnits()
-	if spGetGameFrame() > 0 then
-		for i = 1, #selectedUnits do
-			local id = selectedUnits[i]
-			processCommandFunc(id)
-		end
-	else
-		processCommandFunc(nil, true)
+	for i = 1, #selectedUnits do
+		local id = selectedUnits[i]
+		processCommandFunc(id)
 	end
 end

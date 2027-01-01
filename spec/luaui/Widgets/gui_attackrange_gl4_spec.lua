@@ -70,6 +70,7 @@ describe("luaui.Widgets.gui_attackrange_gl4", function()
 				GetLocalAllyTeamID = function()
 					return allyTeamID
 				end,
+				GetUnitRulesParam = function() end,
 				GetUnitDefID = function(unitID)
 					return unitID >= 2000 and SWITCHABLE_MOBILE or unitID >= 1000 and SWITCHABLE or TURRET
 				end,

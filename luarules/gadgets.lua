@@ -743,6 +743,21 @@ function gadgetHandler:LoadGadget(filename, overridevfsmode)
 	return gadget
 end
 
+-- Spring calls UnitCreated inside CreateUnit. Mark the matching builder there,
+-- before any gameplay gadget can see it. Synced LuaRules runs before unsynced.
+local creating ---@type {def: UnitDefID, team: TeamID, id: UnitID?}?
+local pregameUnits = {}
+local function createPregameUnit(_, def, team, id)
+	assert(Spring.GetGameFrame() <= 0 and not creating)
+	creating = { def = def, team = team, id = id }
+	local ok, result = pcall(Spring.CreateUnit, def, 0, 0, 0, 0, team, false, false, id)
+	creating = nil
+	if not ok then
+		error(result, 0)
+	end
+	return result
+end
+
 function gadgetHandler:NewGadget()
 	local gadget = {}
 	-- load the system calls into the gadget table
@@ -771,6 +786,7 @@ function gadgetHandler:NewGadget()
 	gh.RemoveGadget = function(_)
 		self:RemoveGadget(gadget)
 	end
+	gh.CreatePregameUnit = createPregameUnit
 	gh.GetViewSizes = function(_)
 		return self:GetViewSizes()
 	end
@@ -2174,6 +2190,24 @@ end
 --
 
 function gadgetHandler:UnitCreated(unitID, unitDefID, unitTeam, builderID)
+	if
+		creating
+		and creating.def == unitDefID
+		and creating.team == unitTeam
+		and (not creating.id or creating.id == unitID)
+	then
+		creating = nil
+		Spring.SetUnitRulesParam(unitID, "pregame_proxy", 1, { public = true })
+		pregameUnits[unitID] = true
+		return
+	elseif
+		not isSyncedCode
+		and Spring.GetGameFrame() <= 0
+		and Spring.GetUnitRulesParam(unitID, "pregame_proxy") == 1
+	then
+		pregameUnits[unitID] = true
+		return
+	end
 	tracyZoneBeginN("G:UnitCreated")
 	self:MetaUnitAdded(unitID, unitDefID, unitTeam)
 
@@ -2189,6 +2223,9 @@ function gadgetHandler:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 end
 
 function gadgetHandler:UnitFinished(unitID, unitDefID, unitTeam)
+	if pregameUnits[unitID] then
+		return
+	end
 	tracyZoneBeginN("G:UnitFinished")
 	for _, g in ipairs(self.UnitFinishedList) do
 		tracyZoneBeginN(g._tracyUnitFinishedName)
@@ -2221,6 +2258,11 @@ function gadgetHandler:UnitStunned(unitID, unitDefID, unitTeam, stunned)
 end
 
 function gadgetHandler:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+	if pregameUnits[unitID] then
+		pregameUnits[unitID] = nil
+		markIdle(unitID)
+		return
+	end
 	tracyZoneBeginN("G:UnitDestroyed")
 	self:MetaUnitRemoved(unitID, unitDefID, unitTeam)
 	local list = self.UnitDestroyedList ---@type table[]

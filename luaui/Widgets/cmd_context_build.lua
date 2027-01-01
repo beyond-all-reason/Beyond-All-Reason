@@ -17,16 +17,12 @@ function widget:GetInfo()
 	}
 end
 
-local unitBlocking = require("common/unitBlocking")
 
 -- Localized functions for performance
 local tableInsert = table.insert
 
 -- Localized Spring API for performance
 local spGetGameFrame = Spring.GetGameFrame
-local isSpec = nil
-
-local isPregame = spGetGameFrame() == 0 and not isSpec
 
 local uDefNames = UnitDefNames
 
@@ -144,36 +140,9 @@ function widget:PlayerChanged(playerID)
 	maybeRemoveSelf()
 end
 
-local function setPreGamestartDefID(uDefID)
-	if WG["pregame-build"] and WG["pregame-build"].setPreGamestartDefID then
-		WG["pregame-build"].setPreGamestartDefID(uDefID)
-	end
-end
-
--- returns true if the given unitDefID can be built by the pregame start unit
-local function canSelectPreGameDef(uDefID)
-	local myTeamID = Spring.GetLocalTeamID()
-	local startDefID = Spring.GetTeamRulesParam(myTeamID, "startUnit")
-	if not startDefID or not UnitDefs[startDefID] or not UnitDefs[startDefID].buildOptions then
-		return false
-	end
-	for _, opt in ipairs(UnitDefs[startDefID].buildOptions) do
-		if opt == uDefID then
-			return not unitBlocking.isUnitBlocked(myTeamID, uDefID, startDefID)
-		end
-	end
-	return false
-end
-
 -- returns the unitDefID of the selected building, or false if there is no selected building
 local function isBuilding()
-	local _, cmdID
-	if isPregame and WG["pregame-build"] and WG["pregame-build"].getPreGameDefID then
-		cmdID = WG["pregame-build"].getPreGameDefID()
-		cmdID = cmdID and -cmdID or 0 --invert to get the correct negative value
-	else
-		_, cmdID = GetActiveCommand()
-	end
+	local _, cmdID = GetActiveCommand()
 
 	if cmdID and cmdID < 0 then
 		return -cmdID
@@ -204,7 +173,7 @@ function widget:KeyPress(key, _mods, _isRepeat, _label, _unicode, _scanCode, act
 		cycleKey = nil
 	end
 
-	if isPregame or not actions or #actions < 2 or not hasBuildAction(actions) then
+	if not actions or #actions < 2 or not hasBuildAction(actions) then
 		return false
 	end
 
@@ -274,13 +243,7 @@ function widget:DrawWorld()
 	-- Water level is always 0, but there's minor inaccuracy in the chain, so fuzz it a bit
 	local isOverWater = y < 0.01
 	if isOverWater == isGround then
-		if isPregame then
-			-- Only change the pregame selection if the start unit can build the alternative
-			if canSelectPreGameDef(alt) then
-				setPreGamestartDefID(alt)
-				return
-			end
-		elseif SetActiveCommand("buildunit_" .. unitName[alt]) then
+		if SetActiveCommand("buildunit_" .. unitName[alt]) then
 			return
 		end
 	end
@@ -293,7 +256,6 @@ function widget:DrawWorld()
 end
 
 function widget:GameStart()
-	isPregame = false
 	maybeRemoveSelf()
 end
 

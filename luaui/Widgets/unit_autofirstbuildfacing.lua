@@ -76,20 +76,16 @@ end
 -- Where the building being placed is faced from: the start position in pregame, later the units' center.
 -- nil while no building is being placed, or that place is not known yet
 local function getFirstBuildOrigin()
+	local _, cmd = Spring.GetActiveCommand()
+	if not cmd or cmd >= 0 then
+		return
+	end
 	if Spring.GetGameFrame() <= 0 then
-		local pregameBuild = WG["pregame-build"]
-		if pregameBuild and pregameBuild.getPreGameDefID and pregameBuild.getPreGameDefID() then
-			local startX, _, startZ = Spring.GetTeamStartPosition(spGetMyTeamID())
-			-- 0, 0 when none is chosen
-			if startX and (startX ~= 0 or startZ ~= 0) then
-				return startX, startZ
-			end
+		if WG.pregameQueue then
+			return WG.pregameQueue.getStart()
 		end
 	elseif n > 0 then
-		local _, cmd = Spring.GetActiveCommand()
-		if cmd and cmd < 0 then
-			return x, z
-		end
+		return x, z
 	end
 end
 

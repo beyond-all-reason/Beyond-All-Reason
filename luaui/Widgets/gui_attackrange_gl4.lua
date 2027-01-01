@@ -757,6 +757,11 @@ local function AddSelectedUnit(unitID, mouseover, newRange)
 		return
 	end
 
+	local isPregameBuilder = Spring.GetUnitRulesParam(unitID, "pregame_proxy") == 1
+	if isPregameBuilder and Spring.GetUnitRulesParam(unitID, "pregame_placed") ~= 1 then
+		return
+	end
+
 	--- if unittype is toggled off we don't proceed at all
 	local currentUnitName = unitName[unitDefID]
 	local alliedUnit = (spGetUnitAllyTeam(unitID) == myAllyTeam)
@@ -883,6 +888,9 @@ local function AddSelectedUnit(unitID, mouseover, newRange)
 			ringParams[1] = newRange[j]
 		else
 			ringParams = unitDefRings[unitDefID].rings[j]
+		end
+		if isPregameBuilder and weaponType ~= 2 then
+			drawIt = false
 		end
 		if drawIt and ringParams[1] > 0 then
 			local weaponID = j
@@ -1336,6 +1344,13 @@ local updateTick = 0 -- spreads the polls below over Updates, sim frames stand s
 function widget:Update(dt)
 	if updateSelection then
 		UpdateSelectedUnits()
+	end
+	if gameFrame == 0 then
+		for unitID in pairs(selUnits) do
+			if not selections[unitID] and Spring.GetUnitRulesParam(unitID, "pregame_placed") == 1 then
+				AddSelectedUnit(unitID)
+			end
+		end
 	end
 	updateTick = (updateTick + 1) % 3
 

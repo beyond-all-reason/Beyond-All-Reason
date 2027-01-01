@@ -965,18 +965,9 @@ local function isClassShown(allyState, weaponType)
 	return buttonConfig[allyState][weaponType] or (allyState == "ally" and buildDrawOverride[weaponType])
 end
 
--- The unitDefID being placed right now, or nil. Before the game starts builds are queued through the pregame build
--- widget instead of an active command; it keeps its picked unit after the start.
 local function getPlacedUnitDefID()
 	local cmdID = select(2, Spring.GetActiveCommand())
-	if cmdID then
-		return cmdID < 0 and -cmdID or nil
-	end
-	if Spring.GetGameFrame() > 0 then
-		return nil
-	end
-	local pregameBuild = WG["pregame-build"]
-	return pregameBuild and pregameBuild.getPreGameDefID and pregameBuild.getPreGameDefID()
+	return cmdID and cmdID < 0 and -cmdID or nil
 end
 
 -- Stands in for the turret height of a unit type until one has been seen

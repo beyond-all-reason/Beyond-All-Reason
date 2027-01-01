@@ -12481,9 +12481,10 @@ local function DrawCommandQueuesOverlay(cachedSelectedUnits)
 				if ux then
 					local firstWP = cached[1]
 
-					-- Always draw unit → first waypoint (unique per unit position)
-					local firstColor = cmdColors[firstWP[3]] or cmdColors.unknown
-					GL4AddNormLine(ux, uz, firstWP[1], firstWP[2], firstColor[1], firstColor[2], firstColor[3], 0.8)
+					if Spring.GetGameFrame() > 0 or Spring.GetUnitRulesParam(uID, "pregame_placed") ~= 0 then
+						local firstColor = cmdColors[firstWP[3]] or cmdColors.unknown
+						GL4AddNormLine(ux, uz, firstWP[1], firstWP[2], firstColor[1], firstColor[2], firstColor[3], 0.8)
+					end
 
 					-- Full chain: only for first N units (rest is visual overlap).
 					-- Per-segment dedup ensures shared segments draw only once.

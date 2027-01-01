@@ -472,7 +472,6 @@ else -- UNSYNCED
 	local gameStartTime = 0
 	local isIdle = true
 	local updateRefreshTime = 1 --in seconds
-	local initialQueueTime
 	local mx, my = GetMouseState()
 	local authToken = SYNCED.authTokenIdle
 	local warningGiven = false
@@ -490,12 +489,26 @@ else -- UNSYNCED
 		unitBuildSpeedTime[unitDefID] = unitDef.buildTime / unitDef.buildSpeed
 	end
 
-	local function onInitialQueueTime(_, _, words)
-		initialQueueTime = tonumber(words[1])
-		if initialQueueTime then
-			initialQueueTime = min(initialQueueTime, maxInitialQueueSlack)
+	local function getInitialQueueTime()
+		local unitID = Spring.GetTeamRulesParam(myTeamID, "pregameQueueTarget_" .. Spring.GetMyPlayerID()) ---@type UnitID?
+		if not unitID then
+			return
 		end
-		return true
+		local defID = GetUnitDefID(unitID)
+		if not defID then
+			return
+		end
+		local commands = Spring.GetUnitCommands(unitID, -1)
+		if not commands or #commands == 0 then
+			return
+		end
+		local buildTime = 0
+		for _, command in ipairs(commands) do
+			if command.id < 0 then
+				buildTime = buildTime + UnitDefs[-command.id].buildTime
+			end
+		end
+		return min(buildTime / UnitDefs[defID].buildSpeed, maxInitialQueueSlack)
 	end
 
 	local function notIdle()
@@ -508,6 +521,7 @@ else -- UNSYNCED
 	end
 
 	local function onGameStart()
+		local initialQueueTime = getInitialQueueTime()
 		if initialQueueTime then
 			notIdle()
 			-- allow the user to slack while initial queue is unrolling
@@ -613,7 +627,6 @@ else -- UNSYNCED
 		gadgetHandler:AddSyncAction("PlayerReturned", playerReturned)
 		gadgetHandler:AddSyncAction("StandInStarted", standInStarted)
 		gadgetHandler:AddSyncAction("TeamTaken", teamTaken)
-		gadgetHandler:AddChatAction("initialQueueTime", onInitialQueueTime)
 		notIdle()
 
 		local myPlayerID = Spring.GetMyPlayerID()
@@ -630,7 +643,6 @@ else -- UNSYNCED
 	end
 
 	function gadget:Shutdown()
-		gadgetHandler:RemoveChatAction("initialQueueTime")
 		gadgetHandler:RemoveSyncAction("OnGameStart")
 		gadgetHandler:RemoveSyncAction("TeamTaken")
 	end
