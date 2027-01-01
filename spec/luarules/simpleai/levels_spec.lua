@@ -59,15 +59,15 @@ describe("SimpleAI's levels", function()
 		nanoPerFactory = { 0, 1, 1 },
 		expand = { 0, 1, 3 },
 		defence = { 0.6, 0.35, 0.25 },
-		harvest = { 0, 1, 3 },
+		harvest = { 0, 0, 3 },
 		harvestRange = { 0, 1500, 6000 },
 		storeIncome = { 600, 400, 250 },
 		baseTurrets = { 5, 6, 8 },
 		leastTurrets = { 0, 4, 4 },
 		outposts = { 0.25, 0.5, 0.5 },
 		stockSeconds = { HUGE, HUGE, 60 },
-		bots = { 0, 2, 5 },
-		botRange = { 0, 4000, 6000 },
+		bots = { 0, 0, 5 },
+		botRange = { 0, 0, 6000 },
 		defenderBots = { 2, 3, 5 },
 		front = { 0.4, 0.5, 0.6 },
 		cover = { 0, 1.5, 1.5 },
@@ -169,7 +169,7 @@ describe("SimpleAI's levels", function()
 	end)
 
 	it("give a SimpleDefenderAI more turrets, its own number of bots, no wrecks and nobody that only sees", function()
-		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
+		for name, harvest in pairs({ easy = 0, normal = 0, hard = 3 }) do
 			local ai = loadTeam("SimpleDefenderAI", name)
 			local mend = name == "hard" and 0.7 or 0.35
 			local own = { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend, menders = 0, mobileRadars = 0 }
@@ -192,7 +192,7 @@ describe("SimpleAI's levels", function()
 	end)
 
 	it("let a SimpleConstructorAI harvest like any other team of its level", function()
-		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
+		for name, harvest in pairs({ easy = 0, normal = 0, hard = 3 }) do
 			local ai = loadTeam("SimpleConstructorAI", name)
 			assert.are.equal(harvest, ai.levelOf[1].harvest)
 			assert.are.equal(harvest > 0, ai.harvesting)

@@ -39,7 +39,7 @@ return function(ai)
 		-- Frames until a lost scout is replaced, math.huge = no scout at all.
 		scout = { easy = math.huge, normal = 10800, hard = 5400 },
 		-- Constructors that reclaim wrecks at once, 0 = none, and how far from the base.
-		harvest = { easy = 0, normal = 1, hard = 3 },
+		harvest = { easy = 0, normal = 0, hard = 3 },
 		harvestRange = { easy = 0, normal = 1500, hard = 6000 },
 		-- Energy per second from which on it wants one energy storage, math.huge = never.
 		storeIncome = { easy = 600, normal = 400, hard = 250 },
@@ -51,8 +51,8 @@ return function(ai)
 		-- Metal in stock above half of the storage counts as income, spread over so many seconds, math.huge = none.
 		stockSeconds = { easy = math.huge, normal = math.huge, hard = 60 },
 		-- Resurrection bots at most, and how far from the base they go for wrecks, 0 = they only repair.
-		bots = { easy = 0, normal = 2, hard = 5 },
-		botRange = { easy = 0, normal = 4000, hard = 6000 },
+		bots = { easy = 0, normal = 0, hard = 5 },
+		botRange = { easy = 0, normal = 0, hard = 6000 },
 		-- Resurrection bots at most of a SimpleDefenderAI, which only repair.
 		defenderBots = { easy = 2, normal = 3, hard = 5 },
 		-- Share of the way to the enemy up to which builders go for wrecks without cover, 1 = no line.

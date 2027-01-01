@@ -472,8 +472,8 @@ describe("SimpleAI's unit mix", function()
 		end)
 	end
 
-	it("has two resurrectors on normal and none on easy", function()
-		for level, bots in pairs({ normal = 2, easy = 0 }) do
+	it("has no resurrectors on normal and easy", function()
+		for level, bots in pairs({ normal = 0, easy = 0 }) do
 			local world = armyWorld({ level = level })
 			world.ai.FieldMetal = function()
 				return 1e6
