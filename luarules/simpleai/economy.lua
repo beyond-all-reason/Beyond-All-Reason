@@ -68,8 +68,9 @@ return function(ai)
 	}
 
 	-- For the team that its side chose to build one, see cooperation.lua: it spends on little else, so it can begin with less.
-	-- Besides the one that began it, so many builders within BASE_RANGE help.
-	local SHARED = { PAY_SECONDS = 90, HELPERS = 2 }
+	-- Besides the one that began it, so many builders within BASE_RANGE help. With the dial `techRole` it begins with still
+	-- less, as the metal of its T1 factories comes back then, and TECH_HELPERS help unless energy is low.
+	local SHARED = { PAY_SECONDS = 90, HELPERS = 2, TECH_PAY_SECONDS = 180, TECH_HELPERS = 4 }
 
 	-- Units that a factory gets at once when no more than one is left. Later ones follow what the team has by then.
 	local FACTORY_BATCH = 3
@@ -149,7 +150,7 @@ return function(ai)
 	local factoryKind, isAdvancedFactory = ai.factoryKind, ai.isAdvancedFactory
 	local metalCost, energyCost, buildValue, energyOutput = ai.metalCost, ai.energyCost, ai.buildValue, ai.energyOutput
 	local plans, BestField, ClaimField = ai.plans, ai.BestField, ai.ClaimField
-	local isWind, isAdvancedConstructor = ai.isWind, ai.isAdvancedConstructor
+	local isWind, isAdvancedConstructor, techers = ai.isWind, ai.isAdvancedConstructor, ai.techers
 	local storedJobs, converterUse, allyTeamOf, IsClosed = ai.storedJobs, ai.converterUse, ai.allyTeamOf, ai.IsClosed
 
 	local kindRanks ---@type table<string, integer> by the ground of the map, which can move at the start of the game
@@ -353,6 +354,7 @@ return function(ai)
 
 	local function IsPaidSoon(unitDefID)
 		local team, seconds = visit.team, visit.isSaving and SHARED.PAY_SECONDS or ADVANCED.PAY_SECONDS
+		seconds = visit.isSaving and techers[visit.teamID] and SHARED.TECH_PAY_SECONDS or seconds
 		return metalCost[unitDefID] <= team.metalStock + seconds * team.metalIncome
 			and energyCost[unitDefID] <= team.energyStock + seconds * team.energyIncome
 	end
@@ -379,6 +381,7 @@ return function(ai)
 					and buildValue[factoryDefID] <= COST_SECONDS.MOST * SpendIncome(team)
 				isUseful = (SimpleFactories[teamID][factoryDefID] or 0) == 0
 					and (mayBeAdvanced or not isAdvancedFactory[factoryDefID])
+					and (isAdvancedFactory[factoryDefID] or not techers[teamID])
 					and (isNext or isPayable)
 			end
 			isUseful = isUseful and #BuildOptions[factoryDefID].army > 0
@@ -532,6 +535,7 @@ return function(ai)
 		has.nano, has.converter, has.radar = team.nanoTurrets, 0, team.radars
 		has.turret, has.outpost = team.turretMetal - (team.outpostMetal or 0), 0
 		has.wreck, has.storage, has.metalStorage, has.mend, has.help = 0, team.energyStorages, team.metalStorages, 0, 0
+		has.recycle = 0
 		for need, amount in pairs(team.planned) do
 			has[need] = has[need] + amount
 		end
@@ -540,7 +544,6 @@ return function(ai)
 		local isPoor = factories > 1 and income < factories * level.factoryIncome
 		local isShared = visit.isSaving and AdvancedKind(teamID) ~= nil -- it does not wait until metal overflows
 		wants.factory = factories + ((factories < 1 or isShared or not isPoor and Overflows(team)) and 1 or 0)
-		wants.help = visit.unfinishedID and SHARED.HELPERS or 0
 		wants.antiAir = min(antiAirWanted[teamID], ANTI_AIR.LEAST + floor(income / ANTI_AIR.INCOME))
 		-- An advanced constructor can still replace extractors when the others find no spot. It waits for itself alone.
 		local noSpotUntil = max(team.noSpotUntil, ai.noSpotUntil[visit.unitID] or 0)
@@ -550,6 +553,8 @@ return function(ai)
 		local isShort = team.energyStock < dgunEnergy
 		local isEnergyLow = isShort or team.energyShare < ENERGY.LOW
 		visit.isEnergyLow = isEnergyLow
+		local helpers = techers[teamID] and not isEnergyLow and SHARED.TECH_HELPERS or SHARED.HELPERS
+		wants.help = visit.unfinishedID and helpers or 0
 		visit.maxEnergy = isShort and team.isEnergyFalling and dgunEnergy or math_huge
 		visit.energyTarget = ENERGY.PER_METAL * max(team.metalIncome, INCOME.LOWEST) + team.extractorEnergy
 		-- The sum of the planned ones can keep a tiny rest.
@@ -977,6 +982,9 @@ return function(ai)
 		end
 
 		ReadResources(teamID)
+		if techers[teamID] and ai.ReclaimOldFactory(unitID, unitDefID, teamID, home) then
+			return -- before all else, as the metal pays for the T2 factory
+		end
 		local team = teams[teamID]
 		team.character = team.character or random(1, 1000)
 		visit.unitID, visit.unitDefID, visit.teamID, visit.team = unitID, unitDefID, teamID, team
@@ -1109,7 +1117,7 @@ return function(ai)
 			return constructorDefID
 		end
 		sinceConstructor[unitID] = sinceLast + 1
-		if not ai.MayOrderArmy(unitTeam) then
+		if not ai.MayOrderArmy(unitTeam, unitDefID) then
 			return nil
 		end
 		local wantsAntiAir = antiAirWanted[unitTeam] > 0 and team.antiAirMetal < 0.15 * team.armyMetal
@@ -1126,11 +1134,12 @@ return function(ai)
 		if teams[unitTeam].planned.wreck > 0 then
 			EndHarvest(unitTeam)
 		end
-		if spGetFactoryCommandCount(unitID) > 1 then
+		if spGetFactoryCommandCount(unitID) > 1 or (techers[unitTeam] and ai.IsOldFactory(unitID, unitTeam)) then
 			return
 		end
 		local x, y, z = spGetUnitPosition(unitID)
-		if ai.WantsScout(unitTeam, unitDefID) then
+		local mayScout = not techers[unitTeam] or isAdvancedFactory[unitDefID]
+		if mayScout and ai.WantsScout(unitTeam, unitDefID) then
 			GiveOrderAt(unitID, -ai.scoutOf[unitDefID], x, y, z, 0, 0)
 			return
 		end

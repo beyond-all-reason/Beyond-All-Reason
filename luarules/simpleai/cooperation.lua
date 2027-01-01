@@ -1,17 +1,25 @@
 -- cooperation.lua -------------------------------------------------------------
 -- How the teams of a side get to tech level 2 together: one of them builds the factory, the others pay a share, and it gives
--- each of them a constructor. A human ally pays nothing and gets one, too. The dials `fund` and `gift` tell who takes part.
+-- each of them a constructor. Human allies and other AIs pay nothing and get one, too. The dials `fund` and `gift` tell who
+-- takes part. With the dial `techRole` that team stays one for T2 and the economy as long as it has the factory, see
+-- techer.lua. The others follow later with a factory of their own, one after the other.
 -- A team at sea, or with the dial `leadT2` one far ahead, has a plan of its own instead, in which it saves for the factory alone.
 
 ---@param ai SimpleAIContext
 return function(ai)
-	-- A side looks every LOOK_FRAMES whether the mean income of its teams pays for the factory within PAY_SECONDS. A plan
-	-- ends after MOST_FRAMES at the latest. The next one comes after PAUSE_FRAMES, or after BROKEN_FRAMES when the team that
+	-- A side looks every LOOK_FRAMES whether the mean income of its teams pays for the factory within PAY_SECONDS. With less the
+	-- team that builds it is too poor to keep what it has meanwhile. A plan ends after MOST_FRAMES, or BEGUN_FRAMES later while
+	-- the factory is under construction. The next one comes after PAUSE_FRAMES, or after BROKEN_FRAMES when the team that
 	-- builds the factory was lost, or the factory. After each one in a row that ended without a factory the pause is
 	-- FAILED_FACTOR times as long, and the team that saved in vain is left out for that much longer still.
 	local PLAN = {
 		LOOK_FRAMES = 300,
 		PAY_SECONDS = 125,
+		-- The safest team builds it: the furthest from the enemy's starts. Less than SAFE_STEP counts as equally far, and of
+		-- these one in the middle of the line and behind most allies comes first. 0 = by distance and income. When only others
+		-- are ready, the side waits up to SAFE_WAIT frames for the safest one.
+		SAFE_STEP = 1000, ---@type number
+		SAFE_WAIT = 1800,
 		TEAMS = 4, -- for each factory
 		CONSTRUCTORS = 4, -- that a team has before it builds one, besides a T1 factory whose constructors can begin it
 		NANO_TURRETS = 1,
@@ -24,6 +32,7 @@ return function(ai)
 		LEAST_ARMY = 1000,
 		LOOKED_LATELY = 3600,
 		MOST_FRAMES = 10800,
+		BEGUN_FRAMES = 3600,
 		PAUSE_FRAMES = 9000,
 		BROKEN_FRAMES = 1800,
 		FAILED_FACTOR = 2, -- 1 = each pause is the same, and nobody is left out
@@ -37,14 +46,38 @@ return function(ai)
 
 	-- A team keeps LEAST_METAL, and sends nothing where the game taxes more than MOST_TAX. It sends the ENERGY share of its
 	-- energy income while its storage is fuller than GIVER_ENERGY and that of the other emptier than TAKER_ENERGY.
-	local FUND = { LEAST_METAL = 50, MOST_TAX = 0.3, ENERGY = 0.2, GIVER_ENERGY = 0.6, TAKER_ENERGY = 0.4 }
+	-- LEAST_METAL is what an extractor costs, so its builders go on. What it could not send it owes, up to MOST_OWED, and while
+	-- it owes more than HOLD its T1 factories begin no army unit, or its stock would never rise. 0 = it owes nothing. That ends
+	-- while the armies of the side are weaker than HOLD_SHARE of the enemy units it knows, 0 = it never does. Its share is
+	-- WHILE_BUILT times as much while the factory is under construction.
+	local FUND = {
+		LEAST_METAL = 50,
+		MOST_TAX = 0.3,
+		ENERGY = 0.2,
+		GIVER_ENERGY = 0.6,
+		TAKER_ENERGY = 0.4,
+		MOST_OWED = 300,
+		HOLD = 60,
+		HOLD_SHARE = 1,
+		WHILE_BUILT = 1.4,
+	}
+	-- A team that was given a constructor builds a factory of its own once it has so many of the best extractors and its side
+	-- may begin a plan. It makes army until that is finished, and then plays like the first one. One team at a time.
+	local FOLLOW = {
+		ON = true, ---@type boolean
+		EXTRACTORS = 2,
+	}
 	local EASY_TAX, EASY_TAX_WAIT_FRAMES = 0.3, 900 -- of the mod option easytax: a given constructor cannot build that long
 
-	-- Extractors in a row for which the factories of a team wait that was given a T2 constructor, 0 = none.
-	local UPGRADES_HELD = 1
+	-- Extractors in a row for which the factories of a team wait that was given a T2 constructor, 0 = none, and of the team
+	-- that makes those.
+	local UPGRADES_HELD, TECHER_UPGRADES_HELD = 1, 2
 
-	-- A constructor for a human ally walks to its base first. It changes hands this near, or never.
-	local WALK = { NEAR = 500, FRAMES = 5400 }
+	-- A constructor for a human or for another AI walks to its base first. It changes hands this near, or never. It gets there
+	-- with orders to replace so many of the nearest T1 extractors within RANGE of that base.
+	local WALK = { NEAR = 500, FRAMES = 5400, UPGRADES = 4, RANGE = 2000 }
+	-- Who gets one first. The teams of SimpleAI come before all of these.
+	local GIFT_RANKS = { human = 1, otherAI = 2 }
 
 	---@class SimpleAIAdvancedPlan of a side, in ai.advancedPlans, or of one team, in ai.soloPlans. Its tables are by teamID.
 	---@field makers integer[] teamIDs of those that build a factory
@@ -56,6 +89,7 @@ return function(ai)
 	---@field unfinished table<integer, integer?> the factory of a maker, unitID
 	---@field given table<integer, true?> true for a team that got its constructor or could not take it
 	---@field isLead boolean? of one team that is far ahead, which gives it up when it is not ahead any more
+	---@field isFollower boolean? of one team whose side has T2 already, which goes on with its army
 
 	---@class SimpleAIGiftWalk of a constructor, in ai.giftWalks
 	---@field receiverID integer
@@ -88,17 +122,20 @@ return function(ai)
 	local SimpleExtractorDefs, metalCost, sites = ai.SimpleExtractorDefs, ai.metalCost, ai.sites
 	local advancedPlans, soloPlans, giftWalks, areaWorkEnds =
 		ai.advancedPlans, ai.soloPlans, ai.giftWalks, ai.areaWorkEnds
-	local GetAlarm, BaseOf, FitsDepth = ai.GetAlarm, ai.BaseOf, ai.FitsDepth
+	local GetAlarm, BaseOf, FitsDepth, techers = ai.GetAlarm, ai.BaseOf, ai.FitsDepth, ai.techers
 
 	-- An engine transfer asks for no tax, so it is paid here like a player's.
 	local modOptions = Spring.GetModOptions()
 	local isSharingOff = modOptions.disable_unit_sharing --[[@as boolean?]]
 	local tax = modOptions.easytax and EASY_TAX or modOptions.tax_resource_sharing_amount or 0 ---@type number
 
-	local isHuman = {} ---@type table<integer, boolean> by teamID, also of one whose player has left
+	-- By teamID, also of a human whose player has left. Nil for Gaia, raptors and scavengers.
+	local giftRank = {} ---@type table<integer, integer?>
 	for teamID in pairs(allyTeamOf) do
-		local isAI = select(4, spGetTeamInfo(teamID, false)) or (Spring.GetTeamLuaAI(teamID) or "") ~= ""
-		isHuman[teamID] = not isAI and teamID ~= Spring.GetGaiaTeamID()
+		if teamID ~= Spring.GetGaiaTeamID() and not BAR.Utilities.IsPvETeam(teamID) then
+			local isAI = select(4, spGetTeamInfo(teamID, false)) or (Spring.GetTeamLuaAI(teamID) or "") ~= ""
+			giftRank[teamID] = isAI and GIFT_RANKS.otherAI or GIFT_RANKS.human
+		end
 	end
 
 	---@param IsWanted fun(unitDefID: integer): boolean?
@@ -132,6 +169,9 @@ return function(ai)
 	local plainExtractorDefs = ListOf(SimpleExtractorDefs, function(unitDefID)
 		return SimpleExtractorDefs[unitDefID] < bestYield
 	end)
+	local bestExtractorDefs = ListOf(SimpleExtractorDefs, function(unitDefID)
+		return SimpleExtractorDefs[unitDefID] >= bestYield
+	end)
 
 	-- Of each of the two lists of plans, by allyTeamID and by teamID: the frame of the next look, and how many plans in a row
 	-- ended without a lab.
@@ -139,23 +179,26 @@ return function(ai)
 	local failures = { [advancedPlans] = {}, [soloPlans] = {} } ---@type table<table, table<integer, integer?>>
 	local given = {} ---@type table<integer, table<integer, true?>?> by allyTeamID, of its last plan
 	local leftOutUntil = {} ---@type table<integer, integer?> by teamID, frame until which it builds no lab by a plan
+	local readySince = {} ---@type table<integer, integer?> by allyTeamID, frame since which it waits for its safest team
 	-- By teamID, and by constructor: the metal spots around that base on which it can build its best extractor. A team is cut
 	-- off when no way on land leads from there to the enemy.
 	---@type table<integer, { x: number, z: number, ends: number, counts: table<integer, integer?>, isCutOff: boolean }?>
 	local spotsOf = {}
-	local wasGifted = {} ---@type table<integer, true?> by teamID of a human, one try for the whole game
+	local wasGifted = {} ---@type table<integer, true?> by teamID of a human or another AI, one try for the whole game
 	local kept = {} ---@type table<integer, integer?> by teamID, the T2 constructor that the team does not give away
 	local waitsUntil = {} ---@type table<integer, integer?> by unitID, frame until which a given constructor cannot build
 	-- By teamID, of those that were given a T2 constructor: the last upgrade that their factories wait for.
 	local upgrades = {} ---@type table<integer, { count: integer, builderID: integer?, defID: integer? }?>
+	local owed = {} ---@type table<integer, number?> by teamID, metal of its share that it did not have
+	local holdsArmy = {} ---@type table<integer, boolean?> by teamID, of those that owe too much for more T1 army
 
 	local function IsDead(teamID)
 		return select(3, spGetTeamInfo(teamID, false))
 	end
 
-	-- The game refuses units for a human team while nobody is at its controls, see cmd_idle_players.lua.
-	local function IsAway(humanID)
-		return spGetTeamRulesParam(humanID, "numActivePlayers") == 0
+	-- The game refuses units for a team while nobody is at its controls or runs its AI, see cmd_idle_players.lua.
+	local function IsAway(teamID)
+		return spGetTeamRulesParam(teamID, "numActivePlayers") == 0
 	end
 
 	local function IsPlayed(teamID) -- by SimpleAI
@@ -189,7 +232,25 @@ return function(ai)
 		return false
 	end
 
-	-- For a human any T2 factory will do.
+	local function CountFinished(teamID, defs)
+		local units, count = spGetTeamUnitsByDefs(teamID, defs), 0
+		for i = 1, #units do
+			count = count + (spGetUnitIsBeingBuilt(units[i]) and 0 or 1)
+		end
+		return count
+	end
+
+	-- Of a side on which more than one team of SimpleAI takes part.
+	local function HasPartner(teamID)
+		for _, otherID in ipairs(SimpleAITeamIDs) do
+			if otherID ~= teamID and allyTeamOf[otherID] == allyTeamOf[teamID] and TakesPart(otherID) then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- For a human or another AI any T2 factory will do.
 	function ai.HasAdvanced(teamID)
 		if #spGetTeamUnitsByDefs(teamID, advancedConstructorDefs) > 0 then
 			return true
@@ -351,7 +412,49 @@ return function(ai)
 		return strength >= times * known and ai.slotFrame - seenAt <= PLAN.LOOKED_LATELY
 	end
 
-	-- Teams with a factory of tech level 2 first, then those far from the enemy and with a high income.
+	-- Whether the side can spare the metal for a factory.
+	local function IsSideStrong(teamID)
+		return PLAN.ARMY_SHARE <= 0 or IsEnough(teamID, ai.SideStrength(teamID), PLAN.ARMY_SHARE)
+	end
+
+	-- Teams with a factory of tech level 2 first, then the safest ones, then those with a high income.
+	---@param candidates integer[] teamIDs
+	---@param highest number income of a team
+	local function SortBySafety(candidates, highest)
+		local orders, furthest = {}, 0 ---@type table<integer, number[]>, number
+		for _, teamID in ipairs(candidates) do
+			local distance, isAtEnd, guards = ai.SafetyOf(teamID)
+			furthest = max(furthest, distance)
+			orders[teamID] =
+				{ HasLab(teamID) and 0 or 1, distance, isAtEnd and 1 or 0, -guards, -OwnIncome(teamID), teamID }
+		end
+		for teamID, order in pairs(orders) do -- the order does not matter
+			local distance = order[2] --[[@as number]]
+			if PLAN.SAFE_STEP > 0 then
+				order[2] = floor((furthest - distance) / PLAN.SAFE_STEP)
+			else
+				local farness = distance / distance2d(0, 0, Game.mapSizeX, Game.mapSizeZ)
+				orders[teamID] = { order[1], -farness - OwnIncome(teamID) / highest, teamID }
+			end
+		end
+		table.sort(candidates, function(a, b)
+			return IsBefore(orders[a], orders[b])
+		end)
+	end
+
+	-- Whether a side still waits for one of its safest teams, which could build the factory but is not ready. Others are.
+	---@param candidates integer[] the safest one first
+	local function WaitsForSafest(allyTeamID, candidates, isReady, most)
+		local hasReady, hasUnready = false, false
+		for i, teamID in ipairs(candidates) do
+			hasReady = hasReady or isReady[teamID]
+			hasUnready = hasUnready or (i <= most and not isReady[teamID])
+		end
+		local since = hasReady and hasUnready and (readySince[allyTeamID] or ai.slotFrame) or nil
+		readySince[allyTeamID] = since
+		return since ~= nil and ai.slotFrame - since < PLAN.SAFE_WAIT
+	end
+
 	---@param members integer[]
 	---@return integer[] teamIDs the best ones, one for so many members
 	local function ChooseMakers(members)
@@ -361,34 +464,31 @@ return function(ai)
 			income, highest = income + OwnIncome(teamID), max(highest, OwnIncome(teamID))
 			bestRank = min(bestRank, KIND_RANKS[kind] or math.huge)
 		end
-		local payable = PLAN.PAY_SECONDS * income / #members
+		local most = max(floor(#members / PLAN.TEAMS), 1)
 
-		local makers, scores = {}, {} ---@type integer[], table<integer, number>
+		local candidates, isReady = {}, {} ---@type integer[], table<integer, boolean?>
 		for _, teamID in ipairs(members) do
 			local team, hasFactory = teams[teamID], HasLab(teamID)
 			local factoryDefID, kind = AdvancedFactoryFor(teamID)
-			local isReady = factoryDefID
+			local mayBuild = factoryDefID
 				and KIND_RANKS[kind] == bestRank
-				and metalCost[factoryDefID] <= payable
-				and team.constructors >= PLAN.CONSTRUCTORS
-				and team.nanoTurrets >= PLAN.NANO_TURRETS
 				and ai.slotFrame >= max(team.noAdvancedUntil, leftOutUntil[teamID] or 0)
 				and not HasBaseAlarm(teamID)
-			if hasFactory or isReady then
-				local base, nearest = BaseOf(teamID), math.huge ---@type SimpleAIPlace, number
-				for _, start in ipairs(ai.EnemyStarts(teamID)) do
-					nearest = min(nearest, distance2d(base.x, base.z, start.x, start.z))
-				end
-				local farness = nearest / distance2d(0, 0, Game.mapSizeX, Game.mapSizeZ)
-				scores[teamID] = (hasFactory and 10 or 0) + farness + OwnIncome(teamID) / highest
-				makers[#makers + 1] = teamID
+			if hasFactory or mayBuild then
+				candidates[#candidates + 1] = teamID
+				isReady[teamID] = hasFactory
+					or metalCost[factoryDefID] <= PLAN.PAY_SECONDS * income / #members
+						and team.constructors >= PLAN.CONSTRUCTORS
+						and team.nanoTurrets >= PLAN.NANO_TURRETS
 			end
 		end
-		table.sort(makers, function(a, b)
-			return scores[a] > scores[b] or (scores[a] == scores[b] and a < b)
-		end)
-		for i = #makers, max(floor(#members / PLAN.TEAMS), 1) + 1, -1 do
-			makers[i] = nil
+		SortBySafety(candidates, highest)
+		if #members > 1 and WaitsForSafest(allyTeamOf[members[1]], candidates, isReady, most) then
+			return {}
+		end
+		local makers = {} ---@type integer[]
+		for _, teamID in ipairs(candidates) do
+			makers[#makers + 1] = isReady[teamID] and #makers < most and teamID or nil
 		end
 		return makers
 	end
@@ -428,22 +528,51 @@ return function(ai)
 		end
 		table.sort(members)
 		local firstID = members[1] --[[@as integer]]
-		local isSafe = PLAN.ARMY_SHARE <= 0 or IsEnough(firstID, ai.SideStrength(firstID), PLAN.ARMY_SHARE)
-		local makers = isSafe and ChooseMakers(members) or {}
+		local makers = IsSideStrong(firstID) and ChooseMakers(members) or {}
 		if makers[1] then
-			given[allyTeamID] = {}
+			given[allyTeamID], readySince[allyTeamID] = {}, nil
 			advancedPlans[allyTeamID] = NewPlan(members, makers, given[allyTeamID])
 		end
 	end
 
+	-- Whether a team that has T2 constructors could build a factory of its own now.
+	---@return boolean
+	local function IsReadyToFollow(teamID)
+		local isMember = false ---@type boolean
+		if TakesPart(teamID) then
+			isMember = levelOf[teamID].techRole > 0 and teams[teamID].advancedConstructors > 0
+		end
+		if not (FOLLOW.ON and isMember) or HasLab(teamID) or not HasPartner(teamID) or IsAtSea(teamID) then
+			return false
+		end
+		return CountFinished(teamID, bestExtractorDefs) >= FOLLOW.EXTRACTORS and ChooseMakers({ teamID })[1] ~= nil
+	end
+
+	-- After the plan of the side, one at a time, and the first ready one by teamID.
+	---@return boolean
+	local function MayFollow(teamID)
+		if advancedPlans[allyTeamOf[teamID]] or not IsReadyToFollow(teamID) or not IsSideStrong(teamID) then
+			return false
+		end
+		for _, otherID in ipairs(SimpleAITeamIDs) do
+			local isAlly = otherID ~= teamID and allyTeamOf[otherID] == allyTeamOf[teamID]
+			local isBusy = soloPlans[otherID] and soloPlans[otherID].isFollower
+			if isAlly and (isBusy or (otherID < teamID and IsReadyToFollow(otherID))) then
+				return false
+			end
+		end
+		return true
+	end
+
 	local function StartSoloPlan(teamID)
 		local times, members = levelOf[teamID].leadT2, { teamID }
-		local isLead = not IsAtSea(teamID)
+		local isFollower = MayFollow(teamID)
+		local isLead = not isFollower and not IsAtSea(teamID)
 		if isLead and not (times > 0 and IsEnough(teamID, ai.ArmyStrength(teamID), times)) then
 			return
-		elseif not ai.HasAdvanced(teamID) and ChooseMakers(members)[1] then
+		elseif isFollower or (not ai.HasAdvanced(teamID) and ChooseMakers(members)[1]) then
 			soloPlans[teamID] = NewPlan(members, members, {})
-			soloPlans[teamID].isLead = isLead
+			soloPlans[teamID].isLead, soloPlans[teamID].isFollower = isLead, isFollower
 		end
 	end
 
@@ -457,7 +586,9 @@ return function(ai)
 	local function IsDone(plan)
 		for teamID, makerID in pairs(plan.makerOf) do -- the order does not matter
 			local hasOne ---@type boolean
-			if makerID == teamID then
+			if plan.isFollower then
+				hasOne = plan.saves[teamID] == false
+			elseif makerID == teamID then
 				hasOne = teams[teamID].advancedConstructors > 0
 			else
 				hasOne = plan.given[teamID] or ai.HasAdvanced(teamID)
@@ -475,6 +606,7 @@ return function(ai)
 		if not plan then
 			return
 		end
+		local mostFrames = PLAN.MOST_FRAMES + (next(plan.unfinished) and PLAN.BEGUN_FRAMES or 0)
 		for _, makerID in ipairs(plan.makers) do
 			local hasFactory = HasLab(makerID)
 			local isLost = plan.hadFactory[makerID] and not hasFactory
@@ -487,7 +619,7 @@ return function(ai)
 			if hasNoPlace then
 				NoticeNoPlace(makerID)
 			end
-			if hasNoPlace or now - plan.since >= PLAN.MOST_FRAMES then
+			if hasNoPlace or now - plan.since >= mostFrames then
 				EndLatePlan(plansOf, key)
 				return
 			end
@@ -528,14 +660,19 @@ return function(ai)
 		end
 	end
 
-	-- As much of the amount as leaves the giver `least` and fits into the storage of the other, up to its share slider.
+	-- What fits into the storage of a team, up to its share slider, with the tax for it.
+	local function RoomOf(teamID, resource)
+		local has, storage, _, _, _, slider = spGetTeamResources(teamID, resource)
+		---@cast has number
+		return max(storage * slider - has, 0) / (1 - tax)
+	end
+
+	-- As much of the amount as leaves the giver `least` and fits into the storage of the other.
 	---@return number sent without the tax
 	local function Send(fromID, toID, resource, amount, least)
 		local stock = spGetTeamResources(fromID, resource)
-		local has, storage, _, _, _, slider = spGetTeamResources(toID, resource)
 		---@cast stock number
-		---@cast has number
-		amount = min(amount, stock - least, (storage * slider - has) / (1 - tax))
+		amount = min(amount, stock - least, RoomOf(toID, resource))
 		if amount <= 0 or (tax > 0 and not spUseTeamResource(fromID, resource, tax * amount)) then
 			return 0
 		end
@@ -544,19 +681,55 @@ return function(ai)
 		return amount
 	end
 
-	-- For the time since its last turn.
-	local function Pay(teamID, makerID)
+	-- For the time since its last turn, and what it owes. That is never more than fits into the storage of the other.
+	---@param isBuilt boolean the factory is under construction
+	local function Pay(teamID, makerID, isBuilt)
 		local team, maker, seconds = teams[teamID], teams[makerID], ai.turnFrames / 30
+		local before = owed[teamID] or 0
+		owed[teamID], holdsArmy[teamID] = nil, nil
 		if tax > FUND.MOST_TAX or team.factories < 1 or HasBaseAlarm(teamID) then
 			return
 		end
-		local metal = levelOf[teamID].fund * OwnIncome(teamID) * seconds
-		maker.receivedMetal = maker.receivedMetal + Send(teamID, makerID, "metal", metal, FUND.LEAST_METAL)
+		local share = levelOf[teamID].fund * (isBuilt and FUND.WHILE_BUILT or 1)
+		local metal = min(before + share * OwnIncome(teamID) * seconds, RoomOf(makerID, "metal"))
+		local sent = Send(teamID, makerID, "metal", metal, FUND.LEAST_METAL)
+		owed[teamID] = min(metal - sent / (1 - tax), FUND.MOST_OWED)
+		if owed[teamID] > FUND.HOLD then
+			local isStrong = FUND.HOLD_SHARE <= 0
+				or ai.SideStrength(teamID) >= FUND.HOLD_SHARE * (ai.KnownMobile(teamID))
+			holdsArmy[teamID] = isStrong
+		end
+		maker.receivedMetal = maker.receivedMetal + sent
 		local stock, storage = spGetTeamResources(teamID, "energy")
 		local has, itsStorage = spGetTeamResources(makerID, "energy")
 		local least = FUND.GIVER_ENERGY * storage
 		if stock > least and has < FUND.TAKER_ENERGY * itsStorage then
 			Send(teamID, makerID, "energy", FUND.ENERGY * team.energyIncome * seconds, least)
+		end
+	end
+
+	-- Whether a team has a finished T2 factory on land that it did not build for its side.
+	local function HasFollowed(teamID)
+		local hasLab = FOLLOW.ON and TakesPart(teamID) and HasLab(teamID) and CountFinished(teamID, labDefs) > 0
+		return hasLab and HasPartner(teamID) and not IsAtSea(teamID)
+	end
+
+	-- From the start of a plan in which it builds the factory of its side on, or from the end of its own one on, for as long as
+	-- it builds or has one.
+	---@param isMaker boolean does it build the factory of the present plan
+	local function RenewTechRole(teamID, isMaker)
+		if not (isMaker or (techers[teamID] and HasLab(teamID)) or HasFollowed(teamID)) then
+			if techers[teamID] then
+				ai.LeaveTechRole(teamID)
+				upgrades[teamID] = nil
+			end
+			return
+		elseif not techers[teamID] and levelOf[teamID].techRole > 0 then
+			techers[teamID], upgrades[teamID] = true, { count = 0 }
+			ai.StopPlainArmy(teamID)
+		end
+		if techers[teamID] then
+			ai.ListOldFactories(teamID, HasLab(teamID) and not HasBaseAlarm(teamID))
 		end
 	end
 
@@ -567,16 +740,19 @@ return function(ai)
 		end
 		local plan = isMember and advancedPlans[allyTeamID] or nil ---@type any
 		local makerID = plan and plan.makerOf[teamID] ---@type any
+		RenewTechRole(teamID, makerID == teamID)
 		if makerID == teamID then
 			LookAtFactory(advancedPlans, allyTeamID, teamID)
 		elseif makerID then
-			Pay(teamID, makerID)
+			Pay(teamID, makerID, plan.unfinished[makerID] ~= nil)
+			return
 		elseif not IsDead(teamID) then
 			RenewPlan(soloPlans, teamID, StartSoloPlan)
 			if soloPlans[teamID] then
 				LookAtFactory(soloPlans, teamID, teamID)
 			end
 		end
+		owed[teamID], holdsArmy[teamID] = nil, nil
 	end
 
 	function ai.LeaveCooperation(teamID)
@@ -588,6 +764,8 @@ return function(ai)
 			plan.makerOf[teamID] = nil
 		end
 		kept[teamID], upgrades[teamID], soloPlans[teamID], spotsOf[teamID] = nil, nil, nil, nil
+		owed[teamID], holdsArmy[teamID] = nil, nil
+		ai.LeaveTechRole(teamID)
 	end
 
 	function ai.AdvancedTeamOf(teamID)
@@ -611,24 +789,28 @@ return function(ai)
 		return upgrade.builderID and spGetUnitCurrentCommand(upgrade.builderID) == -upgrade.defID
 	end
 
-	-- After UPGRADES_HELD in a row the factories go on during the next one.
+	-- After so many in a row the factories go on during the next one.
 	function ai.NoticeUpgrade(teamID, builderID, extractorDefID)
 		local upgrade = upgrades[teamID]
 		if not upgrade or (upgrade.builderID ~= builderID and IsUpgrading(upgrade)) then
 			return
 		end
-		local isHeld = upgrade.count < UPGRADES_HELD
+		local isHeld = upgrade.count < (techers[teamID] and TECHER_UPGRADES_HELD or UPGRADES_HELD)
 		upgrade.count = isHeld and upgrade.count + 1 or 0
 		upgrade.builderID, upgrade.defID = isHeld and builderID or nil, extractorDefID
 	end
 
-	function ai.MayOrderArmy(teamID)
-		if ai.SavesForAdvanced(teamID) then
+	-- With enemies at its base every factory of every team does. A team that owes its share or looks after the economy of its
+	-- side waits with the T1 army, but not with constructors.
+	function ai.MayOrderArmy(teamID, factoryDefID)
+		local solo = soloPlans[teamID]
+		if ai.SavesForAdvanced(teamID) and not (solo and solo.isFollower) then
 			return false
 		end
 		local upgrade = upgrades[teamID]
 		local isShort = upgrade and IsUpgrading(upgrade) and teams[teamID].metalStock < metalCost[upgrade.defID]
-		return not isShort or HasBaseAlarm(teamID)
+		local isHeld = (techers[teamID] or holdsArmy[teamID]) and not isAdvancedFactory[factoryDefID or 0]
+		return not (isShort or isHeld) or HasBaseAlarm(teamID)
 	end
 
 	-- Whether a T2 constructor of the team is for that ally.
@@ -643,28 +825,29 @@ return function(ai)
 			elseif soloPlans[allyID] or IsAtSea(allyID) then
 				return false
 			end
-		elseif level.gift <= 0 or not isHuman[allyID] or wasGifted[allyID] or IsDead(allyID) or IsAway(allyID) then
+		elseif level.gift <= 0 or not giftRank[allyID] or wasGifted[allyID] or IsDead(allyID) or IsAway(allyID) then
 			return false
 		end
 		return not ai.HasAdvanced(allyID)
 	end
 
-	-- The one with the most extractors to replace.
+	-- The teams of SimpleAI, then humans, then other AIs. Of these the one with the most extractors to replace.
 	function ai.NextReceiver(teamID)
 		local level = levelOf[teamID]
 		if isSharingOff or (level.fund <= 0 and level.gift <= 0) or not HasLab(teamID) then
 			return nil, 0
 		end
-		local best, most, count = nil, -1, 0 ---@type integer?, integer, integer
+		local best, bestOrder, count = nil, nil, 0 ---@type integer?, number[]?, integer
 		for unitID in pairs(giftWalks) do -- the order does not matter
 			count = count + (spGetUnitTeam(unitID) == teamID and 1 or 0)
 		end
 		for _, allyID in ipairs(Spring.GetTeamList(allyTeamOf[teamID]) or {}) do
 			if allyID ~= teamID and IsReceiver(teamID, allyID) then
 				local extractors = #spGetTeamUnitsByDefs(allyID, plainExtractorDefs)
+				local order = { IsPlayed(allyID) and 0 or giftRank[allyID], -extractors, allyID }
 				count = count + 1
-				if extractors > most or (extractors == most and allyID < best) then
-					best, most = allyID, extractors
+				if not bestOrder or IsBefore(order, bestOrder) then
+					best, bestOrder = allyID, order
 				end
 			end
 		end
@@ -685,12 +868,12 @@ return function(ai)
 		return false
 	end
 
-	-- The finished factory nearest to where the human started, or that place.
+	-- The finished factory nearest to where the ally started, or that place.
 	---@return SimpleAIPlace
-	local function HumanBase(humanID)
-		local start = BaseOf(humanID)
+	local function FactoryOf(allyID)
+		local start = BaseOf(allyID)
 		local base, least, leastID = start, math.huge, math.huge ---@type SimpleAIPlace, number, number
-		local factories = spGetTeamUnitsByDefs(humanID, factoryDefs)
+		local factories = spGetTeamUnitsByDefs(allyID, factoryDefs)
 		for i = 1, #factories do
 			local x, _, z = spGetUnitPosition(factories[i])
 			---@cast x number
@@ -702,6 +885,42 @@ return function(ai)
 			end
 		end
 		return base
+	end
+
+	-- The best one that the constructor can build at that depth.
+	---@return integer? unitDefID
+	local function BestExtractorAt(constructorDefID, x, z)
+		local height = spGetGroundHeight(x, z)
+		for _, extractorDefID in ipairs(BuildOptions[constructorDefID].extractors) do
+			local isBest = SimpleExtractorDefs[extractorDefID] >= bestYield and FitsDepth(extractorDefID, height)
+			if isBest and ai.IsAllowed(extractorDefID, constructorDefID) then
+				return extractorDefID
+			end
+		end
+	end
+
+	-- Orders for the constructor to replace the T1 extractors around the base of the ally, which then owns the new ones, see
+	-- unit_mex_upgrade_reclaimer.lua. An engine transfer between allies leaves it its orders.
+	local function OrderUpgrades(unitID, walk)
+		local unitDefID = Spring.GetUnitDefID(unitID) --[[@as integer]]
+		local places = {} ---@type any[]
+		for _, extractorID in ipairs(spGetTeamUnitsByDefs(walk.receiverID, plainExtractorDefs) or {}) do
+			local x, y, z = spGetUnitPosition(extractorID)
+			---@cast x number
+			---@cast z number
+			local distance = distance2d(x, z, walk.x, walk.z)
+			if distance <= WALK.RANGE and not spGetUnitIsBeingBuilt(extractorID) then
+				places[#places + 1] = { distance, extractorID, x = x, y = y, z = z }
+			end
+		end
+		table.sort(places, IsBefore)
+		for i = 1, min(#places, WALK.UPGRADES) do
+			local place = places[i] ---@type any
+			local extractorDefID = BestExtractorAt(unitDefID, place.x, place.z)
+			if extractorDefID then
+				ai.GiveOrderAt(unitID, -extractorDefID, place.x, place.y, place.z, 0, CMD.OPT_SHIFT)
+			end
+		end
 	end
 
 	-- Hands the constructor over once it is near. False when the walk is over and the team still has it.
@@ -716,8 +935,16 @@ return function(ai)
 		local isThere = distance2d(x, z, walk.x, walk.z) <= WALK.NEAR and not IsAway(walk.receiverID) -- else it waits there
 		if isInVain or isThere then
 			giftWalks[unitID], areaWorkEnds[unitID] = nil, nil
-			spGiveOrderToUnit(unitID, CMD_STOP, 0, 0) -- or the human gets it with its orders
-			return not isInVain and spTransferUnit(unitID, walk.receiverID, true) == true
+			spGiveOrderToUnit(unitID, CMD_STOP, 0, 0) -- or the ally gets it with the order to walk
+			if isInVain then
+				return false
+			end
+			OrderUpgrades(unitID, walk)
+			if spTransferUnit(unitID, walk.receiverID, true) then
+				return true
+			end
+			spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
+			return false
 		elseif isFree then -- at the start, and after it fled from an enemy
 			ai.GiveOrderAt(unitID, CMD_MOVE, walk.x, spGetGroundHeight(walk.x, walk.z), walk.z, nil, 0)
 			areaWorkEnds[unitID] = walk.ends -- marks the walk as work, which an enemy ends
@@ -756,7 +983,7 @@ return function(ai)
 		wasGifted[receiverID] = true
 		local x, _, z = spGetUnitPosition(unitID)
 		---@cast x number
-		local base = HumanBase(receiverID)
+		local base = FactoryOf(receiverID)
 		if not ai.IsReachable(ai.GroundOf(unitDefID), x, z, base.x, base.z) then
 			return false
 		end

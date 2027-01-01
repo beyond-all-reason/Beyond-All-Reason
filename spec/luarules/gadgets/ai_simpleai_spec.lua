@@ -17,6 +17,7 @@ local AIR_FACTORY = 29
 local CMD = { MOVE = 10, FIGHT = 16, RECLAIM = 90, REPAIR = 40, FIRE_STATE = 45, MOVE_STATE = 50, ATTACK = 20 }
 CMD.STOP, CMD.INSERT, CMD.MANUALFIRE, CMD.DGUN, CMD.REPEAT, CMD.WAIT = 0, 1, 105, 105, 115, 5
 CMD.OPT_SHIFT, CMD.OPT_CTRL, CMD.OPT_ALT, CMD.GUARD, CMD.RESURRECT = 32, 64, 128, 25, 125
+CMD.OPT_RIGHT = 16
 local WANT_CLOAK, WANTED_SPEED = 37382, 38825
 ---@type table<integer, boolean>
 local STATE_COMMANDS = { [CMD.FIRE_STATE] = true, [CMD.MOVE_STATE] = true, [CMD.REPEAT] = true }
@@ -371,6 +372,9 @@ local function loadGadget(world)
 						return world.singlePlayer
 					end,
 				},
+				IsPvETeam = function()
+					return false
+				end,
 				GetAccountID = function(playerID)
 					return world.players[playerID].accountID or -1
 				end,

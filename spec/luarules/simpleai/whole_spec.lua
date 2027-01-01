@@ -764,10 +764,16 @@ describe("SimpleAI's side as a whole", function()
 		assert.is_true(ai.isAdvancedFactory[labDefID] and ai.factoryKind[labDefID] == "land")
 		local x, z = order.params[1], order.params[3]
 		game.add(LAB_ID, { defID = labDefID, team = 0, x = x, z = z, isBeingBuilt = true, queue = 0 }, 102)
-		units[103].commands, units[103].isWorking = 0, nil
-		order = orderOf(103, 30)
-		assert.are.same({ REPAIR, LAB_ID }, { order.cmdID, order.params[1] })
+		-- Two builders and the turret for construction reclaim the T1 factory, the next one helps with the new one.
+		for unitID = 103, 105 do
+			units[unitID].commands, units[unitID].isWorking = 0, nil
+			order = orderOf(unitID, 30)
+			local expected = unitID < 105 and { 90, 100 } or { REPAIR, LAB_ID }
+			assert.are.same(expected, { order.cmdID, order.params[1] })
+		end
+		assert.are.same({ 90, 100 }, { units[101].orders[1].cmdID, units[101].orders[1].params[1] })
 		assert.are.same({ false, true }, { makesArmy(100), makesArmy(200) })
+		game.remove(100)
 		game.finish(LAB_ID)
 
 		-- Three constructors walk out of it. The first one stays, the second one is for the ally, the third one for the human.

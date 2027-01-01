@@ -230,6 +230,7 @@ end
 ---@field orders table[]? the queue, kept here
 ---@field attacker integer?
 ---@field queue integer? of a factory
+---@field buildQueue integer[]? of a factory, unitDefIDs of what it was told to build
 ---@field isWorking boolean? builds, repairs or reclaims, on nothing that a spec names
 ---@field task integer? the command it works on, such as CMD.RECLAIM or -unitDefID
 ---@field taskTarget integer? unitID, or featureID + Game.maxUnits
@@ -263,6 +264,7 @@ local CMD = {
 	REPEAT = 115,
 	RESURRECT = 125,
 	OPT_META = 4,
+	OPT_RIGHT = 16,
 	OPT_SHIFT = 32,
 	OPT_CTRL = 64,
 	OPT_ALT = 128,
@@ -470,6 +472,12 @@ local function worldFunctions(setup, game, allyTeamOf)
 		end),
 		GetFactoryCommandCount = reader("GetFactoryCommandCount", function(unit)
 			return unit.queue or 0
+		end),
+		-- What a spec lists in the field buildQueue of the factory, unitDefIDs.
+		GetFactoryCommands = reader("GetFactoryCommands", function(unit)
+			return table.map(unit.buildQueue or {}, function(unitDefID)
+				return { id = -unitDefID }, nil
+			end)
 		end),
 		IsUnitInLos = function(unitID, allyTeamID)
 			local unit = game.units[unitID]
@@ -1506,6 +1514,9 @@ function SimpleAISupport.load(setup)
 						return setup.singlePlayer or false
 					end,
 				},
+				IsPvETeam = function(teamID)
+					return table.contains({ "RaptorsAI", "ScavengersAI" }, setup.teams[teamID])
+				end,
 			},
 		},
 		CallAsTeam = callAsTeam,

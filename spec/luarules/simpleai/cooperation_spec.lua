@@ -9,7 +9,7 @@ local MEX, ADVANCED_MEX, SOLAR = SimpleAISupport.MEX, SimpleAISupport.ADVANCED_M
 local TANK, NANO_TURRET = SimpleAISupport.TANK, SimpleAISupport.NANO_TURRET
 local MOVE, REPAIR = 10, 40
 local ENEMY, Z = 1, 4096 -- all bases are on a line through the middle of the map
-local LOOK, MOST, PAUSE, BROKEN = 300, 10800, 9000, 1800
+local LOOK, MOST, BEGUN, PAUSE, BROKEN = 300, 10800, 3600, 9000, 1800
 
 -- A second kind of factories, for ships: a plain one, its constructor and an advanced one with a constructor of its own.
 local SHIPYARD, SHIP_BUILDER, SHIP_LAB, ADVANCED_SHIP_BUILDER = 61, 62, 63, 64
@@ -72,6 +72,7 @@ GANTRY_DEFS[GANTRY] = SimpleAISupport.unitDef("gantry", {
 
 ---@class SimpleAICooperationSide
 ---@field x number? of its base, 1000 by default; the enemy should have started at the same distance from the other edge
+---@field z number? of it, Z by default
 ---@field income number? of metal per second, 30 by default
 ---@field constructors integer? 4 by default, all busy
 ---@field nanoTurrets integer? 1 by default
@@ -120,7 +121,7 @@ describe("SimpleAI's way to T2", function()
 	local function load(sides, setup)
 		local units, teams, allyTeams, starts = {}, { [ENEMY] = "" }, { [ENEMY] = 1 }, {}
 		for teamID, side in pairs(sides) do
-			local x, z, first = side.x or 1000, Z, 100 * teamID
+			local x, z, first = side.x or 1000, side.z or Z, 100 * teamID
 			teams[teamID] = side.ai == nil and "SimpleAIHard" or side.ai
 			allyTeams[teamID], starts[teamID] = 0, { x = x, z = z }
 			if teams[teamID] ~= "" then
@@ -230,8 +231,18 @@ describe("SimpleAI's way to T2", function()
 
 	describe("chooses the team that builds the factory:", function()
 		for name, case in pairs({
-			["the one furthest from the enemy"] = { { [0] = { x = 1500 }, [2] = { x = 1000 }, [3] = { x = 2000 } }, 2 },
-			["the one with the highest income"] = { { [0] = {}, [2] = { income = 25 }, [3] = { income = 35 } }, 3 },
+			["the one furthest from the enemy"] = {
+				{ [0] = { x = 2500, income = 60 }, [2] = { x = 1000 }, [3] = { x = 2000, income = 60 } },
+				2,
+			},
+			["of those as far away the one behind most allies"] = {
+				{ [0] = { x = 1900, income = 60 }, [2] = { x = 1100 }, [3] = { x = 1600, income = 60 } },
+				2,
+			},
+			["of those as far away the one with the highest income"] = {
+				{ [0] = {}, [2] = { income = 25 }, [3] = { income = 35 } },
+				3,
+			},
 			["the first one of equals"] = { { [2] = {}, [3] = {}, [4] = {} }, 2 },
 		}) do
 			it(name .. ", in any order of the teams", function()
@@ -250,7 +261,7 @@ describe("SimpleAI's way to T2", function()
 		-- Team 2 is the only one that is ready, and three teams together need 62.4 metal per second.
 		for name, case in pairs({
 			["with all of that"] = { isChosen = true },
-			["without enough income"] = { income = 0.7 },
+			["without enough income, though the shares of the others would do"] = { income = 0.97 },
 			["with three constructors"] = { constructors = 3 },
 			["without a construction turret"] = { nanoTurrets = 0 },
 			["with enemies at its base"] = { alarmX = 1500 },
@@ -258,7 +269,7 @@ describe("SimpleAI's way to T2", function()
 			["that found no place for one lately"] = { noAdvancedUntil = 9999 },
 		}) do
 			it("one factory, four constructors and a construction turret do, but not a team " .. name, function()
-				local income, waiting = 21 * (case.income or 1), { constructors = 3 }
+				local income, waiting = 21 * (case.income or 1), { constructors = 3, x = 3000 } -- not as safe
 				local ready = { constructors = case.constructors, nanoTurrets = case.nanoTurrets, income = income }
 				waiting.income = income
 				load({ [0] = waiting, [2] = ready, [3] = waiting })
@@ -271,6 +282,59 @@ describe("SimpleAI's way to T2", function()
 				assert.are.same(case.isChosen and { 2 } or nil, makers())
 			end)
 		end
+
+		it("the one in the middle of the line of those as far away", function()
+			-- 6008, 5392 and 6008 from the nearest start
+			load({ [0] = { z = 2500, income = 60 }, [2] = { x = 1400 }, [3] = { z = 5692, income = 60 } })
+			start()
+			assert.are.same({ 2 }, makers())
+		end)
+
+		-- Team 2 is the safest, by two steps.
+		it("a team that is ready only when the safest one is not for 1800 frames", function()
+			for name, case in pairs({
+				["it gets ready"] = { frames = LOOK, constructors = 4, expected = 2 },
+				["it does not"] = { frames = 1800, constructors = 3, expected = 0 },
+			}) do
+				load({ [0] = { x = 3000 }, [2] = { x = 1000, constructors = 3 } })
+				start()
+				run(1500 - LOOK)
+				assert.is_nil(plan())
+				ai.teams[2].constructors = case.constructors
+				run(case.frames)
+				assert.are.same({ case.expected }, makers(), name)
+			end
+		end)
+
+		it("waits for the safest team again when the first plan is broken", function()
+			load({ [0] = { x = 3000 }, [2] = { x = 1000, constructors = 3 } })
+			run(1800 + LOOK + 1)
+			assert.are.same({ 0 }, makers())
+			local labID = addLab(0, { isBeingBuilt = true })
+			run(45)
+			game.remove(labID, ENEMY)
+			run(BROKEN + LOOK)
+			assert.is_nil(plan())
+			run(1800)
+			assert.are.same({ 0 }, makers())
+		end)
+
+		it("does not wait for a safer team that cannot build it now", function()
+			for name, Change in pairs({
+				["it has enemies at its base"] = function()
+					alarm(2)
+				end,
+				["it found no place"] = function()
+					ai.teams[2].noAdvancedUntil = 9999
+				end,
+			}) do
+				load({ [0] = { x = 3000 }, [2] = { x = 1000, constructors = 3 } })
+				run(LOOK)
+				Change()
+				run(1)
+				assert.are.same({ 0 }, makers(), name)
+			end
+		end)
 
 		it("one for four teams, and each of the others pays one of them", function()
 			local sides = {}
@@ -560,6 +624,81 @@ describe("SimpleAI's way to T2", function()
 			end)
 		end
 
+		it("more than a third of it while the factory is under construction", function()
+			loadPair()
+			local labID = addLab(0, { isBeingBuilt = true })
+			run(30)
+			assert.is_near(14, sent(1)[1] or 0, 0.01)
+			game.finish(labID)
+			run(30)
+			assert.is_near(10, sent(1)[1] or 0, 0.01)
+		end)
+
+		it("later when it did not have it, and its factories wait with the army until then", function()
+			loadPair()
+			setStock(2, "metal", 50)
+			assert.are.same({}, sent(5))
+			assert.is_true(ai.MayOrderArmy(2)) -- it owes 50
+			assert.are.same({}, sent(2))
+			assert.is_false(ai.MayOrderArmy(2))
+			ai.teams[2].constructors = 0 -- which do not wait
+			assert.are.same({ CONSTRUCTOR }, { products(2)[1] })
+			ai.teams[2].constructors = 99
+			products(2)
+			assert.are.same({}, products(2))
+			alarm(2)
+			assert.is_true(ai.MayOrderArmy(2))
+			ai.armies[2].alarm = nil
+			setStock(2, "metal", 500)
+			assert.is_near(140, sent(1)[1] or 0, 0.01) -- of 14 turns
+			assert.is_true(ai.MayOrderArmy(2))
+			assert.is_near(10, sent(1)[1] or 0, 0.01)
+		end)
+
+		it("later without a pause of their army while the side is weaker than the known enemy", function()
+			loadPair()
+			setStock(2, "metal", 50)
+			run(600)
+			assert.is_false(ai.MayOrderArmy(2, FACTORY))
+			assert.is_true(ai.MayOrderArmy(2, LAB)) -- a T2 army goes on
+			assert(armies).known = 1001
+			run(30)
+			assert.is_true(ai.MayOrderArmy(2, FACTORY))
+			setStock(2, "metal", 500)
+			assert.is_true((sent(1)[1] or 0) > 200) -- it owed that all the same
+		end)
+
+		it("but never more than 300 later", function()
+			loadPair()
+			setStock(2, "metal", 0)
+			assert.are.same({}, sent(60))
+			setStock(2, "metal", 900)
+			assert.is_near(310, sent(1)[1] or 0, 0.01)
+		end)
+
+		it("and owes nothing for which the other has no room, nor during an alarm or after the plan", function()
+			for name, Change in pairs({
+				["room"] = function()
+					setStock(0, "metal", 999)
+				end,
+				["alarm"] = function()
+					alarm(2)
+				end,
+				["plan"] = function()
+					ai.advancedPlans[0] = nil
+				end,
+			}) do
+				loadPair()
+				setStock(2, "metal", 50)
+				sent(10)
+				assert.is_false(ai.MayOrderArmy(2))
+				Change()
+				run(60)
+				ai.armies[2].alarm = nil
+				assert.is_true(ai.MayOrderArmy(2), name)
+			end
+		end)
+
 		for name, case in pairs({
 			["20%"] = { options = { tax_resource_sharing_amount = 0.2 }, sent = 8, paid = 10 },
 			["the 30% of easytax"] = { options = { easytax = true }, sent = 7, paid = 10 },
@@ -619,6 +758,42 @@ describe("SimpleAI's way to T2", function()
 			run(LOOK)
 			assert.is_not_nil(plan())
 		end)
+
+		it("for 3600 frames more once the factory has begun", function()
+			loadPair()
+			run(MOST - 300)
+			local labID = addLab(0, { isBeingBuilt = true })
+			run(600)
+			assert.are.same({ true, labID }, { ai.SavesForAdvanced(0) })
+			setStock(0, "metal", 500)
+			setStock(2, "metal", 900)
+			run(30)
+			assert.is_near(14, sent(1)[1] or 0, 0.01)
+			run(plan().since + MOST + BEGUN - game.frame + 30)
+			assert.is_nil(plan())
+		end)
+
+		it("but not what they owe when they are given back", function()
+			load({ [0] = PAIR[0], [2] = table.merge(PAIR[2], { ai = false }), [3] = { x = 3000, income = 0 } }, {
+				teamDials = { [2] = { fund = 0.25 } },
+				spring = {
+					GetFactoryCommands = function()
+						return {}
+					end,
+				},
+			})
+			ai.AdoptTeam(2)
+			start()
+			setStock(2, "metal", 50)
+			run(600)
+			assert.is_false(ai.MayOrderArmy(2))
+			ai.ReleaseTeam(2)
+			ai.AdoptTeam(2)
+			assert.is_true(ai.MayOrderArmy(2))
+			setStock(2, "metal", 500)
+			ai.advancedPlans[0].makerOf[2] = 0
+			assert.is_true((sent(2)[1] or 0) <= 15) -- of one turn of three teams at most, and nothing from before
+		end)
 	end)
 
 	-- Of three teams team 0 comes first, then team 2.
@@ -630,8 +805,10 @@ describe("SimpleAI's way to T2", function()
 		end
 
 		-- To the end of a plan, and through the pause after it.
-		local function assertPause(frames)
-			run(assert(plan()).since + MOST - game.frame + 30)
+		---@param frames integer
+		---@param more integer? frames that the plan goes on
+		local function assertPause(frames, more)
+			run(assert(plan()).since + MOST + (more or 0) - game.frame + 30)
 			assert.is_nil(plan())
 			run(frames - 60)
 			assert.is_nil(plan())
@@ -659,7 +836,7 @@ describe("SimpleAI's way to T2", function()
 			loadThree()
 			assertPause(PAUSE)
 			local labID = addLab(2, { isBeingBuilt = true })
-			assertPause(PAUSE)
+			assertPause(PAUSE, BEGUN)
 			assert.are.same({ 2 }, makers())
 			game.finish(labID)
 			run(30)
@@ -671,7 +848,7 @@ describe("SimpleAI's way to T2", function()
 		it("does not leave out a team whose unfinished factory was destroyed after the plan", function()
 			loadThree()
 			local labID = addLab(0, { isBeingBuilt = true })
-			run(plan().since + MOST - game.frame + 30)
+			run(plan().since + MOST + BEGUN - game.frame + 30)
 			assert.is_nil(plan())
 			game.remove(labID, ENEMY)
 			run(PAUSE + LOOK)
@@ -797,6 +974,8 @@ describe("SimpleAI's way to T2", function()
 			assert.are.same({}, products(0))
 			game.finish(labID)
 			run(30)
+			assert.are.same({}, products(0)) -- a team for T2 from now on, see techer_spec.lua
+			ai.levelOf[0].techRole, ai.techers[0] = 0, nil
 			assert.are_not.same({}, products(0))
 		end)
 
@@ -816,13 +995,25 @@ describe("SimpleAI's way to T2", function()
 			run(3000)
 		end
 
+		local WITHOUT_ROLE = { scout = math.huge, firstWave = 1e9, techRole = 0 }
+
 		-- The factory costs 2600, and 90 seconds bring 1890.
 		it("build it with one T1 factory and no overflow, once 90 seconds pay for the rest", function()
 			for stock, isPaid in pairs({ [690] = false, [730] = true }) do
-				loadMaker()
+				loadMaker({ dials = WITHOUT_ROLE })
 				savePoorly()
 				setStock(0, "metal", stock)
 				run(60)
+				assert.are.equal(isPaid, table.contains(projectOf(10), LAB))
+			end
+		end)
+
+		it("build it once 180 seconds pay for the rest when it becomes the team for T2", function()
+			for income, isPaid in pairs({ [14] = false, [15] = true }) do
+				loadMaker()
+				savePoorly()
+				game.resources[0].metal.income = income
+				run(3000)
 				assert.are.equal(isPaid, table.contains(projectOf(10), LAB))
 			end
 		end)
@@ -839,7 +1030,7 @@ describe("SimpleAI's way to T2", function()
 
 		it("build no other factory meanwhile, however much metal it has", function()
 			for _, isSaving in ipairs({ true, false }) do
-				loadMaker(nil, { income = 60, nanoTurrets = 9 })
+				loadMaker({ dials = WITHOUT_ROLE }, { income = 60, nanoTurrets = 9 })
 				addLab(0, { isBeingBuilt = true })
 				game.resources[0].energy.income = 9000
 				setStock(0, "metal", 900)
@@ -859,7 +1050,7 @@ describe("SimpleAI's way to T2", function()
 		it("build nothing else but extractors and generators", function()
 			local spot = { x = 1500, y = 50, z = 1500 }
 			for _, isSaving in ipairs({ true, false }) do
-				loadMaker({ metalSpots = { spot } })
+				loadMaker({ metalSpots = { spot }, dials = WITHOUT_ROLE })
 				savePoorly()
 				ai.antiAirWanted[0], ai.teams[0].armyMetalBuilt = 5, 9999
 				if not isSaving then
@@ -867,7 +1058,7 @@ describe("SimpleAI's way to T2", function()
 				end
 				assert.are.same({ isSaving and MEX or SimpleAISupport.AA_TURRET }, projectOf(10))
 			end
-			loadMaker()
+			loadMaker({ dials = WITHOUT_ROLE })
 			savePoorly()
 			game.resources[0].energy.income = 10
 			run(3000)
@@ -875,7 +1066,7 @@ describe("SimpleAI's way to T2", function()
 		end)
 
 		it("send two more builders near it to help, and no third one", function()
-			loadMaker()
+			loadMaker({ dials = WITHOUT_ROLE })
 			game.resources[0].energy.income = 9000
 			local labID = addLab(0, { isBeingBuilt = true })
 			run(300)
@@ -1045,6 +1236,21 @@ describe("SimpleAI's way to T2", function()
 			end
 		end)
 
+		it("to SimpleAI first, then to a human, then to another AI, and to no raptors or scavengers", function()
+			for _, pve in ipairs({ "RaptorsAI", "ScavengersAI" }) do
+				loadWithLab({
+					[2] = { ai = "BARb", x = 1400, extractors = 3 },
+					[3] = { ai = "", x = 1400, extractors = 2 },
+					[4] = { extractors = 1 },
+					[5] = { ai = pve, x = 1400, extractors = 4 },
+				})
+				for _ = 1, 5 do
+					addConstructor() -- at the bases of all
+				end
+				assert.are.same({ 4, 3, 2 }, receivers())
+			end
+		end)
+
 		-- It started at 4000, and its first factory stands at 4300.
 		describe("a human ally", function()
 			local HUMAN = 2
@@ -1083,6 +1289,31 @@ describe("SimpleAI's way to T2", function()
 					game.remove(unitID, ENEMY)
 					addConstructor()
 					assert.are.same({ HUMAN }, receivers()) -- never a second one
+				end
+			end)
+
+			it("gets it with orders to replace the four nearest T1 extractors of its base", function()
+				for name, case in pairs({
+					["five near ones"] = { count = 5, expected = { 0, 300, 600, 900 } },
+					["one near one"] = { count = 1, expected = { 0 } },
+					["a refused transfer"] = { count = 5, isRefused = true, expected = {} },
+				}) do
+					loadHuman()
+					for i = 0, case.count - 1 do
+						game.add(280 + i, { defID = MEX, team = HUMAN, x = 4300, z = Z + 300 * i })
+					end
+					game.add(288, { defID = MEX, team = HUMAN, x = 4300, z = Z + 2001 })
+					game.add(289, { defID = MEX, team = HUMAN, x = 4300, z = Z + 100, isBeingBuilt = true })
+					game.add(287, { defID = ADVANCED_MEX, team = HUMAN, x = 4300, z = Z + 200 })
+					game.refusesTransfer = case.isRefused
+					local unitID = addConstructor()
+					game.units[unitID].x, game.units[unitID].z = 4000, Z
+					run(15)
+					local places = {}
+					for i, order in ipairs(game.units[unitID].orders or {}) do
+						places[i] = order.cmdID == -ADVANCED_MEX and order.params[3] - Z or order.cmdID
+					end
+					assert.are.same(case.expected, places, name)
 				end
 			end)
 
@@ -1264,6 +1495,109 @@ describe("SimpleAI's way to T2", function()
 			assert.are.same({}, products(2))
 			game.remove(UPGRADER, ENEMY)
 			assert.are_not.same({}, products(2))
+		end)
+	end)
+
+	-- Team 0 has the T2 factory. Teams 2 and 3 have a T2 constructor each and some of the best extractors, and no plan runs.
+	describe("lets the others follow with a factory of their own", function()
+		---@param setup table<string, any>? more fields for SimpleAISupport.load
+		---@param case { extractors: integer?, hasNoConstructor: boolean?, known: number? }? of teams 2 and 3
+		local function loadFollowers(setup, case)
+			case = case or {}
+			local rich = { income = 30, constructors = 5, x = 2000 }
+			load({ [0] = { income = 30 }, [2] = rich, [3] = table.merge(rich, { x = 3000 }) }, setup)
+			addLab(0)
+			for teamID, x in pairs({ [0] = 1000, [2] = 2000, [3] = 3000 }) do
+				game.resources[teamID].energy.income = 9000
+				if teamID == 0 or not case.hasNoConstructor then
+					local builder = { defID = ADVANCED_CONSTRUCTOR, team = teamID, x = x - 300, z = Z, commands = 1 } ---@type any
+					builder.isWorking = true
+					game.add(900 + teamID, builder)
+				end
+				for i = 1, teamID == 0 and 0 or case.extractors or 2 do
+					local extractor = { defID = ADVANCED_MEX, team = teamID, x = x, z = Z + 300 + 200 * i }
+					game.add(100 * teamID + 60 + i, extractor)
+				end
+			end
+			run(LOOK + 46)
+			ai.advancedPlans[0] = nil
+			if case.hasNoConstructor then
+				ai.HasAdvanced = function() -- so that no new plan of the side comes first
+					return true
+				end
+			end
+			run(LOOK + 46)
+		end
+
+		-- Which teams save for one of their own.
+		local function followers()
+			local teamIDs = {}
+			for teamID = 0, 3 do
+				teamIDs[#teamIDs + 1] = ai.soloPlans[teamID] and teamID or nil
+			end
+			return teamIDs
+		end
+
+		it("one after the other, by teamID, and each goes on with its T1 army until that is finished", function()
+			loadFollowers()
+			assert.are.same({ 2 }, followers())
+			assert.is_true(ai.SavesForAdvanced(2))
+			assert.is_nil(ai.techers[2])
+			assert.is_true(ai.MayOrderArmy(2, FACTORY))
+			assert.is_false(ai.IsOldFactory(201, 2))
+			local labID = addLab(2, { isBeingBuilt = true })
+			run(2 * LOOK)
+			assert.are.same({ 2 }, followers())
+			assert.is_true(ai.MayOrderArmy(2, FACTORY))
+			assert.is_nil(ai.techers[2])
+			game.finish(labID)
+			run(2 * LOOK)
+			assert.are.same({ 3 }, followers())
+			assert.is_true(ai.techers[2])
+			assert.is_false(ai.MayOrderArmy(2, FACTORY))
+			assert.is_true(ai.IsOldFactory(201, 2))
+			game.remove(labID, ENEMY)
+			run(60)
+			assert.is_nil(ai.techers[2])
+			assert.is_true(ai.MayOrderArmy(2, FACTORY))
+		end)
+
+		it("the same one first when another one has its turn before it", function()
+			for _, order in ipairs({ { 0, 1, 2, 3 }, { 3, 2, 1, 0 } }) do
+				loadFollowers({ teamOrder = order })
+				assert.are.same({ 2 }, followers())
+			end
+		end)
+
+		for name, case in pairs({
+			["one of the best extractors"] = { extractors = 1 },
+			["no T2 constructor"] = { hasNoConstructor = true },
+			["the dial of 0"] = { setup = { dials = { scout = math.huge, firstWave = 1e9, techRole = 0 } } },
+			["an army weaker than the known enemy"] = { known = 1001 },
+		}) do
+			it("but not with " .. name, function()
+				loadFollowers(case.setup, case)
+				ai.soloPlans[2], assert(armies).known = nil, case.known or 1000
+				run(2 * LOOK)
+				assert.are.same({}, followers())
+			end)
+		end
+
+		it("but not while the side has a plan, and not alone", function()
+			loadFollowers()
+			local sidePlan = { makers = { 0 }, makerOf = { [0] = 0, [3] = 0 }, kindOf = {}, since = 1e9 } ---@type any
+			sidePlan.saves, sidePlan.unfinished, sidePlan.given, sidePlan.hadFactory = {}, {}, {}, {}
+			ai.soloPlans[2], ai.advancedPlans[0] = nil, sidePlan
+			game.remove(903, ENEMY) -- so that the plan goes on
+			run(2 * LOOK)
+			assert.are.same({ {}, sidePlan }, { followers(), plan() })
+			load({ [0] = { constructors = 5 } })
+			game.add(900, { defID = ADVANCED_CONSTRUCTOR, team = 0, x = 700, z = Z, commands = 1 })
+			for i = 1, 2 do
+				game.add(60 + i, { defID = ADVANCED_MEX, team = 0, x = 1000, z = Z + 300 + 200 * i })
+			end
+			run(3 * LOOK)
+			assert.are.same({}, followers())
 		end)
 	end)
 

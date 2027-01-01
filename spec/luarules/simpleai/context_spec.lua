@@ -21,6 +21,7 @@ local ALL_FILES = {
 	"places.lua",
 	"front.lua",
 	"wrecks.lua",
+	"techer.lua",
 	"cooperation.lua",
 	"economy.lua",
 	"adoption.lua",

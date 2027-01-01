@@ -123,6 +123,7 @@ require("luarules/simpleai/blocks")(ai)
 require("luarules/simpleai/places")(ai)
 require("luarules/simpleai/front")(ai)
 require("luarules/simpleai/wrecks")(ai)
+require("luarules/simpleai/techer")(ai)
 require("luarules/simpleai/cooperation")(ai)
 require("luarules/simpleai/economy")(ai)
 require("luarules/simpleai/adoption")(ai)
@@ -254,7 +255,8 @@ local function VisitUnit(unitID)
 	elseif SimpleFactoriesDefs[unitDefID] then
 		SimpleFactoryProjectSelection(unitID, unitDefID, slotTeamID)
 	elseif isNanoTurret[unitDefID] then
-		if spGetUnitCommandCount(unitID) == 0 then
+		local isReclaiming = ai.techers[slotTeamID] and ai.ReclaimOldFactory(unitID, unitDefID, slotTeamID)
+		if not isReclaiming and spGetUnitCommandCount(unitID) == 0 then
 			StartNanoTurret(unitID)
 		end
 	elseif SimpleUndefinedUnitDefs[unitDefID] then

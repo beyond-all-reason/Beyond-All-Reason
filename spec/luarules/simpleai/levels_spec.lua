@@ -105,6 +105,7 @@ describe("SimpleAI's levels", function()
 		guard = { 0, 0, 1 },
 		alarmOdds = { 0, 0, 0.7 },
 		fund = { 0, 0.25, 0.25 },
+		techRole = { 0, 1, 1 },
 		gift = { 1, 1, 1 },
 		leadT2 = { 0, 0, 0 },
 	}) do

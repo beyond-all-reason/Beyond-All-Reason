@@ -157,13 +157,20 @@ return function(allyTeamOf)
 	---@field FieldMetal fun(teamID: integer): number its share of what its resurrection bots may go to
 	---@field FieldObjectives fun(teamID: integer): SimpleAIFieldObjective[] the fields that an army should hold for its reclaimers, with the dial `fieldWorth`
 	---@field VisitResurrector fun(unitID: integer, unitDefID: integer, teamID: integer)
+	--- techer.lua
+	---@field SafetyOf fun(teamID: integer): number, boolean, integer of its base: distance to the nearest start of the enemy; is it at an end of the line of its side; how many allies stand between it and the enemy
+	---@field StopPlainArmy fun(teamID: integer) takes the army units out of the queues of its T1 factories
+	---@field ListOldFactories fun(teamID: integer, mayReclaim: boolean) once per turn: which of its T1 factories it reclaims
+	---@field IsOldFactory fun(factoryID: integer, teamID: integer): boolean is it one of those
+	---@field ReclaimOldFactory fun(unitID: integer, unitDefID: integer, teamID: integer, home: { x: number, z: number }?): boolean does the builder or the turret for construction reclaim one
+	---@field LeaveTechRole fun(teamID: integer)
 	--- cooperation.lua
 	---@field Cooperate fun(teamID: integer) at the start of its turn: renews the plan of its side and pays its share
 	---@field LeaveCooperation fun(teamID: integer) of a team that is released
 	---@field AdvancedFactoryFor fun(teamID: integer): integer?, string the T2 factory that its constructors should build, and its kind
 	---@field AdvancedTeamOf fun(teamID: integer): integer?, string? the team that builds the T2 factory for it, which can be itself, and the kind of that; nil without a plan
 	---@field SavesForAdvanced fun(teamID: integer): boolean, integer? does it spend on nothing but its T2 factory, and that one while under construction
-	---@field MayOrderArmy fun(teamID: integer): boolean do its factories make army units, or does it save for T2
+	---@field MayOrderArmy fun(teamID: integer, factoryDefID: integer?): boolean does this factory make army units, or does the team save for T2 or owe its share of that
 	---@field NoticeUpgrade fun(teamID: integer, builderID: integer, extractorDefID: integer) of a T2 constructor that is sent to replace an extractor
 	---@field HasAdvanced fun(teamID: integer): boolean has any team, also a human one, a T2 constructor or a T2 factory more than half built
 	---@field NextReceiver fun(teamID: integer): integer?, integer the ally that gets the next T2 constructor of this team, nil = it keeps that one; how many it still makes for others
@@ -225,6 +232,7 @@ return function(allyTeamOf)
 		commanderStart = {}, ---@type table<integer, { x: number, z: number }> its first home
 		advancedPlans = {}, ---@type table<integer, SimpleAIAdvancedPlan?> by allyTeamID, how the teams of a side get to T2 together, see cooperation.lua
 		soloPlans = {}, ---@type table<integer, SimpleAIAdvancedPlan?> by teamID, of a team that gets there alone, before that of its side
+		techers = {}, ---@type table<integer, true?> teams that build T2 for their side, and later those with a finished T2 factory of their own, until it is lost, see techer.lua
 
 		-- What the sides know (sight.lua, targets.lua) and where the armies go (army.lua, waves.lua). Threat is strength in metal.
 		CELLS = {
@@ -276,7 +284,7 @@ return function(allyTeamOf)
 		noSpotUntil = {}, ---@type table<integer, integer?> frame until which it looks for no metal spot, after a search without one
 		storedJobs = {}, ---@type table<integer, SimpleAIStoredJobs?> what it builds before it looks at the needs of its team
 		buildWaits = {}, ---@type table<integer, table?> how it gets on with its way, see SimpleAIBuilderWay in builders.lua
-		giftWalks = {}, ---@type table<integer, SimpleAIGiftWalk?> of a T2 constructor on its way to a human ally
+		giftWalks = {}, ---@type table<integer, SimpleAIGiftWalk?> of a T2 constructor on its way to a human ally or another AI
 
 		-- By commanderID
 		aiCommanders = {}, ---@type table<integer, integer> teamID, of the teams played here
@@ -365,8 +373,9 @@ return function(allyTeamOf)
 	-- For a builder whose order for a gun turret or a radar came to nothing, 0 = it tries again at once.
 	local NO_POST_FRAMES = 900
 
-	-- "outpost" is a gun turret in front of an extractor far from the base, "turret" any other one.
-	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "outpost" | "radar" | "wreck" | "storage" | "metalStorage" | "mend" | "help"
+	-- "outpost" is a gun turret in front of an extractor far from the base, "turret" any other one. "recycle" is an old
+	-- factory to reclaim.
+	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "outpost" | "radar" | "wreck" | "storage" | "metalStorage" | "mend" | "help" | "recycle"
 
 	-- By what a unit moves on: "land" ends at shallow water, "amphibious" goes along the ground under it, "hover" over it, and
 	-- "ship" is also for submarines.
@@ -401,7 +410,7 @@ return function(allyTeamOf)
 	---@field teamID integer
 	---@field need SimpleAINeed
 	---@field amount number that it adds to the planned ones of the team
-	---@field defID integer? nil for wrecks, repairs and help
+	---@field defID integer? nil for wrecks, repairs, help and old factories
 	---@field spot table? the metal spot it claims
 	---@field x number?
 	---@field z number?
@@ -528,6 +537,7 @@ return function(allyTeamOf)
 				metalStorage = 0,
 				mend = 0,
 				help = 0, -- with a T2 factory under construction
+				recycle = 0, ---@type integer
 			},
 			noAdvancedUntil = 0, ---@type integer frame, a constructor found no place for an advanced factory
 			noSpotUntil = 0, ---@type integer frame, a constructor found no metal spot to take

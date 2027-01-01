@@ -128,7 +128,10 @@ return function(ai)
 		-- Share of its metal income that a team sends to the one that builds the T2 factory of the side, 0 = it takes no part
 		-- in that: it sends nothing, is never that one and gets no constructor from it.
 		fund = { easy = 0, normal = 0.25, hard = 0.25 },
-		-- 1 = a team with a T2 factory gives a human ally without one a T2 constructor.
+		-- 1 = the team that builds that factory makes no T1 army any more, reclaims its T1 factories and looks after the
+		-- economy, and the others follow later, 0 = it only saves until the factory stands.
+		techRole = { easy = 0, normal = 1, hard = 1 },
+		-- 1 = a team with a T2 factory gives a human ally or another AI without one a T2 constructor.
 		gift = { easy = 1, normal = 1, hard = 1 },
 		-- How many times all known enemy units the army of a team must be to go to T2 alone after one factory, 0 = never.
 		leadT2 = { easy = 0, normal = 0, hard = 0 },
