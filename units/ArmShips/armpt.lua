@@ -123,7 +123,7 @@ return {
 				name = "Light g2a missile launcher",
 				noselfdamage = true,
 				range = 760,
-				reloadtime = 1.4,
+				reloadtime = 1.6,
 				smokecolor = 0.95,
 				smokeperiod = 5,
 				smokesize = 4.4,
@@ -148,7 +148,7 @@ return {
 					weapons_role = "secondary",
 				},
 				damage = {
-					vtol = 80,
+					vtol = 91,
 				},
 			},
 			laser = {

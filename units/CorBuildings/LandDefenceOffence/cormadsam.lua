@@ -3,7 +3,7 @@ return {
 		airsightdistance = 950,
 		buildangle = 8192,
 		buildpic = "CORMADSAM.DDS",
-		buildtime = 4500,
+		buildtime = 6800,
 		canrepeat = false,
 		collisionvolumeoffsets = "-1 5 -2",
 		collisionvolumescales = "45 54 45",

@@ -29,6 +29,7 @@ return {
 		script = "Units/ARMASER.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 380,
 		speed = 37,
 		turninplace = true,

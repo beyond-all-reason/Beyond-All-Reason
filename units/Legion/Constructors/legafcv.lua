@@ -27,6 +27,7 @@ return {
 		script = "Units/legafcv.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd-builder",
+		separationdistance = 6,
 		sightdistance = 400,
 		speed = 110,
 		terraformspeed = 750,

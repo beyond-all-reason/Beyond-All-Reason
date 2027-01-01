@@ -173,8 +173,7 @@ return {
 				weapontype = "MissileLauncher",
 				weaponvelocity = 1000,
 				customparams = {
-					overrange_distance = 1001,
-					projectile_destruction_method = "descend",
+					speceffect = "retarget",
 				},
 				damage = {
 					default = 125,
@@ -231,6 +230,7 @@ return {
 			[2] = {
 				badtargetcategory = "LIGHTAIRSCOUT",
 				def = "GA2",
+				fastautoretargeting = true,
 				onlytargetcategory = "VTOL",
 			},
 			[3] = {

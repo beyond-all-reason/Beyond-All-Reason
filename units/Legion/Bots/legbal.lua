@@ -25,6 +25,7 @@ return {
 		script = "Units/LEGBAL.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 7,
 		sightdistance = 380,
 		turninplace = true,
 		turninplaceanglelimit = 90,

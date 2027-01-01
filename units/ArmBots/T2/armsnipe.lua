@@ -25,6 +25,7 @@ return {
 		objectname = "Units/ARMSNIPE.s3o",
 		script = "Units/ARMSNIPE.cob",
 		selfdestructas = "mediumExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 455,
 		speed = 33,
 		turninplace = true,

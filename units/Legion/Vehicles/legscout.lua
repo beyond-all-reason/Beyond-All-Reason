@@ -27,6 +27,7 @@ return {
 		script = "Units/LEGSCOUT.cob",
 		seismicsignature = 0,
 		selfdestructas = "tinyExplosionGenericSelfd",
+		separationdistance = 5,
 		sightdistance = 635,
 		trackoffset = -2,
 		trackstrength = 5,

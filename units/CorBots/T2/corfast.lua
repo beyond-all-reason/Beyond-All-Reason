@@ -26,6 +26,7 @@ return {
 		script = "Units/CORFAST.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallbuilderSelfd",
+		separationdistance = 6,
 		sightdistance = 520,
 		speed = 90,
 		terraformspeed = 750,

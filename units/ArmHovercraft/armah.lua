@@ -104,7 +104,7 @@ return {
 				avoidfeature = false,
 				burnblow = true,
 				burst = 3,
-				burstrate = 0.2,
+				burstrate = 0.3,
 				canattackground = false,
 				castshadow = false,
 				cegtag = "missiletrailaa",
@@ -142,6 +142,9 @@ return {
 				weapontimer = 5,
 				weapontype = "MissileLauncher",
 				weaponvelocity = 670,
+				customparams = {
+					speceffect = "retarget",
+				},
 				damage = {
 					vtol = 62,
 				},
@@ -185,6 +188,7 @@ return {
 			[2] = {
 				badtargetcategory = "NOTAIR LIGHTAIRSCOUT",
 				def = "ARMAH_WEAPON",
+				fastautoretargeting = true,
 				onlytargetcategory = "VTOL",
 			},
 		},

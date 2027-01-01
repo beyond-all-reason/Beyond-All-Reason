@@ -26,6 +26,7 @@ return {
 		script = "Units/leglob.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 380,
 		turninplace = true,
 		turninplaceanglelimit = 90,

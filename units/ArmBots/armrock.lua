@@ -24,6 +24,7 @@ return {
 		script = "Units/ARMROCK.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 380,
 		speed = 50.7,
 		turninplace = true,

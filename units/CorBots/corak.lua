@@ -23,6 +23,7 @@ return {
 		script = "Units/CORAK.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 520,
 		speed = 81,
 		turninplace = true,
@@ -128,7 +129,7 @@ return {
 					turretspeedy = 300,
 				},
 				damage = {
-					default = 37,
+					default = 36,
 					vtol = 7,
 				},
 			},

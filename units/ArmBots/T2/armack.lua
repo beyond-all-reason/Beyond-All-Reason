@@ -27,6 +27,7 @@ return {
 		script = "Units/ARMACK.cob",
 		seismicsignature = 0,
 		selfdestructas = "mediumExplosionGenericSelfd-builder",
+		separationdistance = 6,
 		sightdistance = 380,
 		speed = 33,
 		terraformspeed = 900,

@@ -26,6 +26,7 @@ return {
 		script = "Units/CORCK.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd-builder",
+		separationdistance = 6,
 		sightdistance = 380,
 		speed = 34.5,
 		terraformspeed = 450,

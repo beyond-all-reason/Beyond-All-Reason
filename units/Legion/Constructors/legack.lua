@@ -28,6 +28,7 @@ return {
 		script = "Units/LEGACK.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd-builder",
+		separationdistance = 6,
 		sightdistance = 380,
 		terraformspeed = 900,
 		turninplace = true,

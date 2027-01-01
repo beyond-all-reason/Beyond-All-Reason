@@ -27,6 +27,7 @@ return {
 		script = "Units/ARMCONSUL.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd-builder",
+		separationdistance = 6,
 		sightdistance = 500,
 		speed = 78,
 		terraformspeed = 750,
