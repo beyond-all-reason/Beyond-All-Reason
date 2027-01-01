@@ -883,6 +883,11 @@ end
 ---@param transporterTeamID TeamID
 ---@return nil
 local function ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, transporterTeamID)
+	-- The unload order ends before its animation releases the seats.
+	if spGetUnitRulesParam(transporterID, "canLoad") == 0 then
+		return
+	end
+
 	local idsToRemove = {} ---@type table<UnitID, true>
 	local transporterAllyTeam = spGetUnitAllyTeam(transporterID)
 	---@cast transporterAllyTeam -?
