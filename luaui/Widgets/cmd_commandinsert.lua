@@ -119,10 +119,17 @@ local function GetCommandPos(id, p1, p2, p3, p4, p5) --- get the command positio
 end
 
 -- where in the queue the order at cx, cy, cz makes the shortest walk, nil for the end
-local function findInsertPosition(unitID, cx, cy, cz)
+local function findInsertPosition(unitID, cx, cy, cz, last)
+	local ex, ey, ez = cx, cy, cz
+	if last then
+		ex, ey, ez = last[1], last[2], last[3]
+	end
 	local commandCount = math.min(spGetUnitCommandCount(unitID) or 0, MAX_QUEUE_WALK)
 	local px, py, pz = spGetUnitPosition(unitID)
-	local min_dlen = 1000000
+	if not px then
+		return nil
+	end
+	local min_dlen = math.huge
 	local insert_pos = 0
 	for j = 1, commandCount do
 		local cmdID, _, _, p1, p2, p3, p4, p5 = spGetUnitCurrentCommand(unitID, j)
@@ -134,7 +141,7 @@ local function findInsertPosition(unitID, cx, cy, cz)
 			px2, py2, pz2 = GetCommandPos(cmdID, p1, p2, p3, p4, p5)
 		end
 		if px2 and px2 > -1 then
-			local dlen = math_sqrt(((px2 - cx) * (px2 - cx)) + ((py2 - cy) * (py2 - cy)) + ((pz2 - cz) * (pz2 - cz)))
+			local dlen = math_sqrt(((px2 - ex) * (px2 - ex)) + ((py2 - ey) * (py2 - ey)) + ((pz2 - ez) * (pz2 - ez)))
 				+ math_sqrt(((px - cx) * (px - cx)) + ((py - cy) * (py - cy)) + ((pz - cz) * (pz - cz)))
 				- math_sqrt((((px2 - px) * (px2 - px)) + ((py2 - py) * (py2 - py)) + ((pz2 - pz) * (pz2 - pz))))
 			if dlen < min_dlen then
@@ -156,7 +163,7 @@ end
 ---@param id integer
 ---@param params number[] the order as the player gave it
 ---@param options table
----@param replacements { units: integer[]?, orders: number[][] }[] units nil: the selection; orders run in list order
+---@param replacements { units: integer[]?, orders: number[][], routeEnd: number[]? }[] units nil: the selection; orders run in list order
 ---@return boolean given false without a held modifier or a position to insert at
 local function giveOrders(id, params, options, replacements)
 	if not (modifiers.prepend_between or modifiers.prepend_queue) then
@@ -211,7 +218,7 @@ local function giveOrders(id, params, options, replacements)
 		local orders = replacements[i].orders
 		for j = 1, #units do
 			local unitID = units[j]
-			local position = findInsertPosition(unitID, cx, cy, cz)
+			local position = findInsertPosition(unitID, cx, cy, cz, replacements[i].routeEnd)
 			for k = 1, #orders do
 				if position then
 					spGiveOrderToUnit(unitID, CMD.INSERT, { position + k - 1, id, opt, unpack(orders[k]) }, { "alt" })
@@ -223,7 +230,7 @@ local function giveOrders(id, params, options, replacements)
 	end
 
 	-- When we are editing the build order we want to keep same active command after unset by engine
-	if id < 0 then
+	if id < 0 and replacements[1] and not replacements[1].units then
 		Spring.SetActiveCommand(Spring.GetCmdDescIndex(id), 1, true, false, options.alt, options.ctrl, false, false)
 	end
 
@@ -264,7 +271,13 @@ function widget:CommandNotify(id, params, options)
 end
 
 function widget:Initialize()
-	WG.CommandInsert = { GiveOrders = giveOrders, GetPositions = getPositions }
+	WG.CommandInsert = {
+		GiveOrders = giveOrders,
+		GetPositions = getPositions,
+		IsBetweenActive = function()
+			return modifiers.prepend_between and not modifiers.prepend_queue
+		end,
+	}
 
 	if Spring.IsReplay() or spGetGameFrame() > 0 then
 		widget:PlayerChanged()
