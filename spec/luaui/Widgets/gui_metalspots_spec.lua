@@ -6,7 +6,7 @@ describe("Metal and geothermal spots", function()
 
 	local noop = function() end
 
-	local function load(path, config)
+	local function load(path, config, lava)
 		local widget = {}
 		local shader = setmetatable({
 			Activate = noop,
@@ -30,6 +30,7 @@ describe("Metal and geothermal spots", function()
 		local vbo = { Define = noop, Upload = noop }
 		local env = SpecEnv.new({
 			widget = widget,
+			BAR = { Lava = lava or { isLavaMap = false } },
 			widgetHandler = {
 				RemoveWidget = function()
 					error("widget removed itself")
@@ -171,6 +172,26 @@ describe("Metal and geothermal spots", function()
 		frame = 100
 		load("luaui/Widgets/gui_metalspots.lua", widget:GetConfigData()):DrawWorldPreUnit()
 		assert.is_false(WG.metalspots.getShowValue())
+	end)
+
+	it("moves rings to the late pass when the rising lava reaches them", function()
+		local level = 10
+		local widget = load("luaui/Widgets/gui_metalspots.lua", nil, {
+			isLavaMap = true,
+			tideAmplitude = 3,
+			getLevel = function()
+				return level
+			end,
+		})
+		widget:DrawWorldPreUnit()
+		assert.are.same({ 13 }, uniforms.waterLevel)
+		assert.are.same({ 0 }, uniforms.drawPass)
+		level = 200
+		widget:DrawWorldPreUnit()
+		assert.are.equal(1, draws)
+		widget:DrawWorld()
+		assert.are.same({ 203 }, uniforms.waterLevel)
+		assert.are.same({ 1 }, uniforms.drawPass)
 	end)
 
 	it("scales the rings with the opacity setting", function()

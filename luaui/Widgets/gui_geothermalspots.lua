@@ -125,6 +125,7 @@ local uploadElementRange = InstanceVBOTable.uploadElementRange
 local vsSrc = [[
 #version 420
 #line 10000
+uniform sampler2D heightMap;
 uniform float ringOpacity;
 
 layout (location = 0) in vec4 localpos_dir_angle;
@@ -136,6 +137,10 @@ out DataVS {
 };
 
 //__ENGINEUNIFORMBUFFERDEFS__
+
+float heightAtWorldPos(vec2 w){
+	return textureLod(heightMap, heightmapUVatWorldPos(w), 0.0).x;
+}
 
 void main()
 {
@@ -165,7 +170,8 @@ void main()
 
 	// scale the circle and move to world pos:
 	vertexWorldPos = vertexWorldPos * (12.0 + localpos_dir_angle.z) *2.0* worldpos_radius.w + worldpos_radius.xyz;
-	vertexWorldPos.y += 2.0;
+	// drape the ring over the terrain, so slopes do not cut into it
+	vertexWorldPos.y = heightAtWorldPos(vertexWorldPos.xz) + 2.0;
 
 	//dump to FS:
 	gl_Position = cameraViewProj * vec4(vertexWorldPos,1.0);
@@ -538,10 +544,12 @@ function widget:DrawWorld()
 	gl.DepthMask(false)
 	gl.PolygonOffset(-64, -64)
 
+	gl.Texture(0, "$heightmap")
 	spotShader:Activate()
 	spotShader:SetUniformFloat("ringOpacity", opacity)
 	drawInstanceVBO(spotInstanceVBO)
 	spotShader:Deactivate()
+	gl.Texture(0, false)
 
 	gl.PolygonOffset(false)
 	gl.DepthTest(false)
