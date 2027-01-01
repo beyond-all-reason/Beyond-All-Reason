@@ -43,7 +43,7 @@ local function loadGadget(world)
 				end,
 			},
 		},
-		Game = { gameSpeed = GAME_SPEED },
+		Game = { gameSpeed = GAME_SPEED, mapSizeX = 4096, mapSizeZ = 4096 },
 		UnitDefNames = world.unitDefNames or { vision_grant = { id = VISION_DEF_ID } },
 		Spring = {
 			GetGameFrame = function()
@@ -92,9 +92,16 @@ local function loadGadget(world)
 			SetUnitArmored = record("SetUnitArmored"),
 			SetUnitLosMask = record("SetUnitLosMask"),
 			SetUnitLosState = record("SetUnitLosState"),
+			SetUnitPosition = record("SetUnitPosition"),
 			Log = record("Log"),
 		},
 	}
+	-- math.clamp comes with the engine
+	env.math = setmetatable({
+		clamp = function(value, low, high)
+			return math.max(low, math.min(value, high))
+		end,
+	}, { __index = math })
 	setmetatable(env, { __index = _G })
 
 	local chunk = assert(loadfile(GADGET_PATH))
@@ -320,6 +327,63 @@ describe("api_sight", function()
 
 			assert.are.same({ losRadius = 300, airLosRadius = 300 }, sightOf(1))
 			assert.are.same({}, callsNamed("DestroyUnit"))
+		end)
+	end)
+
+	it("starts on the map for a point off it", function()
+		sightApi.Add(3, -50, 50, 5000, 300)
+		assert.are.same({ { "CreateUnit", "vision_grant", 0, 50, 4095, 0, 3, false, false } }, callsNamed("CreateUnit"))
+	end)
+
+	describe("Follow", function()
+		it("moves the sight to the point a few times a second", function()
+			local grantID = sightApi.Add(3, 1000, 50, 2000, 300)
+			local x = 1000
+			sightApi.Follow(grantID, function()
+				x = x + 10
+				return x, 50, 2000
+			end)
+
+			runTo(START_FRAME + 10)
+
+			assert.are.same(
+				{ { "SetUnitPosition", 1, 1010, 2000, true }, { "SetUnitPosition", 1, 1020, 2000, true } },
+				callsNamed("SetUnitPosition")
+			)
+		end)
+
+		it("leaves the sight where it is while there is no point", function()
+			local grantID = sightApi.Add(3, 1000, 50, 2000, 300)
+			sightApi.Follow(grantID, function() end)
+			runTo(START_FRAME + 10)
+			assert.are.same({}, callsNamed("SetUnitPosition"))
+		end)
+
+		it("ends with the grant", function()
+			local grantID = sightApi.Add(3, 1000, 50, 2000, 300)
+			sightApi.Follow(grantID, function()
+				return 5, 50, 5
+			end)
+			sightApi.Remove(grantID)
+			runTo(START_FRAME + 20)
+			assert.are.same({}, callsNamed("SetUnitPosition"))
+			assertWatching(false)
+		end)
+
+		it("stays on the map when the point leaves it", function()
+			sightApi.Follow(sightApi.Add(3, 1000, 50, 2000, 300), function()
+				return -50, 50, 5000
+			end)
+			runTo(START_FRAME + 5)
+			assert.are.same({ { "SetUnitPosition", 1, 0, 4095, true } }, callsNamed("SetUnitPosition"))
+		end)
+
+		it("leaves an ended grant alone", function()
+			sightApi.Follow(99, function()
+				return 5, 50, 5
+			end)
+			runTo(START_FRAME + 10)
+			assert.are.same({}, callsNamed("SetUnitPosition"))
 		end)
 	end)
 
