@@ -72,11 +72,11 @@ local TRAVERSABILITY_GRID_RESOLUTION = quickStart.TRAVERSABILITY_GRID_RESOLUTION
 local GRID_CHECK_RESOLUTION_MULTIPLIER = quickStart.GRID_CHECK_RESOLUTION_MULTIPLIER
 local SAFETY_COUNT = quickStart.SAFETY_COUNT
 local UNOCCUPIED = quickStart.UNOCCUPIED
-local SQUARE_SIZE = 8
 
 local overlapLines = require("common/overlap_lines")
 local traversabilityGrid = require("common/traversability_grid")
 local windFunctions = require("common/wind_functions")
+local unitBlocking = require("common/unitBlocking")
 local calculateBudgetCost = quickStart.calculateBudgetCost
 local lastCommanderX = nil
 local lastCommanderZ = nil
@@ -382,7 +382,7 @@ local function updateTraversabilityGrid()
 
 		local neighbors = {}
 		for otherTeamID, pos in pairs(externalSpawnPositions) do
-			if otherTeamID ~= myTeamID and pos.x and pos.z then
+			if otherTeamID ~= myTeamID and pos.x and pos.z and Spring.AreTeamsAllied(myTeamID, otherTeamID) then
 				table.insert(neighbors, { x = pos.x, z = pos.z })
 			end
 		end
@@ -425,11 +425,7 @@ local function getBuildingDimensions(unitDefID, facing)
 		return 0, 0
 	end
 
-	if facing % 2 == 1 then
-		return SQUARE_SIZE * unitDef.zsize, SQUARE_SIZE * unitDef.xsize
-	end
-
-	return SQUARE_SIZE * unitDef.xsize, SQUARE_SIZE * unitDef.zsize
+	return BAR.Utilities.GetFootprintSize(unitDef, facing)
 end
 
 local function doBuildingsClash(firstBuildData, secondBuildData)
@@ -470,11 +466,12 @@ local function calculateCheapestFactoryBudgetCost(startDefID, gameRules)
 		return 0
 	end
 
+	local myTeamID = spGetMyTeamID()
 	local cheapestFactoryBudgetCost = math.huge
 	for buildOptionIndex = 1, #commanderDef.buildOptions do
 		local unitDefID = commanderDef.buildOptions[buildOptionIndex]
 		local unitDef = UnitDefs[unitDefID]
-		if unitDef and unitDef.isFactory then
+		if unitDef and unitDef.isFactory and not unitBlocking.isUnitBlocked(myTeamID, unitDefID, startDefID) then
 			local factoryBudgetCost = calculateBudgetWithDiscount(
 				unitDefID,
 				gameRules.factoryDiscountAmount,
@@ -596,6 +593,7 @@ local function createPreloadedBuildQueue(startDefID, commanderX, commanderZ, pla
 	local budgetRemaining, factoryAlreadyPlaced =
 		getBuildQueueBudgetRemaining(buildQueue, gameRules, commanderX, commanderZ)
 	local factoryBudgetReserve = factoryAlreadyPlaced and 0 or calculateCheapestFactoryBudgetCost(startDefID, gameRules)
+	local myTeamID = spGetMyTeamID()
 	local buildIndex = 1
 	local attempts = 0
 
@@ -603,27 +601,28 @@ local function createPreloadedBuildQueue(startDefID, commanderX, commanderZ, pla
 		attempts = attempts + 1
 		local buildType = buildSequence[buildIndex]
 		local unitDefID = buildDefs[buildType]
-		local unitDef = unitDefID and UnitDefs[unitDefID]
-		local buildCost = unitDef
-				and calculateBudgetCost(unitDef.metalCost or 0, unitDef.energyCost or 0, unitDef.buildTime or 0)
-			or math.huge
+		if unitDefID and not unitBlocking.isUnitBlocked(myTeamID, unitDefID, startDefID) then
+			local unitDef = UnitDefs[unitDefID]
+			local buildCost =
+				calculateBudgetCost(unitDef.metalCost or 0, unitDef.energyCost or 0, unitDef.buildTime or 0)
 
-		if buildCost > budgetRemaining - factoryBudgetReserve then
-			break
-		end
+			if buildCost > budgetRemaining - factoryBudgetReserve then
+				break
+			end
 
-		local buildX, buildY, buildZ = getBuildSpace(context, buildQueue, buildType)
-		if buildX then
-			local generatedBuildData = {
-				unitDefID,
-				buildX,
-				buildY,
-				buildZ,
-				context.defaultFacing,
-				[QUICK_START_GENERATED_KEY] = true,
-			}
-			buildQueue[#buildQueue + 1] = generatedBuildData
-			budgetRemaining = budgetRemaining - buildCost
+			local buildX, buildY, buildZ = getBuildSpace(context, buildQueue, buildType)
+			if buildX then
+				local generatedBuildData = {
+					unitDefID,
+					buildX,
+					buildY,
+					buildZ,
+					context.defaultFacing,
+					[QUICK_START_GENERATED_KEY] = true,
+				}
+				buildQueue[#buildQueue + 1] = generatedBuildData
+				budgetRemaining = budgetRemaining - buildCost
+			end
 		end
 
 		buildIndex = buildIndex % #buildSequence + 1

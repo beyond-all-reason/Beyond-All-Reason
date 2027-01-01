@@ -144,7 +144,9 @@ local function spawnUnitLoadout(unitLoadout)
 
 	-- Orders can target the units of any entry.
 	for index, unit in ipairs(unitLoadout or {}) do
-		missionOrders.GiveOrders(entryUnitIDs[index], unit.orders)
+		if unit.orders then
+			missionOrders.GiveOrders(entryUnitIDs[index], unit.orders)
+		end
 	end
 end
 

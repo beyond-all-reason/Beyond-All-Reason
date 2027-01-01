@@ -148,6 +148,11 @@ function widget:Initialize()
 	end
 end
 
+-- The ground behind the minimap or a PIP is not what a click there targets.
+local function isAboveMap(x, y)
+	return Spring.IsAboveMiniMap(x, y) or (WG.guiPip and WG.guiPip.IsAbove(x, y))
+end
+
 local function stopShape(shape)
 	if shape and WG.StopDrawUnitShapeGL4 then
 		WG.StopDrawUnitShapeGL4(shape)
@@ -289,8 +294,23 @@ function widget:SelectionChanged(sel)
 	selectionDirty = true
 end
 
-local function previewCandidate(extractor, unitID)
+---@param extractor UnitDefID
+local function getExtractorTechLevel(extractor)
+	return math.floor(tonumber(UnitDefs[extractor].customParams.techlevel) or 1)
+end
+
+local function previewCandidate(extractor, unitID, unitDefID)
 	if unitID and not spotBuilder.ExtractorCanBeUpgraded(unitID, extractor) then
+		return nil
+	end
+	local currentYield = unitDefID and mexBuildings[unitDefID]
+	local candidateYield = mexBuildings[extractor]
+	if
+		currentYield
+		and candidateYield
+		and candidateYield <= currentYield
+		and getExtractorTechLevel(extractor) <= getExtractorTechLevel(unitDefID)
+	then
 		return nil
 	end
 	local cmd = spotBuilder.PreviewExtractorCommand(reuseCmdPos, extractor, selectedSpot, metalMap)
@@ -312,8 +332,7 @@ local function updatePreview(mx, my)
 		return
 	end
 
-	-- The ground behind the minimap is not what a click on the minimap targets.
-	if Spring.IsAboveMiniMap(mx, my) then
+	if isAboveMap(mx, my) then
 		clearGhostBuild()
 		return
 	end
@@ -378,7 +397,7 @@ local function updatePreview(mx, my)
 				extractor = bestMex
 				selectedMex = bestMex
 				selectedSpot = spotFinder.GetClosestMexSpot(x, z)
-			else
+			elseif bestGeo and getExtractorTechLevel(bestGeo) > getExtractorTechLevel(unitDefID) then
 				extractor = bestGeo
 				selectedGeo = bestGeo
 				selectedSpot = spotFinder.GetClosestGeoSpot(x, z)
@@ -439,10 +458,10 @@ local function updatePreview(mx, my)
 		reuseCmdPos[1] = src.x
 		reuseCmdPos[2] = src.y
 		reuseCmdPos[3] = src.z
-		local cmd = previewCandidate(extractor, unitUuid)
+		local cmd = previewCandidate(extractor, unitUuid, unitDefID)
 		if not cmd and selectedMex then
 			for _, mex in ipairs(mexAlternatives) do
-				cmd = previewCandidate(mex, unitUuid)
+				cmd = previewCandidate(mex, unitUuid, unitDefID)
 				if cmd then
 					selectedMex = mex
 					break
@@ -450,9 +469,7 @@ local function updatePreview(mx, my)
 			end
 		end
 		if cmd and selectedMex and unitDefID then
-			local fromTech = math.floor(tonumber(UnitDefs[unitDefID].customParams.techlevel) or 1)
-			local toTech = math.floor(tonumber(UnitDefs[selectedMex].customParams.techlevel) or 1)
-			showMexUpgradeCursor = fromTech == 1 and toTech == 2
+			showMexUpgradeCursor = getExtractorTechLevel(unitDefID) == 1 and getExtractorTechLevel(selectedMex) == 2
 		end
 		drawBuildPreview(cmd)
 		return unitUuid
@@ -466,7 +483,7 @@ end
 ---@param y integer
 local function updatePressDrag(press, x, y)
 	press.radius = nil
-	if Spring.IsAboveMiniMap(x, y) then
+	if isAboveMap(x, y) then
 		clearGhostBuild()
 		return
 	end
@@ -509,7 +526,11 @@ function widget:Update(dt)
 		buildPress = nil
 		clearGhostBuild()
 	end
-	if not widgetHandler:ModalAllows(widget) or select(2, spGetActiveCommand()) then
+	if
+		not widgetHandler:ModalAllows(widget)
+		or select(2, spGetActiveCommand())
+		or (WG.WaypointDragger and WG.WaypointDragger.GetBuildPreview())
+	then
 		buildPress = nil
 		clearGhostBuild()
 		return
@@ -591,7 +612,7 @@ end
 ---@param x integer
 ---@param y integer
 function widget:MousePress(x, y, button)
-	if button ~= 3 or (buildPress and widgetHandler:IsMouseOwner()) or Spring.IsAboveMiniMap(x, y) then
+	if button ~= 3 or (buildPress and widgetHandler:IsMouseOwner()) or isAboveMap(x, y) then
 		return false
 	end
 
@@ -641,7 +662,7 @@ function widget:MouseRelease(x, y, button)
 	buildPress = nil
 	local _, _, _, _, _, offscreen = spGetMouseState()
 	local _, activeCmd = spGetActiveCommand()
-	if offscreen or Spring.IsAboveMiniMap(x, y) or activeCmd or hasCloakedBuilder() then
+	if offscreen or isAboveMap(x, y) or activeCmd or hasCloakedBuilder() then
 		clearGhostBuild()
 		return false
 	end

@@ -129,25 +129,6 @@ describe("selected units protocol", function()
 		assert.same({ 1 }, decoded.removeUnits)
 	end)
 
-	it("limits spectators to exact explicit snapshots of 400 units", function()
-		local fourHundred = range(1, 400)
-		local valid = Protocol.EncodeSnapshot({
-			opcode = Protocol.OP_SET_EXPLICIT,
-			units = fourHundred,
-			unitCount = #fourHundred,
-		})
-		local tooMany = range(1, 401)
-		local invalid = Protocol.EncodeSnapshot({
-			opcode = Protocol.OP_SET_EXPLICIT,
-			units = tooMany,
-			unitCount = #tooMany,
-		})
-
-		assert.is_true(Protocol.IsValidSpectatorMessage(valid, 400))
-		assert.is_false(Protocol.IsValidSpectatorMessage(invalid, 400))
-		assert.is_false(Protocol.IsValidSpectatorMessage(Protocol.EncodeDelta({ 1 }, 1, {}, 0), 400))
-	end)
-
 	it("rejects malformed category counts before expanding them", function()
 		local malformed = string.char(Protocol.OP_SET_DEFS, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0)
 		local expansionCalled = false

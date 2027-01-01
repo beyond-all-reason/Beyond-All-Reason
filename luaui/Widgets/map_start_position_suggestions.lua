@@ -30,7 +30,7 @@ local spGetTeamColor = Spring.GetTeamColor
 
 --todo: gl4 (also make circles more transparent as you zoom in)
 
-local base64 = require("common/luaUtilities/base64")
+local decodeModoption = require("common/luaUtilities/modoption_payload").Decode
 
 -- config
 -- ======
@@ -210,9 +210,11 @@ local function loadStartPositions()
 		return
 	end
 
-	local decoded = base64.Decode(modoptionDataRaw)
-	local decompressed = VFS.ZlibDecompress(decoded)
-	local parsed = Json.decode(decompressed)
+	local parsed = decodeModoption(modoptionDataRaw)
+	if not parsed then
+		Spring.Log(widget:GetInfo().name, LOG.WARNING, "Could not decode mapmetadata_startpos")
+		return
+	end
 
 	local allyTeamCount, playersPerTeam = getTeamSizes()
 	return loadStartPositionsFromData(parsed, allyTeamCount, playersPerTeam)

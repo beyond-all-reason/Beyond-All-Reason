@@ -308,6 +308,7 @@ local function unitDef_Post(name, uDef)
 				filtered[#filtered + 1] = transportName
 			end
 			uDef.buildoptions = filtered
+			buildoptions = filtered
 		end
 	end
 
@@ -427,15 +428,6 @@ local function unitDef_Post(name, uDef)
 			and (customparams.metal_extractor and customparams.metal_extractor > 0)
 		then
 			customparams.modoption_blocked = true
-		end
-	end
-
-	if modOptions.legionsimplifiedmexes then
-		local legiont15mex = {
-			legmext15 = true,
-		}
-		if legiont15mex[basename] then
-			uDef.customparams.modoption_blocked = true
 		end
 	end
 

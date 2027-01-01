@@ -84,7 +84,7 @@ function gadget:UnitGiven(unitID)
 end
 
 function gadget:Initialize()
-	if not Spring.GetGameRulesParam("inMission") then
+	if not table.any(Spring.GetTeamList(), isSkirmishAITeam) then
 		gadgetHandler:RemoveGadget()
 		return
 	end

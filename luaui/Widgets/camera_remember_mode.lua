@@ -42,8 +42,10 @@ function widget:Initialize()
 end
 
 function widget:GetConfigData()
-	-- While a scripted camera sequence plays, the live state is the sequence's: remember the player's own.
-	local playerCamState = WG.cinematicCamera and WG.cinematicCamera.GetPlayerCameraState()
+	-- While another player's camera is tracked or a scripted camera sequence plays, the live state is
+	-- theirs: remember the player's own.
+	local playerCamState = WG.lockcamera and WG.lockcamera.GetOwnCameraState and WG.lockcamera.GetOwnCameraState()
+		or WG.cinematicCamera and WG.cinematicCamera.GetPlayerCameraState()
 	local camState = table.copy(playerCamState or spGetCameraState())
 	if camState.ry and Spring.GetConfigInt("CamSpringLockCardinalDirections") == 1 and camState.mode == 2 then
 		camState.ry = CameraMath.GetCardinalLockSafeYaw(camState.ry)

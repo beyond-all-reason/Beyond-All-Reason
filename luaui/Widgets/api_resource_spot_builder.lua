@@ -469,10 +469,11 @@ end
 ---Gives build order to the units that can make the selected building, all other builders get guard commands to the primary builders
 ---@param units table
 ---@param constructorIds table
----@param buildingId UnitDefID
+---@param buildingId table
 ---@param shift table
+---@param insertAtFront boolean the build orders go in front of the queues, so the other builders keep theirs without a guard order
 ---@return table main builders, the ones that can make the selected building
-local function sortBuilders(units, constructorIds, buildingId, shift)
+local function sortBuilders(units, constructorIds, buildingId, shift, insertAtFront)
 	-- Add highest producing constructors to mainBuilders table + give guard orders to "inferior" constructors
 	local mainBuilders = {}
 	local secondaryBuilders = {}
@@ -490,7 +491,7 @@ local function sortBuilders(units, constructorIds, buildingId, shift)
 					break
 				end
 			end
-			if not canBuild then
+			if not canBuild and not insertAtFront then
 				secondaryBuilders[#secondaryBuilders + 1] = id
 			end
 		end
@@ -591,6 +592,10 @@ local function getExtractorBuildOptions(spot, extractor, facing)
 end
 
 ---Returns the build command {unitDefID, x, y, z, facing, owner} nearest the requested coordinates.
+---@param params [number, number, number] requested x, y, z
+---@param extractor UnitDefID
+---@param spot table? full spot with isMex or isGeo, not just a position
+---@param metalMap boolean? on metal maps with no spot, previews upgrades only
 ---@return table? command
 local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	if metalMap and not spot then
@@ -604,53 +609,30 @@ local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	end
 end
 
-local function insertPreviewCmds(cmds, builders, getInsertionIndex)
-	local first, last = cmds[1], cmds[#cmds]
-	local entry, exit = { first[2], first[3], first[4] }, { last[2], last[3], last[4] }
-	for _, unitID in ipairs(builders) do
-		local index = getInsertionIndex(unitID, entry, exit)
-		for i, cmd in ipairs(cmds) do
-			local cmdID = -cmd[1]
-			if index then
-				spGiveOrderToUnit(
-					unitID,
-					CMD.INSERT,
-					{ index + i - 1, cmdID, CMD.OPT_SHIFT, cmd[2], cmd[3], cmd[4], cmd[5] },
-					{ "alt" }
-				)
-			else
-				spGiveOrderToUnit(unitID, cmdID, { cmd[2], cmd[3], cmd[4], cmd[5] }, { "shift" })
-			end
-		end
-	end
-end
-
 local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 	if not cmds or #cmds <= 0 then
 		return
 	end
 	local units = selectedUnits
-	local buildingId = cmds[1][1] ---@type UnitDefID All orders have the same building ID.
-	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift)
+	local buildingId = cmds[1][1] ---@as integer -- assume they are all the same building id
+	local _, _, meta, _ = Spring.GetModKeyState()
+	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift, meta)
 
 	if not mainBuilders or #mainBuilders <= 0 then
 		return
 	end
 
-	local insert = WG.command_insert
-	if shift and insertInRoute and insert then
-		if #cmds == 1 then
-			local cmd = cmds[1]
-			if insert.tryInsertBuild(mainBuilders, -buildingId, { cmd[2], cmd[3], cmd[4], cmd[5] }) then
-				return
-			end
-		elseif insert.isBetweenActive() then
-			insertPreviewCmds(cmds, mainBuilders, insert.getInsertionIndex)
+	local insert = WG.CommandInsert
+	if shift and insertInRoute and insert and insert.IsBetweenActive() then
+		local orders = {}
+		for i, cmd in ipairs(cmds) do
+			orders[i] = { cmd[2], cmd[3], cmd[4], cmd[5] }
+		end
+		local group = { units = mainBuilders, orders = orders, routeEnd = orders[#orders] }
+		if insert.GiveOrders(-buildingId, orders[1], { shift = true }, { group }) then
 			return
 		end
 	end
-
-	local _, _, meta, _ = Spring.GetModKeyState()
 
 	local unitArray = {} -- make unit array to avoid extra work
 	for i = 1, #mainBuilders do
@@ -685,7 +667,7 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 				fakeShift = true
 			end
 			local opt = fakeShift and { "shift" } or {}
-			Spring.GiveOrderToUnitArray(unitArray, -buildingId --[[@as integer]], orderParams, opt)
+			Spring.GiveOrderToUnitArray(unitArray, -buildingId, orderParams, opt)
 		end
 	end
 end

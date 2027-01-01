@@ -46014,6 +46014,20 @@
     "date": "2026-12-02"
   },
   {
+    "file": "bitmaps/groundfx/scavbossstararm.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10597,
+    "date": "2026-12-29"
+  },
+  {
+    "file": "bitmaps/groundfx/scavbossstarflow.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10597,
+    "date": "2026-12-29"
+  },
+  {
     "file": "bitmaps/loadpictures/armada.jpg",
     "license": "LicenseRef-BAR-CLA-1.0",
     "contributor": "Rubus",
@@ -47943,6 +47957,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/armmygalomorph.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "icexuick",
@@ -49906,6 +49927,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/inverted/armmygalomorph.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "icexuick",
@@ -66101,6 +66129,20 @@
     "license": "CC-BY-SA-4.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "objects3d/Units/armmygalomorph.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
+    "file": "objects3d/Units/armmygalomorph_dead.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "Beherith",
@@ -85166,6 +85208,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "unitpics/armmygalomorph.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
     "contributor": "Beherith",
     "date": "2026-09-01T19:52:22Z",
     "file": "unitpics/armnanotc.dds",
@@ -92254,6 +92303,13 @@
     "license": "CC-BY-SA-4.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "unitpics/scavengers/armmygalomorph.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "Beherith",

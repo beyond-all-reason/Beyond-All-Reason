@@ -1056,13 +1056,13 @@ function widget:Initialize()
 		Spring.PlaySoundStream(currentTrack, 1)
 		playing = true
 		spSetConfigInt("music", (playing and 1 or 0))
-		local playedTime, totalTime = Spring.GetSoundStreamTime()
+		-- drop the times and fade of the previous track, or this one would be faded out and replaced
+		playedTime, totalTime = Spring.GetSoundStreamTime()
 		interruptionTime = totalTime + 2
-		if fadeDirection then
-			setMusicVolume(fadeLevel)
-		else
-			setMusicVolume(100)
-		end
+		fadeDirection = nil
+		fadeOutSkipTrack = false
+		fadeLevel = 100
+		setMusicVolume(fadeLevel)
 		updateDrawing = true
 	end
 	WG.music.RefreshSettings = function()
@@ -1300,7 +1300,8 @@ function widget:Update(dt)
 	prevPlayedTime = playedTime
 
 	if playing and (paused or frame < 1) then
-		if totalTime == 0 then
+		-- (an empty playlist never starts a stream: don't retry it every frame)
+		if totalTime == 0 and spDiffTimers(spGetTimer(), lastTrackAttemptTime) > 2.0 then
 			playInterlude = false
 			PlayNewTrack(true)
 		end
@@ -1661,8 +1662,6 @@ function PlayNewTrack(paused)
 		if currentTrackListString == "defeat" then
 			currentTrack = currentTrackList[defeatTracksPlayCounter]
 		end
-	elseif #currentTrackList == 0 then
-		return
 	end
 
 	if currentTrack then

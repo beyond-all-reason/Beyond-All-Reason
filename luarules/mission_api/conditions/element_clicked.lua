@@ -8,11 +8,11 @@ return {
 		{ name = 'elementID', required = true, type = ParameterTypes.String },
 	},
 	callins = {
-		ElementClicked = function(trigger, triggerID, context, elementID)
-			if trigger.parameters.elementID ~= elementID then
+		ElementClicked = function(condition, context, elementID)
+			if condition.parameters.elementID ~= elementID then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

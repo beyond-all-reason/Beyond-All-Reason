@@ -40,11 +40,16 @@ for i, uDefIDString in ipairs(startUnits) do
 	end
 end
 
+local cachedBitmaps = {} -- radar icons already loaded, units share them
+
 local function loadToTexture(id)
 	gl.Texture("#" .. id)
 	--gl.TexRect(-1, -1, 0, 0)
-	if iconTypes[id] and iconTypes[id].bitmap then
-		gl.Texture(":l:" .. iconTypes[id].bitmap)
+	local icon = iconTypes[UnitDefs[id].iconType]
+	local bitmap = icon and icon.bitmap
+	if bitmap and not cachedBitmaps[bitmap] then
+		cachedBitmaps[bitmap] = true
+		gl.Texture(":l:" .. bitmap)
 		--gl.TexRect(-1, -1, 0, 0)
 	end
 end

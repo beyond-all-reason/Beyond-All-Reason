@@ -102,6 +102,8 @@ function widget:ViewResize()
 	if WG.buildmenu then
 		buildmenuBottomPosition = WG.buildmenu.getBottomPosition()
 		buildmenuAlwaysShow = WG.buildmenu.getAlwaysShow()
+	else
+		buildmenuBottomPosition = false
 	end
 
 	local omPosX, omPosY, omWidth, omHeight = 0, 0, 0, 0
@@ -801,9 +803,7 @@ function widget:Update(dt)
 		end
 
 		if WG.buildmenu and WG.buildmenu.getBottomPosition then
-			local prevbuildmenuBottomPos = buildmenuBottomPos
-			buildmenuBottomPos = WG.buildmenu.getBottomPosition()
-			if buildmenuBottomPos ~= prevbuildmenuBottomPos then
+			if buildmenuBottomPosition ~= WG.buildmenu.getBottomPosition() then
 				widget:ViewResize()
 				doUpdate = true
 			end
@@ -847,7 +847,7 @@ function widget:MousePress(x, y, button)
 					math_isInRect(x, y, groupButtons[i][1], groupButtons[i][2], groupButtons[i][3], groupButtons[i][4])
 				then
 					if shift then
-						local units = selectedUnits
+						local units = Spring.GetSelectedUnits() -- not selectedUnits: that table is the widget handler's
 						local groupUnits = Spring.GetGroupUnits(groupButtons[i][5])
 						for i = 1, #groupUnits do
 							units[#units + 1] = groupUnits[i]

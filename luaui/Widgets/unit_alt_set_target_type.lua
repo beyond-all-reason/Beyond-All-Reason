@@ -29,13 +29,14 @@ local spDiffTimers = Spring.DiffTimers
 local spGetMyTeamID = Spring.GetLocalTeamID
 local spGetActiveCommand = Spring.GetActiveCommand
 local spGetMouseState = Spring.GetMouseState
-local spTraceScreenRay = Spring.TraceScreenRay
 local spGetModKeyState = Spring.GetModKeyState
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitRadius = Spring.GetUnitRadius
 local spGetGroundHeight = Spring.GetGroundHeight
 local spValidUnitID = Spring.ValidUnitID
 local ENEMY_UNITS = Spring.ENEMY_UNITS
+
+local cursorWorldPos = VFS.Include("luaui/Include/cursor_world_pos.lua")
 
 local table_insert = table.insert
 local math_sin = math.sin
@@ -312,27 +313,23 @@ local function handleSelectionLine()
 		return
 	end
 
-	local mx, my = spGetMouseState()
-	local _, worldPos = spTraceScreenRay(mx, my, true)
-	if not worldPos then
-		clear()
+	-- The order goes to where the button was pressed, so a drag keeps that target.
+	local _, _, leftPressed = spGetMouseState()
+	if leftPressed then
 		return
 	end
 
-	if worldPos and worldPos[1] then
-		local myTeam = spGetMyTeamID()
-		local targetID = FindNearestEnemyUnit(worldPos[1], worldPos[2], worldPos[3], SNAP_RADIUS, myTeam)
-		if targetID then
-			local ux, uy, uz = spGetUnitPosition(targetID)
-			-- Enable the line
-			snappedPos = { x = ux, y = uy, z = uz }
-			cursorPos = { x = worldPos[1], y = worldPos[2], z = worldPos[3] }
-			snappedUnitID = targetID
-		else
-			clear()
-			return
-		end
+	local x, y, z = cursorWorldPos()
+	local targetID = x and FindNearestEnemyUnit(x, y, z, SNAP_RADIUS, spGetMyTeamID())
+	if not targetID then
+		clear()
+		return
 	end
+	local ux, uy, uz = spGetUnitPosition(targetID)
+	-- Enable the line
+	snappedPos = { x = ux, y = uy, z = uz }
+	cursorPos = { x = x, y = y, z = z }
+	snappedUnitID = targetID
 end
 
 function widget:GameFrame(frame)
@@ -394,16 +391,10 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 	end
 
 	if #cmdParams == 4 and not shouldCleanupTargeting then
-		local mx, my = spGetMouseState()
-		local _, worldPos = spTraceScreenRay(mx, my, true)
-
-		if worldPos and worldPos[1] then
-			local myTeam = spGetMyTeamID()
-			targetID = FindNearestEnemyUnit(worldPos[1], worldPos[2], worldPos[3], SNAP_RADIUS, myTeam)
-			-- If there's no enemy to snap the command to, clean up the targeting
-			if targetID == nil then
-				shouldCleanupTargeting = true
-			end
+		targetID = FindNearestEnemyUnit(cmdParams[1], cmdParams[2], cmdParams[3], SNAP_RADIUS, spGetMyTeamID())
+		-- If there's no enemy to snap the command to, clean up the targeting
+		if targetID == nil then
+			shouldCleanupTargeting = true
 		end
 	end
 

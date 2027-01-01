@@ -22,7 +22,28 @@ describe("Extractor build queue modifiers", function()
 				[1] = { extractsMetal = 0, buildOptions = { 2 } },
 				[2] = { extractsMetal = 0.001, buildOptions = {} },
 			},
-			CMD = { INSERT = insertID, MOVE = 10, OPT_SHIFT = 32 },
+			CMD = {
+				STOP = 0,
+				INSERT = 1,
+				MOVE = 10,
+				PATROL = 15,
+				FIGHT = 16,
+				ATTACK = 20,
+				GUARD = 25,
+				REPAIR = 40,
+				LOAD_UNITS = 75,
+				UNLOAD_UNITS = 80,
+				UNLOAD_UNIT = 81,
+				RECLAIM = 90,
+				MANUALFIRE = 105,
+				RESTORE = 110,
+				RESURRECT = 125,
+				CAPTURE = 130,
+				OPT_RIGHT = 16,
+				OPT_SHIFT = 32,
+				OPT_CTRL = 64,
+				OPT_ALT = 128,
+			},
 			WG = {},
 			widgetHandler = {
 				AddAction = function(_, _, handler, _, types)
@@ -79,7 +100,14 @@ describe("Extractor build queue modifiers", function()
 	end)
 
 	it("inserts an explicit builder order at the shortest detour", function()
-		assert.is_true(env.WG.command_insert.tryInsertBuild({ 12 }, -2, { 50, 0, 100, 0 }))
+		assert.is_true(
+			env.WG.CommandInsert.GiveOrders(
+				-2,
+				{ 50, 0, 100, 0 },
+				{ shift = true },
+				{ { units = { 12 }, orders = { { 50, 0, 100, 0 } } } }
+			)
+		)
 		assert.same({ { 12, insertID, { 1, -2, 32, 50, 0, 100, 0 }, { "alt" } } }, sent)
 	end)
 
@@ -102,6 +130,16 @@ describe("Extractor build queue modifiers", function()
 		assert.same({
 			{ 11, insertID, { 1, -2, 32, 60, 0, 100, 0 }, { "alt" } },
 			{ 11, insertID, { 2, -2, 32, 40, 0, 100, 0 }, { "alt" } },
+		}, sent)
+	end)
+
+	it("appends a block when returning from the last extractor would be a longer detour", function()
+		loadWidget("api_resource_spot_builder")
+		local api = env.WG.resource_spot_builder ---@type table<string, function>
+		api.ApplyPreviewCmds({ { 2, 15, 0, 100, 0 }, { 2, 100, 0, 100, 0 } }, api.GetMexConstructors(), true, true)
+		assert.same({
+			{ 11, -2, { 15, 0, 100, 0 }, { "shift" } },
+			{ 11, -2, { 100, 0, 100, 0 }, { "shift" } },
 		}, sent)
 	end)
 

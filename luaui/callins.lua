@@ -139,6 +139,7 @@ CallInsList = {
 
 	"LanguageChanged",
 	"SettingChanged",
+	"TeamColorsChanged",
 
 	"UnitSale",
 	"UnitSold",

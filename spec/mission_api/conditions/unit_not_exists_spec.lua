@@ -19,16 +19,14 @@ local unitNotExists = MissionSpecEnv.include(env, "luarules/mission_api/conditio
 local onMetaUnitRemoved = unitNotExists.callins.MetaUnitRemoved
 
 describe("mission_api.conditions.unit_not_exists", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
 		local context = ConditionContextBuilder.new():WithEnv(env):Build()
 		return context, context.timesFired
 	end
-
-	local triggerID = "t"
 
 	it("declares its type and parameters", function()
 		assert.are.equal("UnitNotExists", unitNotExists.type)
@@ -46,21 +44,20 @@ describe("mission_api.conditions.unit_not_exists", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		onMetaUnitRemoved(trigger({ includeUnit = { unitName = "engineers" } }), triggerID, context, 100, 1, 0)
+		onMetaUnitRemoved(condition({ includeUnit = { unitName = "engineers" } }), context, 100, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		onMetaUnitRemoved(trigger({ includeUnit = { unitDefName = { [2] = true } } }), triggerID, context, 100, 1, 0) -- unitDefID 1 = armpw
+		onMetaUnitRemoved(condition({ includeUnit = { unitDefName = { [2] = true } } }), context, 100, 1, 0) -- unitDefID 1 = armpw
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName", function()
 		local context, fired = newContext()
 		onMetaUnitRemoved(
-			trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 5 } }),
-			triggerID,
+			condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 5 } }),
 			context,
 			100,
 			1,
@@ -72,8 +69,7 @@ describe("mission_api.conditions.unit_not_exists", function()
 	it("fires when the last matching unit is gone", function()
 		local context, fired = newContext()
 		onMetaUnitRemoved(
-			trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }),
-			triggerID,
+			condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }),
 			context,
 			100,
 			1,

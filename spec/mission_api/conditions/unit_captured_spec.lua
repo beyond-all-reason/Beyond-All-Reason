@@ -20,8 +20,8 @@ local unitCaptured = MissionSpecEnv.include(env, "luarules/mission_api/condition
 local onUnitTaken = unitCaptured.callins.UnitTaken
 
 describe("mission_api.conditions.unit_captured", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -29,24 +29,13 @@ describe("mission_api.conditions.unit_captured", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
 	-- unitID 100 changes from team 0 to team 1. The gadget passes the capture flag it saw in
 	-- AllowUnitTransfer, which is true here unless the test says otherwise.
-	local function taken(trigger, context, unitDefID, opts)
+	local function taken(condition, context, unitDefID, opts)
 		opts = opts or {}
 		GG["MissionAPI"].transferringUnits = opts.transferringUnits
 		GG["MissionAPI"].capturingUnits = opts.capturingUnits
-		onUnitTaken(
-			trigger,
-			triggerID,
-			context,
-			100,
-			unitDefID,
-			opts.oldTeam or 0,
-			opts.newTeam or 1,
-			opts.captured ~= false
-		)
+		onUnitTaken(condition, context, 100, unitDefID, opts.oldTeam or 0, opts.newTeam or 1, opts.captured ~= false)
 		GG["MissionAPI"].transferringUnits = nil
 		GG["MissionAPI"].capturingUnits = nil
 	end
@@ -70,44 +59,48 @@ describe("mission_api.conditions.unit_captured", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		taken(trigger({ includeUnit = { unitName = "engineers" } }), context, 1)
+		taken(condition({ includeUnit = { unitName = "engineers" } }), context, 1)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		taken(trigger({ includeUnit = { unitDefName = { [2] = true } } }), context, 1) -- unitDefID 1 = armpw
+		taken(condition({ includeUnit = { unitDefName = { [2] = true } } }), context, 1) -- unitDefID 1 = armpw
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by oldTeamName", function()
 		local context, fired = newContext()
-		taken(trigger({ includeUnit = { unitDefName = { [1] = true } }, oldTeamName = 5 }), context, 1)
+		taken(condition({ includeUnit = { unitDefName = { [1] = true } }, oldTeamName = 5 }), context, 1)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by newTeamName", function()
 		local context, fired = newContext()
-		taken(trigger({ includeUnit = { unitDefName = { [1] = true } }, newTeamName = 5 }), context, 1)
+		taken(condition({ includeUnit = { unitDefName = { [1] = true } }, newTeamName = 5 }), context, 1)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires for a matching capture", function()
 		local context, fired = newContext()
-		taken(trigger({ includeUnit = { unitDefName = { [1] = true } }, oldTeamName = 0, newTeamName = 1 }), context, 1)
+		taken(
+			condition({ includeUnit = { unitDefName = { [1] = true } }, oldTeamName = 0, newTeamName = 1 }),
+			context,
+			1
+		)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not fire for a gift", function()
 		local context, fired = newContext()
-		taken(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, { captured = false })
+		taken(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, { captured = false })
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters mission captures by default", function()
 		local context, fired = newContext()
 		taken(
-			trigger({ includeUnit = { unitDefName = { [1] = true } } }),
+			condition({ includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			1,
 			{ transferringUnits = true, capturingUnits = true }
@@ -118,7 +111,7 @@ describe("mission_api.conditions.unit_captured", function()
 	it("fires on a mission capture when ignoreMissionActions is false, whatever the engine flag says", function()
 		local context, fired = newContext()
 		taken(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, ignoreMissionActions = false }),
+			condition({ includeUnit = { unitDefName = { [1] = true } }, ignoreMissionActions = false }),
 			context,
 			1,
 			{ transferringUnits = true, capturingUnits = true, captured = false }
@@ -129,7 +122,7 @@ describe("mission_api.conditions.unit_captured", function()
 	it("does not fire on a mission gift, even when ignoreMissionActions is false", function()
 		local context, fired = newContext()
 		taken(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, ignoreMissionActions = false }),
+			condition({ includeUnit = { unitDefName = { [1] = true } }, ignoreMissionActions = false }),
 			context,
 			1,
 			{ transferringUnits = true, captured = true }

@@ -181,6 +181,7 @@ local lightningConfigs = {
 		feather = 0.4,
 		baseWidth = 2.3,
 		reach = 425,
+		floodCap = 192, -- staggered bosses request many per frame, a lower cap leaves room for other effects
 		branchCount = 1,
 		childCount = 1.5,
 		childDecay = 0.6, -- forks thin out with depth (1.2 -> 0.72 -> 0.43 ...)
@@ -511,7 +512,9 @@ local ENABLE_DYNAMIC_ANIMATION = false
 --------------------------------------------------------------------------------
 local INITIAL_VBO_SIZE = 512
 local IDLE_SKIP_FRAMES = 3
-local MAX_ACTIVE = 256 -- hard cap on simultaneous bursts (oldest dropped)
+local MAX_ACTIVE = 256 -- hard cap on simultaneous bursts (direct requests refused, delayed ones drop the oldest)
+local MAX_BUILDS_PER_FRAME = 24 -- bursts built per frame, the rest wait for the next frames
+local MAX_PENDING = 1024 -- delayed requests are refused beyond this many scheduled bursts (a commander spawn has 13)
 
 -- Lifetime envelope (fractions of each burst's lifeFrames)
 local FADE_IN_FRAC = 0.04 -- burst fades in over this fraction of life
@@ -1271,7 +1274,7 @@ local function emitBurstLight(cfg, x, y, z, burstSizeScale, burstIntensity, burs
 	)
 end
 
-local function spawnBurst(configName, x, y, z, sizeScale, intensityScale, widthScale)
+local function spawnBurst(configName, x, y, z, sizeScale, intensityScale, widthScale, birthFrame)
 	local cfg = lightningConfigs[configName]
 	if not cfg then
 		return
@@ -1386,7 +1389,7 @@ local function spawnBurst(configName, x, y, z, sizeScale, intensityScale, widthS
 		x = x,
 		y = y,
 		z = z,
-		birthFrame = spGetGameFrame(),
+		birthFrame = birthFrame or spGetGameFrame(),
 		lifeFrames = burstLifeFrames,
 		intensity = cfg.intensity * burstIntensity,
 		-- Keep intensity-driven size/glow bounded so one very bright burst does not
@@ -1413,20 +1416,23 @@ local function spawnBurst(configName, x, y, z, sizeScale, intensityScale, widthS
 	active[nActive] = burst
 	idleSkipCounter = 0
 
+	-- The light starts now and not at birthFrame, its widget never removes a light that is already over.
 	emitBurstLight(cfg, x, y, z, burstSizeScale, burstIntensity, burstLifeFrames, complexity01)
 end
 
 --------------------------------------------------------------------------------
 -- Scheduled / scattered spawns
 -- Bursts can be delayed and scattered across an area over time (e.g. the
--- commander-spawn crackle). Pending entries are kept in a queue and emitted by
--- updateBolts() once their target frame is reached.
+-- commander-spawn crackle), or wait because a frame has more requests than the
+-- build budget. Pending entries are kept in a queue and emitted by updateBolts()
+-- once their target frame is reached.
 --------------------------------------------------------------------------------
 local pending = {}
 local nPending = 0
+local nWaiting = 0 -- pending entries that are due but not built yet
 local nextPendingFrame = math.huge
 
-local function schedule(configName, x, y, z, sizeScale, intensityScale, widthScale, atFrame)
+local function schedule(configName, x, y, z, sizeScale, intensityScale, widthScale, atFrame, birthFrame)
 	nPending = nPending + 1
 	pending[nPending] = {
 		configName = configName,
@@ -1437,6 +1443,7 @@ local function schedule(configName, x, y, z, sizeScale, intensityScale, widthSca
 		intensityScale = intensityScale,
 		widthScale = widthScale,
 		frame = atFrame,
+		birthFrame = birthFrame,
 	}
 	if atFrame < nextPendingFrame then
 		nextPendingFrame = atFrame
@@ -1451,11 +1458,21 @@ local function requestLightning(configName, x, y, z, sizeScale, intensityScale)
 	if not cfg then
 		return
 	end
+	local startDelay = cfg.startDelay or 0
+	-- Delayed effects come due over many frames, so they have a cap of their own.
+	local isFull
+	if startDelay > 0 then
+		isFull = nPending >= MAX_PENDING
+	else
+		isFull = nActive + nWaiting >= (cfg.floodCap or MAX_ACTIVE)
+	end
+	if isFull then
+		return
+	end
 	sizeScale = (sizeScale and sizeScale > 0) and sizeScale or 1.0
 	intensityScale = intensityScale or 1.0
 
 	local frame = spGetGameFrame()
-	local startDelay = cfg.startDelay or 0
 
 	-- Central burst (at the unit), optionally raised and delayed.
 	local cx = x
@@ -1464,11 +1481,13 @@ local function requestLightning(configName, x, y, z, sizeScale, intensityScale)
 	local cSize = sizeScale * (cfg.centerSizeScale or 1.0)
 	local cInt = intensityScale * (cfg.centerIntensityScale or 1.0)
 	local cWidth = cfg.centerWidthScale or 1.0
+	-- A burst is invisible at age 0, so a direct one starts at its request to show at a draw some frames later.
+	local birthFrame = nil
 	if startDelay <= 0 then
-		spawnBurst(configName, cx, cy, cz, cSize, cInt, cWidth)
-	else
-		schedule(configName, cx, cy, cz, cSize, cInt, cWidth, frame + startDelay)
+		birthFrame = frame
+		nWaiting = nWaiting + 1
 	end
+	schedule(configName, cx, cy, cz, cSize, cInt, cWidth, frame + startDelay, birthFrame)
 
 	-- Scattered area sparks crackling around the origin over time.
 	local scatterCount = cfg.scatterCount or 0
@@ -1501,13 +1520,21 @@ local function processPending(frame)
 	end
 	local w = 0
 	local nextFrame = math.huge
+	local nBuilt = 0
+	nWaiting = 0
 	for r = 1, nPending do
 		local p = pending[r]
-		if p.frame <= frame then
-			spawnBurst(p.configName, p.x, p.y, p.z, p.sizeScale, p.intensityScale, p.widthScale)
+		local isDue = p.frame <= frame
+		if isDue and nBuilt < MAX_BUILDS_PER_FRAME then
+			nBuilt = nBuilt + 1
+			spawnBurst(p.configName, p.x, p.y, p.z, p.sizeScale, p.intensityScale, p.widthScale, p.birthFrame)
 		else
 			w = w + 1
 			pending[w] = p
+			if isDue then
+				p.birthFrame = nil -- starts when it is built, so the wait does not shorten it
+				nWaiting = nWaiting + 1
+			end
 			if p.frame < nextFrame then
 				nextFrame = p.frame
 			end

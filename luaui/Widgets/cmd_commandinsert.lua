@@ -19,15 +19,18 @@ end
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGameFrame = Spring.GetGameFrame
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spGiveOrderToUnitArray = Spring.GiveOrderToUnitArray
 local spGetUnitCommandCount = Spring.GetUnitCommandCount
 local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 
 local MAX_QUEUE_WALK = 100
 
+local math_sqrt = math.sqrt
+
 local modifiers = {
 	prepend_between = false,
 	prepend_queue = false,
-} ---@type table<string, boolean>
+}
 
 -- Current position in prepend queue for prepend_queue mode
 local prependPos = 0
@@ -78,19 +81,35 @@ local function GetUnitOrFeaturePosition(id)
 	end
 end
 
-local function GetCommandPos(id, p1, p2, p3) --- get the command position
-	if
-		id < 0
-		or id == CMD.MOVE
-		or id == CMD.REPAIR
-		or id == CMD.RECLAIM
-		or id == CMD.RESURRECT
-		or id == CMD.DGUN
-		or id == CMD.GUARD
-		or id == CMD.FIGHT
-		or id == CMD.ATTACK
-	then
-		if p3 ~= nil then
+-- commands given at a spot or on a target
+local positionCommands = {
+	[CMD.MOVE] = true,
+	[CMD.REPAIR] = true,
+	[CMD.RECLAIM] = true,
+	[CMD.RESURRECT] = true,
+	[CMD.MANUALFIRE] = true,
+	[CMD.GUARD] = true,
+	[CMD.FIGHT] = true,
+	[CMD.ATTACK] = true,
+	[CMD.CAPTURE] = true,
+	[CMD.LOAD_UNITS] = true,
+	[CMD.UNLOAD_UNIT] = true,
+	[CMD.UNLOAD_UNITS] = true,
+	[CMD.RESTORE] = true,
+}
+
+-- working on an area, the engine puts an order with the target in front of the area's position and radius
+local targetBeforeArea = {
+	[CMD.REPAIR] = true,
+	[CMD.RECLAIM] = true,
+	[CMD.RESURRECT] = true,
+}
+
+local function GetCommandPos(id, p1, p2, p3, p4, p5) --- get the command position
+	if id < 0 or positionCommands[id] then
+		if p5 ~= nil and targetBeforeArea[id] then
+			return p2, p3, p4
+		elseif p3 ~= nil then
 			return p1, p2, p3
 		elseif p1 ~= nil then
 			return GetUnitOrFeaturePosition(p1)
@@ -99,48 +118,54 @@ local function GetCommandPos(id, p1, p2, p3) --- get the command position
 	return -10, -10, -10
 end
 
-local function distance(x, y, z, x2, y2, z2)
-	local dx, dy, dz = x - x2, y - y2, z - z2
-	return math.sqrt(dx * dx + dy * dy + dz * dz)
-end
-
-local function getInsertionIndex(unitID, first, last)
+-- where in the queue the order at cx, cy, cz makes the shortest walk, nil for the end
+local function findInsertPosition(unitID, cx, cy, cz, last)
+	local ex, ey, ez = cx, cy, cz
+	if last then
+		ex, ey, ez = last[1], last[2], last[3]
+	end
 	local commandCount = math.min(spGetUnitCommandCount(unitID) or 0, MAX_QUEUE_WALK)
 	local px, py, pz = spGetUnitPosition(unitID)
 	if not px then
-		return
+		return nil
 	end
-
-	local bestCost = math.huge
-	local bestIndex ---@type integer?
-	for i = 1, commandCount do
-		local cmdID, _, _, p1, p2, p3 = spGetUnitCurrentCommand(unitID, i)
-		if not cmdID then
-			break
+	local min_dlen = math.huge
+	local insert_pos = 0
+	for j = 1, commandCount do
+		local cmdID, _, _, p1, p2, p3, p4, p5 = spGetUnitCurrentCommand(unitID, j)
+		local px2, py2, pz2
+		if cmdID == CMD.PATROL then
+			-- walked through, but not inserted: a patrol moves itself to the back of the queue
+			px2, py2, pz2 = p1, p2, p3
+		else
+			px2, py2, pz2 = GetCommandPos(cmdID, p1, p2, p3, p4, p5)
 		end
-		local x, y, z = GetCommandPos(cmdID, p1, p2, p3)
-		if x and x > -1 then
-			-- The internal length of the new route is the same at every insertion point.
-			local cost = distance(px, py, pz, first[1], first[2], first[3])
-				+ distance(last[1], last[2], last[3], x, y, z)
-				- distance(px, py, pz, x, y, z)
-			if cost < bestCost then
-				bestCost, bestIndex = cost, i - 1
+		if px2 and px2 > -1 then
+			local dlen = math_sqrt(((px2 - ex) * (px2 - ex)) + ((py2 - ey) * (py2 - ey)) + ((pz2 - ez) * (pz2 - ez)))
+				+ math_sqrt(((px - cx) * (px - cx)) + ((py - cy) * (py - cy)) + ((pz - cz) * (pz - cz)))
+				- math_sqrt((((px2 - px) * (px2 - px)) + ((py2 - py) * (py2 - py)) + ((pz2 - pz) * (pz2 - pz))))
+			if dlen < min_dlen then
+				min_dlen = dlen
+				insert_pos = j
 			end
-			px, py, pz = x, y, z
+			px, py, pz = px2, py2, pz2
 		end
 	end
-
-	if distance(px, py, pz, first[1], first[2], first[3]) >= bestCost then
-		return bestIndex
+	-- check for insert at end of queue if its shortest walk.
+	local dlen = math_sqrt(((px - cx) * (px - cx)) + ((py - cy) * (py - cy)) + ((pz - cz) * (pz - cz)))
+	if dlen < min_dlen then
+		return nil
 	end
+	return insert_pos - 1
 end
 
-local function isBetweenActive()
-	return modifiers.prepend_between and not modifiers.prepend_queue
-end
-
-local function commandNotify(id, params, options, unitIDs)
+---Gives an order with the held insert modifier applied; a plain order from another widget would clear the queue.
+---@param id integer
+---@param params number[] the order as the player gave it
+---@param options table
+---@param replacements { units: integer[]?, orders: number[][], routeEnd: number[]? }[] units nil: the selection; orders run in list order
+---@return boolean given false without a held modifier or a position to insert at
+local function giveOrders(id, params, options, replacements)
 	if not (modifiers.prepend_between or modifiers.prepend_queue) then
 		return false
 	end
@@ -159,67 +184,109 @@ local function commandNotify(id, params, options, unitIDs)
 	-- and don't want to alias with engine at the same time.
 	if options.shift then
 		opt = opt + CMD.OPT_SHIFT
+	end
 
-		if modifiers.prepend_queue then
-			Spring.GiveOrder(CMD.INSERT, { prependPos, id, opt, unpack(params) }, { "alt" })
-
-			prependPos = prependPos + 1
-
-			return true
+	if modifiers.prepend_queue or not options.shift then
+		local position = options.shift and prependPos or 0
+		local longest = 0
+		for i = 1, #replacements do
+			local units, orders = replacements[i].units, replacements[i].orders
+			for k = 1, #orders do
+				local insertParams = { position + k - 1, id, opt, unpack(orders[k]) }
+				if units then
+					spGiveOrderToUnitArray(units, CMD.INSERT, insertParams, { "alt" })
+				else
+					Spring.GiveOrder(CMD.INSERT, insertParams, { "alt" })
+				end
+			end
+			longest = math.max(longest, #orders)
 		end
-	else
-		Spring.GiveOrder(CMD.INSERT, { 0, id, opt, unpack(params) }, { "alt" })
+		if options.shift then
+			prependPos = prependPos + longest
+		end
 
 		return true
 	end
 
-	-- Spring.GiveOrder(CMD.INSERT,{0,id,opt,unpack(params)},{"alt"})
 	local cx, cy, cz = GetCommandPos(id, params[1], params[2], params[3])
 	if not cx or cx < -1 then
 		return false
 	end
 
-	local position = { cx, cy, cz }
-	for _, unitID in ipairs(unitIDs or Spring.GetSelectedUnits()) do
-		local index = getInsertionIndex(unitID, position, position)
-		if index then
-			spGiveOrderToUnit(unitID, CMD.INSERT, { index, id, opt, unpack(params) }, { "alt" })
-		else
-			spGiveOrderToUnit(unitID, id, params, { "shift" })
+	for i = 1, #replacements do
+		local units = replacements[i].units or Spring.GetSelectedUnits()
+		local orders = replacements[i].orders
+		for j = 1, #units do
+			local unitID = units[j]
+			local position = findInsertPosition(unitID, cx, cy, cz, replacements[i].routeEnd)
+			for k = 1, #orders do
+				if position then
+					spGiveOrderToUnit(unitID, CMD.INSERT, { position + k - 1, id, opt, unpack(orders[k]) }, { "alt" })
+				else
+					spGiveOrderToUnit(unitID, id, orders[k], { "shift" })
+				end
+			end
 		end
 	end
 
 	-- When we are editing the build order we want to keep same active command after unset by engine
-	if id < 0 and not unitIDs then
+	if id < 0 and replacements[1] and not replacements[1].units then
 		Spring.SetActiveCommand(Spring.GetCmdDescIndex(id), 1, true, false, options.alt, options.ctrl, false, false)
 	end
 
 	return true
 end
 
+---Where orders that another widget gives itself go in each unit's queue, nil without a held insert modifier.
+---@param groups { units: integer[], orders: table[] }[] orders: { cmdID, params } entries, the first one with a position
+---@param shift boolean?
+---@return table<integer, integer|false>? positions false: at the end
+local function getPositions(groups, shift)
+	if not (modifiers.prepend_between or modifiers.prepend_queue) then
+		return nil
+	end
+
+	local front = modifiers.prepend_queue or not shift
+	local frontPosition = shift and prependPos or 0
+	local longest = 0
+	local positions = {}
+	for i = 1, #groups do
+		local units, orders = groups[i].units, groups[i].orders
+		local first = orders[1][2]
+		for j = 1, #units do
+			positions[units[j]] = front and frontPosition
+				or findInsertPosition(units[j], first[1], first[2], first[3])
+				or false
+		end
+		longest = math.max(longest, #orders)
+	end
+	if front and shift then
+		prependPos = prependPos + longest
+	end
+	return positions
+end
+
 function widget:CommandNotify(id, params, options)
-	return commandNotify(id, params, options)
+	return giveOrders(id, params, options, { { orders = { params } } })
 end
 
 function widget:Initialize()
+	WG.CommandInsert = {
+		GiveOrders = giveOrders,
+		GetPositions = getPositions,
+		IsBetweenActive = function()
+			return modifiers.prepend_between and not modifiers.prepend_queue
+		end,
+	}
+
 	if Spring.IsReplay() or spGetGameFrame() > 0 then
 		widget:PlayerChanged()
 	end
 
 	widgetHandler:AddAction("commandinsert", pressHandler, nil, "p")
 	widgetHandler:AddAction("commandinsert", releaseHandler, nil, "r")
-	WG.command_insert = {
-		isBetweenActive = isBetweenActive,
-		getInsertionIndex = getInsertionIndex,
-		tryInsertBuild = function(unitIDs, id, params)
-			if isBetweenActive() then
-				return commandNotify(id, params, { shift = true }, unitIDs)
-			end
-			return false
-		end,
-	}
 end
 
 function widget:Shutdown()
-	WG.command_insert = nil
+	WG.CommandInsert = nil
 end

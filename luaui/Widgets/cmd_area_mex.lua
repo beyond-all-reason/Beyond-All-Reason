@@ -24,6 +24,7 @@ local taremove = table.remove
 
 local toggledMetal, retoggleLos
 local selectedMex
+local wasActive = false
 local selectedUnits = {} ---@type UnitID[]
 local mexConstructors = {} ---@type table<UnitID, ResourceSpotConstructor?>
 local mexBuildings
@@ -357,8 +358,8 @@ local function trySplitArea(cmds)
 end
 
 local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift)
-	local insert = WG.command_insert
-	local append = shift and not (insert and insert.isBetweenActive())
+	local insert = WG.CommandInsert
+	local append = shift and not (insert and insert.IsBetweenActive())
 	local start = getAvgPositionOfValidBuilders(selectedUnits, mexConstructors, mex, append)
 	if not start then
 		return
@@ -409,15 +410,17 @@ function widget:CommandNotify(id, params, options)
 		return true
 	end
 
-	if not selectedMex then
-		selectedMex =
-			WG.resource_spot_builder.GetBestExtractorFromBuilders(selectedUnits, mexConstructors, mexBuildings)
+	-- the picked type can be left over from another selection that could build it
+	local mex = selectedMex
+	if not mex or not getAvgPositionOfValidBuilders(selectedUnits, mexConstructors, mex, false) then
+		mex = WG.resource_spot_builder.GetBestExtractorFromBuilders(selectedUnits, mexConstructors, mexBuildings)
 	end
 
-	buildArea(cmdX, cmdZ, cmdRadius, selectedMex, options.shift)
-	selectedMex = nil
+	buildArea(cmdX, cmdZ, cmdRadius, mex, options.shift)
 
+	-- with shift the command stays active, and the picked type with it
 	if not options.shift then
+		selectedMex = nil
 		if WG.gridmenu then
 			WG.gridmenu.clearCategory()
 		end
@@ -428,7 +431,15 @@ end
 -- Adjust map view mode as needed
 function widget:Update(dt)
 	local _, cmd, _ = spGetActiveCommand()
-	if cmd == CMD_AREA_MEX then
+	-- drop the picked mex type when the command is cancelled; only on leaving it, as the menus set the type
+	-- before they activate the command
+	local isActive = cmd == CMD_AREA_MEX
+	if wasActive and not isActive then
+		selectedMex = nil
+	end
+	wasActive = isActive
+
+	if isActive then
 		if spGetMapDrawMode() ~= "metal" then
 			if Spring.GetMapDrawMode() == "los" then
 				retoggleLos = true
