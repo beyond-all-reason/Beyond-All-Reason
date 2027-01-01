@@ -11,8 +11,7 @@ function widget:GetInfo()
 		enabled = true,
 		handler = true,
 		modalExempt = true, -- chat stays readable and usable while a window is open
-		component = "chat",
-		hidesItself = true, -- hidden, its input line still opens: Enter would else reach the engine's prompt
+		component = "chat", -- hides only the history, so Enter does not reach the engine's prompt
 	}
 end
 
@@ -486,7 +485,9 @@ local function refreshGivecatAutocompleteFilters()
 	local interfaceFile = VFS.LoadFile("language/" .. language .. "/interface.json")
 		or VFS.LoadFile("language/en/interface.json")
 	clearAutocompleteSource("engine")
-	addAutocompleteCommand("engine", "set")
+	for _, uiCommand in pairs(Spring.GetUICommands()) do
+		addAutocompleteCommand("engine", uiCommand.command:lower())
+	end
 	if not interfaceFile then
 		for _, keybinding in pairs(Spring.GetKeyBindings() or {}) do
 			local cmd = keybinding and keybinding.command
@@ -2193,8 +2194,7 @@ function state.reclaimText()
 	updateTextInputDlist = true
 end
 
--- Hidden as an interface component (widgetHandler:HideComponents) only the input line stays. The history
--- that opens with it comes back with the panel.
+-- The history that opens with the input line returns when the component is shown.
 function state.followComponentHidden()
 	local wasHidden = state.componentHidden
 	state.componentHidden = widgetHandler:IsComponentHidden("chat")

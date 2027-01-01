@@ -176,7 +176,7 @@ local function updateUI()
 				.. "\n\255\255\120\050"
 				.. warningTooltipText2
 		end
-		WG.tooltip.AddTooltip("converter_usage", area, tooltipText, nil, tooltipTitle, "topbar")
+		WG.tooltip.AddTooltip("converter_usage", area, tooltipText, nil, tooltipTitle, "Converter Usage")
 		tooltipDirty = false
 	end
 	displayedWarningLevel = warningLevel

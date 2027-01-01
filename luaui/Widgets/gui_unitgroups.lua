@@ -694,7 +694,7 @@ function widget:Update(dt)
 		tip.wasHidden = true
 	elseif tip.wasHidden then
 		tip.wasHidden = false
-		sec = 1 -- redraw right away: the last drawing may still show the hover
+		sec = 1 -- redraw: the last drawing may show the hover
 	end
 	sec = sec + dt
 	sec2 = sec2 + dt

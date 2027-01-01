@@ -57,15 +57,15 @@ describe("luaui.Widgets.api_mission_interface_visibility", function()
 
 		publish(loaded, encode({}, { "minimap" }))
 
-		assert.are.same({ { "HideAllComponents", REASON, { "minimap", "intel", "objectives" } } }, handlerCalls)
+		assert.are.same({ { "HideAllComponents", REASON, { "minimap", "intel" } } }, handlerCalls)
 	end)
 
-	it("hides one of the mission's own components that the mission names", function()
+	it("hides the mission's own component when the mission names it", function()
 		local loaded = loadWidget()
 
 		publish(loaded, encode({ "intel" }, {}))
 
-		assert.are.same({ { "HideAllComponents", REASON, { "objectives" } } }, handlerCalls)
+		assert.are.same({ { "HideAllComponents", REASON, {} } }, handlerCalls)
 	end)
 
 	it("shows everything again once the mission hides nothing", function()

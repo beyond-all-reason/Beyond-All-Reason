@@ -514,7 +514,7 @@ local function factoryPresetKeyHandler(_, _, args)
 	local selUnit, unitDef = getSingleFactory()
 	local gr = tonumber(key)
 
-	if selUnit == nil then
+	if selUnit == nil or widgetHandler:IsComponentHidden("factoryqueues") then
 		return false
 	end
 

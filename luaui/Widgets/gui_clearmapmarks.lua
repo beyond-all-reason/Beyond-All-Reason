@@ -67,7 +67,7 @@ local function createList(size)
 			BAR.I18N("ui.clearMapmarks.tooltipctrl"),
 			nil,
 			BAR.I18N("ui.clearMapmarks.tooltip"),
-			"clearmapmarks"
+			"Clearmapmarks button"
 		)
 	end
 end

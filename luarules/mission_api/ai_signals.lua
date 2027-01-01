@@ -70,8 +70,8 @@ local readersBySignal = {
 
 ---@return string? callinName `nil` unless the AI's host sent a signal.
 ---@return any ... the callin's arguments
-local function readSignal(message, playerID)
-	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
+local function readSignal(payload, playerID)
+	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(payload, playerID)
 	if not teamID then
 		return
 	end
@@ -89,5 +89,6 @@ local function readSignal(message, playerID)
 end
 
 return {
+	MessageType = signals.MESSAGE_TYPE,
 	ReadSignal = readSignal,
 }

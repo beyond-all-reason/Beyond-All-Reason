@@ -365,21 +365,13 @@ describe("mission_api.validation.parameter_validators", function()
 			)
 		end)
 
-		it("rejects an empty list", function()
-			V.assertMessage(validateComponents({}), "UI components table is empty. Action: a, Parameter: components")
-		end)
-
-		it("rejects a table that is no list", function()
+		it("rejects a name that is no component", function()
+			local components = table.concat(V.definitions.ParameterTypes.EnumSets.UIComponents, "', '")
 			V.assertMessage(
-				validateComponents({ minimap = true }),
-				"Expected a list of UI components without gaps. Action: a, Parameter: components"
-			)
-		end)
-
-		it("rejects a name that is no string", function()
-			V.assertMessage(
-				validateComponents({ "minimap", 3 }),
-				"Unexpected parameter type, expected string, got number. Action: a, Parameter: components[2]"
+				validateComponents({ "minimap", "mini_map" }),
+				"Invalid UIComponents: 'mini_map'. Must be one of: '"
+					.. components
+					.. "'. Action: a, Parameter: components[2]"
 			)
 		end)
 

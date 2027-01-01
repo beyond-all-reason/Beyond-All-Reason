@@ -2371,6 +2371,20 @@
 					}
 				}
 			},
+			"CutsceneReached": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"cutsceneID": {
+						"name": "",
+						"description": ""
+					},
+					"timeElapsed": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"Event": {
 				"name": "",
 				"description": ""
@@ -3254,6 +3268,10 @@
 			"showRadar": {
 				"name": "",
 				"description": ""
+			},
+			"steps": {
+				"name": "",
+				"description": ""
 			}
 		},
 		"cutsceneSettings": {
@@ -3262,6 +3280,16 @@
 				"description": ""
 			},
 			"videoFile": {
+				"name": "",
+				"description": ""
+			}
+		},
+		"cutsceneStepSettings": {
+			"actions": {
+				"name": "",
+				"description": ""
+			},
+			"timeElapsed": {
 				"name": "",
 				"description": ""
 			}
@@ -3507,6 +3535,124 @@
 					"description": ""
 				}
 			},
+			"UIComponents": {
+				"buildbar": {
+					"name": "",
+					"description": ""
+				},
+				"buildmenu": {
+					"name": "",
+					"description": ""
+				},
+				"chat": {
+					"name": "",
+					"description": ""
+				},
+				"clearmapmarks": {
+					"name": "",
+					"description": ""
+				},
+				"commanderhurt": {
+					"name": "",
+					"description": ""
+				},
+				"ecostats": {
+					"name": "",
+					"description": ""
+				},
+				"factionpicker": {
+					"name": "",
+					"description": ""
+				},
+				"factoryqueues": {
+					"name": "",
+					"description": ""
+				},
+				"gameinfo": {
+					"name": "",
+					"description": ""
+				},
+				"idlebuilders": {
+					"name": "",
+					"description": ""
+				},
+				"info": {
+					"name": "",
+					"description": ""
+				},
+				"intel": {
+					"name": "",
+					"description": ""
+				},
+				"mascot": {
+					"name": "",
+					"description": ""
+				},
+				"messages": {
+					"name": "",
+					"description": ""
+				},
+				"minimap": {
+					"name": "",
+					"description": ""
+				},
+				"music": {
+					"name": "",
+					"description": ""
+				},
+				"ordermenu": {
+					"name": "",
+					"description": ""
+				},
+				"pip": {
+					"name": "",
+					"description": ""
+				},
+				"playerlist": {
+					"name": "",
+					"description": ""
+				},
+				"playertv": {
+					"name": "",
+					"description": ""
+				},
+				"pvestats": {
+					"name": "",
+					"description": ""
+				},
+				"rejoinprogress": {
+					"name": "",
+					"description": ""
+				},
+				"screenmode": {
+					"name": "",
+					"description": ""
+				},
+				"spectator_hud": {
+					"name": "",
+					"description": ""
+				},
+				"topbar": {
+					"name": "",
+					"description": ""
+				},
+				"unitgroups": {
+					"name": "",
+					"description": ""
+				},
+				"unitstats": {
+					"name": "",
+					"description": ""
+				},
+				"unittotals": {
+					"name": "",
+					"description": ""
+				},
+				"volume": {
+					"name": "",
+					"description": ""
+				}
+			},
 			"WeaponNumber": {
 				"explode": {
 					"name": "",
@@ -3583,6 +3729,14 @@
 			}
 		},
 		"parameterTypes": {
+			"ActionID": {
+				"name": "",
+				"description": ""
+			},
+			"ActionIDs": {
+				"name": "",
+				"description": ""
+			},
 			"AiState": {
 				"name": "",
 				"description": ""
@@ -3660,6 +3814,10 @@
 				"description": ""
 			},
 			"CutsceneScript": {
+				"name": "",
+				"description": ""
+			},
+			"CutsceneSteps": {
 				"name": "",
 				"description": ""
 			},
@@ -3816,6 +3974,10 @@
 				"description": ""
 			},
 			"TriggerIDs": {
+				"name": "",
+				"description": ""
+			},
+			"UIComponents": {
 				"name": "",
 				"description": ""
 			},

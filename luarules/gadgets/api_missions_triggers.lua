@@ -15,8 +15,6 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 local table_ensure = table.ensureTable
-local table_remove = table.remove
-local table_pack = table.pack
 
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
@@ -75,7 +73,7 @@ local capturedUnits = {}
 
 local pendingConditions = {}
 local inPendingConditions = {}
-local evaluatePendingConditions
+local deferPendingConditions
 
 ----------------------------------------------------------------
 --- Trigger Functions:
@@ -96,7 +94,7 @@ end
 local function isTriggerExhausted(trigger)
 	local settings = trigger.settings
 	if not settings.repeating then
-		return trigger.triggered
+		return trigger.repeatCount > 0
 	end
 	return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 end
@@ -159,26 +157,33 @@ local function tryActivate(condition)
 		return false
 	end
 
-	trigger.triggered = true
 	trigger.repeatCount = trigger.repeatCount + 1
 
 	-- Objective conditions carry onActivate instead of actions: activation
 	-- completes the objective rather than invoking mission actions.
+	-- An objective completes here, before a trigger's actions can cancel it.
 	if trigger.onActivate then
-		trigger.onActivate(trigger)
-	else
-		for _, actionID in ipairs(trigger.actions) do
-			actionInvoker.Invoke(actionID)
-		end
-	end
-	if pendingConditions[1] ~= nil then
-		scheduler.DeferOncePerRound(evaluatePendingConditions, pendingConditions)
+		trigger.onActivate()
 	end
 
 	return true
 end
 
-local function isMetricSatisfied(condition, value)
+local function runTrigger(condition)
+	local trigger = condition.trigger
+	if not trigger.triggered then
+		trigger.triggered = true
+		deferPendingConditions()
+	end
+	if not trigger.onActivate then
+		for _, actionID in ipairs(trigger.actions) do
+			actionInvoker.Invoke(actionID)
+		end
+	end
+end
+
+local function isMetricSatisfied(condition)
+	local value = condition.lastValue
 	return (condition.atLeast == nil or value >= condition.atLeast)
 		and (condition.atMost == nil or value <= condition.atMost)
 end
@@ -194,13 +199,12 @@ end
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
 local function tryActivateMetric(condition)
-	local value = condition.lastValue
 	local trigger = condition.trigger
 
-	if not isMetricSatisfied(condition, value) then
+	if not isMetricSatisfied(condition) then
 		condition.metricSatisfied = false
 		if trigger.onProgress and isTriggerValid(trigger) then
-			trigger.onProgress(value)
+			trigger.onProgress(condition.lastValue)
 		end
 		return false
 	end
@@ -209,48 +213,47 @@ local function tryActivateMetric(condition)
 		return false
 	end
 
-	-- Marked first, so that the trigger's actions cannot activate it again.
-	condition.metricSatisfied = true
 	local activated = tryActivate(condition)
-	if not activated then
-		condition.metricSatisfied = false
-		if not inPendingConditions[condition] then
-			inPendingConditions[condition] = true
-			pendingConditions[#pendingConditions + 1] = condition
-		end
+	condition.metricSatisfied = activated
+	if not activated and not inPendingConditions[condition] then
+		inPendingConditions[condition] = true
+		pendingConditions[#pendingConditions + 1] = condition
 	end
 	return activated
 end
 
-evaluatePendingConditions = function()
-	for _ = 1, #pendingConditions do
-		local condition = table_remove(pendingConditions, 1)
+deferPendingConditions = function()
+	for i = 1, #pendingConditions do
+		local condition = pendingConditions[i]
+		pendingConditions[i] = nil
 		inPendingConditions[condition] = nil
-		tryActivateMetric(condition)
+		scheduler.DeferActivationOncePerRound(tryActivateMetric, runTrigger, condition)
 	end
 end
 
 local function tryActivateAndNotify(condition, onTryActivate, argument)
 	local activated = tryActivate(condition)
 	onTryActivate(condition, conditionContext, argument, activated)
+	return activated
 end
 
 ---Activates the condition's trigger in the next round, and returns nothing.
----A condition that needs the outcome passes onTryActivate(condition, context, argument, activated).
+---A condition that needs the outcome passes onTryActivate(condition, context, argument, activated),
+---which is called before the trigger's actions run.
 local function deferActivation(condition, onTryActivate, argument)
 	if onTryActivate then
-		scheduler.Defer(tryActivateAndNotify, condition, onTryActivate, argument)
+		scheduler.DeferActivation(tryActivateAndNotify, runTrigger, condition, onTryActivate, argument)
 	else
-		scheduler.Defer(tryActivate, condition)
+		scheduler.DeferActivation(tryActivate, runTrigger, condition)
 	end
 end
 
 ---Compares the metric's net value with its range in the next round.
 local function deferEvaluation(condition, value)
 	condition.lastValue = value
-	local satisfied = isMetricSatisfied(condition, value)
+	local satisfied = isMetricSatisfied(condition)
 	if satisfied ~= condition.metricSatisfied or (not satisfied and condition.trigger.onProgress) then
-		scheduler.DeferOncePerRound(tryActivateMetric, condition)
+		scheduler.DeferActivationOncePerRound(tryActivateMetric, runTrigger, condition)
 	end
 end
 
@@ -266,20 +269,14 @@ end
 --- Callin Dispatch:
 ----------------------------------------------------------------
 
--- unpack() does not handle optional parameters, as it cannot pass a value as nil
-local function unpackCallinArgs(args, i)
-	i = i or 1
-
-	if i <= args.n then
-		return args[i], unpackCallinArgs(args, i + 1)
-	end
-end
-
-local function dispatchToHandlers(handlersByType, args)
+local function dispatchToHandlers(handlersByType, ...)
 	for conditionType, handler in pairs(handlersByType) do
-		processConditionsOfType(conditionType, function(condition)
-			handler(condition, conditionContext, unpackCallinArgs(args))
-		end)
+		local conditions = conditionsByType[conditionType]
+		if conditions then
+			for i = 1, #conditions do
+				handler(conditions[i], conditionContext, ...)
+			end
+		end
 	end
 end
 
@@ -290,7 +287,7 @@ local function dispatchCallin(callinName, ...)
 	if not handlersByType then
 		return
 	end
-	handleEvent(dispatchToHandlers, handlersByType, table_pack(...))
+	handleEvent(dispatchToHandlers, handlersByType, ...)
 end
 
 local function dispatchToCondition(callinName, condition, ...)
@@ -330,12 +327,8 @@ local function trackUnitsInAreas()
 	end
 end
 
-local function dispatchVariableWritten(key)
-	dispatchCallin("VariableWritten", key)
-end
-
 local function onVariableWritten(key)
-	scheduler.DeferOncePerRound(dispatchVariableWritten, key)
+	dispatchCallin("VariableWritten", key)
 end
 
 local function markDetectionDirty(unitID)
@@ -357,11 +350,47 @@ local function onCutsceneChanged(cutsceneID, started)
 	dispatchCallin("CutsceneChanged", cutsceneID, started)
 end
 
-local function dispatchAiSignal(callinName, ...)
-	if callinName then
-		dispatchCallin(callinName, ...)
-		return true
+local function onCutsceneTick(cutsceneID, framesElapsed)
+	dispatchCallin("CutsceneTick", cutsceneID, framesElapsed)
+end
+
+local function listenToCutscenes(cutscenes)
+	cutscenes.CutsceneChanged(onCutsceneChanged)
+	cutscenes.CutsceneTicked(onCutsceneTick)
+end
+
+local function registerMessageTypes()
+	local function onCameraActionEnded(payload, playerID)
+		local cameraActionID = camera.ReadCameraActionEnded(payload, playerID)
+		if cameraActionID then
+			handleEvent(camera.OnCameraActionEnded, cameraActionID)
+			if not camera.IsCameraActionPlaying() then
+				handleEvent(camera.EndCameraControl)
+			end
+		end
 	end
+
+	local function onInterfaceEvent(payload, playerID)
+		local callinName, eventID = interface.ReadEvent(payload, playerID)
+		if callinName then
+			dispatchCallin(callinName, eventID, playerID)
+		end
+	end
+
+	local function dispatchAiSignal(callinName, ...)
+		if callinName then
+			dispatchCallin(callinName, ...)
+		end
+	end
+
+	local function onAiSignal(payload, playerID)
+		dispatchAiSignal(aiSignals.ReadSignal(payload, playerID))
+	end
+
+	gadgetHandler:RegisterLuaMsg(camera.MessageType, onCameraActionEnded)
+	gadgetHandler:RegisterLuaMsg(cameraAreas.MessageType, cameraAreas.Receive)
+	gadgetHandler:RegisterLuaMsg(interface.MessageType, onInterfaceEvent)
+	gadgetHandler:RegisterLuaMsg(aiSignals.MessageType, onAiSignal)
 end
 
 ----------------------------------------------------------------
@@ -473,8 +502,7 @@ function gadget:GameFramePost(frameNumber)
 	end
 
 	if detectionCount > 0 then
-		detectionLevels.BeginUpdate()
-		dispatchCallin("DetectionUpdate", detections)
+		detectionLevels.Update(detections, dispatchCallin)
 		for unitID in pairs(detections) do
 			detections[unitID] = nil
 		end
@@ -755,29 +783,6 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 	untrackFeatureID(featureID)
 end
 
-function gadget:RecvLuaMsg(message, playerID)
-	local interfaceEventCallin, eventID = interface.ReadEvent(message, playerID)
-	if interfaceEventCallin then
-		dispatchCallin(interfaceEventCallin, eventID, playerID)
-		return true
-	end
-
-	local cameraActionID = camera.ReadCameraActionEnded(message, playerID)
-	if cameraActionID then
-		handleEvent(camera.OnCameraActionEnded, cameraActionID)
-		if not camera.IsCameraActionPlaying() then
-			handleEvent(camera.EndCameraControl)
-		end
-		return true
-	end
-
-	if cameraAreas.Receive(message, playerID) then
-		return true
-	end
-
-	return dispatchAiSignal(aiSignals.ReadSignal(message, playerID))
-end
-
 function gadget:Initialize()
 	if not Spring.GetGameRulesParam("inMission") then
 		gadgetHandler:RemoveGadget()
@@ -838,11 +843,13 @@ function gadget:Initialize()
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
 	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
+	GG["MissionAPI"].Modules.Stages.StageChanged(deferPendingConditions)
 
 	camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
-	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
+	listenToCutscenes(GG["MissionAPI"].Modules.Cutscenes)
 	interface.PublishAwaitedKinds(callins)
+	registerMessageTypes()
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,

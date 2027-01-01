@@ -17,22 +17,21 @@ end
 --------------------------------------------------------------------------------
 
 local sendPacketEvery = 15
+local MESSAGE_TYPE = "gpumem"
 
 --------------------------------------------------------------------------------
 -- synced
 --------------------------------------------------------------------------------
 if gadgetHandler:IsSyncedCode() then
-	local validation = string.randomString(2)
-	_G.validationGpuMem = validation
+	local authToken = string.randomString(2)
+	_G.authTokenGpuMem = authToken
 
-	local at_b = string.byte("@") -- 64
-	local vb1, vb2 = string.byte(validation, 1, 2)
+	local function onGpuMemory(payload, playerID)
+		SendToUnsynced("gpumemBroadcast", playerID, tonumber(payload))
+	end
 
-	function gadget:RecvLuaMsg(msg, playerID)
-		if #msg >= 3 and string.byte(msg, 1) == at_b and string.byte(msg, 2) == vb1 and string.byte(msg, 3) == vb2 then
-			SendToUnsynced("gpumemBroadcast", playerID, tonumber(msg:sub(4)))
-			return true
-		end
+	function gadget:Initialize()
+		gadgetHandler:RegisterLuaMsg(MESSAGE_TYPE, onGpuMemory, authToken)
 	end
 else
 	--------------------------------------------------------------------------------
@@ -41,7 +40,7 @@ else
 
 	local GetLastUpdateSeconds = Spring.GetLastUpdateSeconds
 	local SendLuaRulesMsg = Spring.SendLuaRulesMsg
-	local validation = SYNCED.validationGpuMem
+	local authToken = SYNCED.authTokenGpuMem
 	local updateTimer = 0
 
 	function gadget:Initialize()
@@ -61,7 +60,7 @@ else
 		if updateTimer > sendPacketEvery then
 			local used, max = Spring.GetVidMemUsage()
 			if type(used) == "number" and used > 0 then
-				SendLuaRulesMsg("@" .. validation .. math.ceil((used / max) * 100))
+				SendLuaRulesMsg(MESSAGE_TYPE .. authToken .. ":" .. math.ceil((used / max) * 100))
 				updateTimer = 0
 			end
 		end

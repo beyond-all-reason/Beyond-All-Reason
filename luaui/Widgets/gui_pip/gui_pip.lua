@@ -279,6 +279,7 @@ config = {
 	middleClickZoomOffset = -0.18, -- Teleport slightly more zoomed out than PIP (0 = same as PIP)
 	minimapMiddleClickZoomMin = 0.2, -- auto zoom in to this zoom level
 	minimapMiddleClickZoomMax = 0.95, -- auto zoom out to this zoom level
+	middleDragMovesCamera = true, -- Middle-drag moves the world camera while the minimap is fully zoomed out (zoomed in it always pans the view)
 
 	-- Minimap mode settings (when pipNumber == 0)
 	minimapModeMaxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32), -- Shared with gui_minimap.lua via ConfigFloat
@@ -619,7 +620,8 @@ local interactionState = {
 	minimizeButtonClickStartY = 0, -- Screen Y when we started clicking minimize button
 	pipMinimapBounds = nil, -- {l, r, b, t} bounds of pip-minimap when visible, nil otherwise
 	pipMinimapDragging = false, -- Whether we're dragging the pip-minimap to move camera
-	worldCameraDragging = false, -- Whether we're left-click dragging to move the world camera (leftButtonPansCamera mode)
+	worldCameraDragging = false, -- Whether a left (leftButtonPansCamera mode) or middle drag moves the world camera
+	worldCameraEaseEnd = 0, -- os.clock() until which a middle drag eases the world camera towards the cursor
 	lastHoverCursorCheckTime = 0, -- Throttle timer for GetUnitAtPoint hover checks
 	hoverDefaultCmd = nil, -- What a right click under the cursor would order (for its cursor icon)
 	commandIssuedWithShift = false, -- Tracks if a command was issued with shift held (cleared on shift release)
@@ -704,7 +706,7 @@ local miscState = {
 	apiTransitionZoomSmoothness = nil,
 	apiDebugSequence = nil, -- Active timed debug sequence (if any)
 	apiInteractionLocked = false,
-	handlerHidden = false, -- hidden as an interface component (FollowHandlerHidden)
+	handlerHidden = false, -- hidden as an interface component
 }
 
 -- Rewind: playback state, timeline layout and the materialised effects for the viewed frame
@@ -7166,6 +7168,15 @@ local function PipToWorldCoords(mx, my)
 		render.world.b + (render.world.t - render.world.b) * normY
 end
 
+-- Moves the world camera to the map position under the cursor, keeping its zoom
+pools.DragWorldCamera = function(mx, my)
+	local wx, wz = PipToWorldCoords(mx, my)
+	wx = math.max(0, math.min(mapInfo.mapSizeX, wx))
+	wz = math.max(0, math.min(mapInfo.mapSizeZ, wz))
+	local groundHeight = spFunc.GetGroundHeight(wx, wz) or 0
+	Spring.SetCameraTarget(wx, groundHeight, wz, math.max(0.04, interactionState.worldCameraEaseEnd - os.clock()))
+end
+
 IsInsidePipMap = function(mx, my)
 	return not uiState.inMinMode
 		and mx >= render.dim.l
@@ -9816,14 +9827,11 @@ function SetInteractionLockedApi(locked)
 	return miscState.apiInteractionLocked
 end
 
--- Hidden as an interface component (widgetHandler:HideComponents) the handler stops the drawing and
--- the mouse call-ins. What it does not filter stands down here: the API's map positions, the view
--- outlines in the world and on the minimap, the blur.
+-- The handler does not filter DrawWorld, DrawInMiniMap, or the API.
 function FollowHandlerHidden()
 	local hidden = widgetHandler:IsComponentHidden(isMinimapMode and "minimap" or "pip")
 	if hidden and isMinimapMode then
-		-- (a camera anchor, its stand-in at high unit counts or the Minimap widget shutting down after a
-		-- reload brings the engine's minimap back, and DrawScreen is not there to put it away)
+		-- a camera anchor or the Minimap widget shutting down can bring the engine's minimap back
 		gl.SlaveMiniMap(true)
 		local _, _, _, _, engineMinimized = Spring.GetMiniMapGeometry()
 		if not engineMinimized then
@@ -10879,7 +10887,11 @@ function widget:Initialize()
 		local button = buttons[i]
 		if button.command then
 			-- Register with pip-specific action name so each pip instance has unique commands
-			widgetHandler.actionHandler:AddAction(self, button.actionName, button.OnPress, nil, "p")
+			widgetHandler.actionHandler:AddAction(self, button.actionName, function(...)
+				if not miscState.handlerHidden then
+					return button.OnPress(...)
+				end
+			end, nil, "p")
 		end
 	end
 	miscState.hist.RegisterActions(self)
@@ -19217,6 +19229,38 @@ function DrawAreaMexPreview(mx, my, leftButton, mouseOverPip)
 	gl.Scissor(false)
 end
 
+-- The blast radius being aimed, in a floating PIP: the minimap one draws other widgets' minimap overlays
+-- (not local: the main chunk is near Lua's 200-local limit)
+function DrawAimRing()
+	if isMinimapMode or not WG.attackAoe or miscState.hist.mode then
+		return
+	end
+	local x, z, radius, color = WG.attackAoe.GetAimRing()
+	if not x then
+		return
+	end
+	radius = math.max(radius, 3.5 / cameraState.zoom) -- a small blast still shows where it is aimed
+
+	local pipWidth, pipHeight = render.dim.r - render.dim.l, render.dim.t - render.dim.b
+	gl.Scissor(render.dim.l, render.dim.b, pipWidth, pipHeight)
+	glFunc.PushMatrix()
+	glFunc.Translate(render.dim.l + pipWidth / 2, render.dim.b + pipHeight / 2, 0)
+	glFunc.Rotate(render.minimapRotation * 180 / math.pi, 0, 0, 1)
+	glFunc.Translate(-render.dim.l - pipWidth / 2, -render.dim.b - pipHeight / 2, 0)
+	glFunc.Color(color[1], color[2], color[3], 0.9)
+	glFunc.LineWidth(gl4Prim.OverlayLineWidth(1.5))
+	glFunc.BeginEnd(glConst.LINE_LOOP, function()
+		for i = 1, 48 do
+			local angle = i / 48 * 2 * math.pi
+			glFunc.Vertex(WorldToPipCoords(x + radius * math.cos(angle), z + radius * math.sin(angle)))
+		end
+	end)
+	glFunc.LineWidth(1)
+	glFunc.Color(1, 1, 1, 1)
+	glFunc.PopMatrix()
+	gl.Scissor(false)
+end
+
 local function DrawBuildCursorWithRotation()
 	local mx, my, leftButton = spFunc.GetMouseState()
 
@@ -23633,6 +23677,8 @@ function widget:DrawScreen()
 		-- Draw build cursor with rotation applied
 		DrawBuildCursorWithRotation()
 
+		DrawAimRing()
+
 		-- Draw formation dots overlay (command queues are now in R2T)
 		DrawFormationDotsOverlay()
 
@@ -24372,6 +24418,9 @@ function widget:Update(dt)
 	end
 	if not middleButton and interactionState.middleMousePressed then
 		interactionState.middleMousePressed = false
+	end
+	if not leftButton and not middleButton and interactionState.worldCameraDragging then
+		interactionState.worldCameraDragging = false
 	end
 
 	-- If no buttons are actually pressed but we think we're panning with left+right, stop panning
@@ -26756,12 +26805,9 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 		return miscState.hist.HandleMove(mx)
 	end
 
-	-- Handle world camera dragging (leftButtonPansCamera mode in minimap mode)
+	-- Handle world camera dragging (left or middle button, minimap mode fully zoomed out)
 	if interactionState.worldCameraDragging then
-		-- Convert PIP coordinates to world coordinates and move world camera
-		local wx, wz = PipToWorldCoords(mx, my)
-		local groundHeight = spFunc.GetGroundHeight(wx, wz) or 0
-		Spring.SetCameraTarget(wx, groundHeight, wz, 0.04)
+		pools.DragWorldCamera(mx, my)
 		return true
 	end
 
@@ -26932,7 +26978,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 		local totalDy = my - interactionState.middleMousePressY
 		if math.abs(totalDx) > dragThreshold or math.abs(totalDy) > dragThreshold then
 			interactionState.middleMouseMoved = true
-			-- Start hold-drag panning (cancel player tracking if config allows, otherwise block)
+			-- Start the hold-drag (cancel player tracking if config allows, otherwise block)
 			if interactionState.trackingPlayerID then
 				if config.cancelPlayerTrackingOnPan then
 					interactionState.trackingPlayerID = nil
@@ -26943,8 +26989,17 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 					return -- Don't pan when tracking player camera
 				end
 			end
-			-- Don't pan when at minimum zoom in minimap mode
-			if not IsAtMinimumZoom(cameraState.zoom) then
+			-- Fully zoomed out the drag moves the world camera, zoomed in it pans the view
+			-- While the view is still zooming out (player tracking just ended) the drag waits for the full map
+			local atMinimumZoom = IsAtMinimumZoom(cameraState.zoom)
+			local toMinimumZoom = IsAtMinimumZoom(cameraState.targetZoom)
+			if config.middleDragMovesCamera and atMinimumZoom and toMinimumZoom then
+				Spring.SendCommands("track off") -- the engine's unit tracking would pull the camera back
+				interactionState.worldCameraDragging = true
+				interactionState.worldCameraEaseEnd = os.clock() + 0.2
+				pools.DragWorldCamera(mx, my)
+				return true
+			elseif not atMinimumZoom and not toMinimumZoom then
 				interactionState.arePanning = true
 				interactionState.areTracking = nil
 				-- Cancel any ongoing smooth animation by setting target to current position
@@ -27738,8 +27793,11 @@ function widget:MouseRelease(mx, my, mButton)
 				end
 			end
 
-			-- Stop panning
+			-- Stop panning, or dragging the world camera
 			interactionState.arePanning = false
+			if not wasClick then
+				interactionState.worldCameraDragging = false
+			end
 			interactionState.middleMousePressed = false
 			interactionState.middleMouseMoved = false
 			interactionState.middleMousePressX = 0

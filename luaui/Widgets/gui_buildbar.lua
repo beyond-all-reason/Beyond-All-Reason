@@ -790,10 +790,9 @@ function widget:Update(dt)
 	local mx, my, lb, mb, rb, moffscreen = GetMouseState()
 	-- 'self' rather than 'widget': this function sits at the Lua 5.1 upvalue cap
 	if not widgetHandler:ModalAllows(self) then
-		-- hidden: as if the mouse were elsewhere, which closes the menu and lets go of the info panel
+		-- as if the mouse were elsewhere
 		mx, my, lb, mb, rb = -math.huge, -math.huge, false, false, false
 		buildoptionsArea = nil
-		pressedFac, pressedBOpt = -2, -2 -- matches no hover, so a release acts on nothing
 	end
 	if (lb or mb or rb) and openedMenu == -1 then
 		return false
@@ -1755,6 +1754,10 @@ end
 -------------------------------------------------------------------------------
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
+
 	pressedFac = hoveredFac
 	pressedBOpt = hoveredBOpt
 

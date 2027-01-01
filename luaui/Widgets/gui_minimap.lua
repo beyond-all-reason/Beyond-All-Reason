@@ -76,13 +76,12 @@ local function checkGuishader(force)
 	end, force, "Minimap")
 end
 
--- Hidden as an interface component (widgetHandler:HideComponents) the engine's minimap would still take
--- clicks, the wheel and commands where it was, so it is minimized for that long.
+-- The engine's minimap takes clicks also when it is not drawn, so hiding the component minimizes it.
 local hiddenByHandler = false
 
 local function restoreFromHidden()
 	hiddenByHandler = false
-	-- (in the overview camera it stays minimized: DrawScreen brings it back on leaving)
+	-- DrawScreen brings it back on leaving the overview camera
 	if Spring.GetConfigInt("MinimapMinimize", 0) == 0 and spGetCameraState().name ~= "ov" then
 		Spring.SendCommands("minimap minimize 0")
 		minimized = false
@@ -97,7 +96,7 @@ local function followHidden()
 		return
 	end
 	hiddenByHandler = true
-	-- (again whenever something else brings it back: a camera anchor, leaving the overview camera)
+	-- a camera anchor or leaving the overview camera can bring it back
 	local _, _, _, _, isMinimized = Spring.GetMiniMapGeometry()
 	if not isMinimized then
 		Spring.SendCommands("minimap minimize 1")

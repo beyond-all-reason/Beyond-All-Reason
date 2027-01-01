@@ -174,6 +174,11 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.CountdownTick[T.CountdownReached])
 			assert.is_nil(C.GameFrame[T.CountdownFinished])
 
+			-- Cutscenes drive the cutscene triggers:
+			assert.is_function(C.CutsceneChanged[T.CutsceneStarted])
+			assert.is_function(C.CutsceneChanged[T.CutsceneEnded])
+			assert.is_function(C.CutsceneTick[T.CutsceneReached])
+
 			-- Campaign AI triggers:
 			assert.is_function(C.BasePlanFinished[T.BasePlanFinished])
 			assert.is_function(C.SquadAssembled[T.SquadAssembled])

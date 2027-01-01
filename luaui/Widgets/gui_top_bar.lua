@@ -393,7 +393,7 @@ local function updateComs(forceText)
 			BAR.I18N("ui.topbar.commanderCountTooltip"),
 			nil,
 			BAR.I18N("ui.topbar.commanderCount"),
-			"topbar"
+			"Top Bar"
 		)
 	end
 end
@@ -446,7 +446,7 @@ local function setWindTooltip()
 		},
 		note = BAR.I18N("ui.minimap.windAdvice"),
 		graph = windGraph(),
-	}, nil, BAR.I18N("ui.topbar.windspeed"), "topbar")
+	}, nil, BAR.I18N("ui.topbar.windspeed"), "Top Bar")
 end
 
 local function sampleWind(n)
@@ -541,7 +541,7 @@ local function updateTidal()
 			BAR.I18N("ui.topbar.tidalspeedTooltip"),
 			nil,
 			BAR.I18N("ui.topbar.tidalspeed"),
-			"topbar"
+			"Top Bar"
 		)
 	end
 end
@@ -1257,7 +1257,7 @@ local function updateResbar(res)
 				BAR.I18N("ui.topbar.resources.shareEnergyTooltip"),
 				nil,
 				BAR.I18N("ui.topbar.resources.shareEnergyTooltipTitle"),
-				"topbar"
+				"Top Bar"
 			)
 			WG.tooltip.AddTooltip(
 				res .. "_share_slider2",
@@ -1270,7 +1270,7 @@ local function updateResbar(res)
 				BAR.I18N("ui.topbar.resources.shareEnergyTooltip"),
 				nil,
 				BAR.I18N("ui.topbar.resources.shareEnergyTooltipTitle"),
-				"topbar"
+				"Top Bar"
 			)
 			WG.tooltip.AddTooltip(
 				res .. "_metalmaker_slider",
@@ -1278,7 +1278,7 @@ local function updateResbar(res)
 				BAR.I18N("ui.topbar.resources.conversionTooltip"),
 				nil,
 				BAR.I18N("ui.topbar.resources.conversionTooltipTitle"),
-				"topbar"
+				"Top Bar"
 			)
 		else
 			WG.tooltip.AddTooltip(
@@ -1292,7 +1292,7 @@ local function updateResbar(res)
 				BAR.I18N("ui.topbar.resources.shareMetalTooltip"),
 				nil,
 				BAR.I18N("ui.topbar.resources.shareMetalTooltipTitle"),
-				"topbar"
+				"Top Bar"
 			)
 		end
 
@@ -1302,20 +1302,20 @@ local function updateResbar(res)
 				resbarDrawinfo[res].textPull[3],
 				resbarDrawinfo[res].textPull[2] + (resbarDrawinfo[res].textPull[4] * 0.5),
 				resbarDrawinfo[res].textPull[3] + resbarDrawinfo[res].textPull[4],
-			}, BAR.I18N("ui.topbar.resources.pullTooltip", { resource = resourceName }), nil, nil, "topbar")
+			}, BAR.I18N("ui.topbar.resources.pullTooltip", { resource = resourceName }), nil, nil, "Top Bar")
 			WG.tooltip.AddTooltip(res .. "_income", {
 				resbarDrawinfo[res].textIncome[2] - (resbarDrawinfo[res].textIncome[4] * 2.5),
 				resbarDrawinfo[res].textIncome[3],
 				resbarDrawinfo[res].textIncome[2] + (resbarDrawinfo[res].textIncome[4] * 0.5),
 				resbarDrawinfo[res].textIncome[3] + resbarDrawinfo[res].textIncome[4],
-			}, BAR.I18N("ui.topbar.resources.incomeTooltip", { resource = resourceName }), nil, nil, "topbar")
+			}, BAR.I18N("ui.topbar.resources.incomeTooltip", { resource = resourceName }), nil, nil, "Top Bar")
 			--WG['tooltip'].AddTooltip(res .. '_expense', { resbarDrawinfo[res].textExpense[2] - (4 * widgetScale), resbarDrawinfo[res].textExpense[3], resbarDrawinfo[res].textExpense[2] + (30 * widgetScale), resbarDrawinfo[res].textExpense[3] + resbarDrawinfo[res].textExpense[4] }, Spring.I18N('ui.topbar.resources.expenseTooltip', { resource = resourceName }))
 			WG.tooltip.AddTooltip(res .. "_storage", {
 				resbarDrawinfo[res].textStorage[2] - (resbarDrawinfo[res].textStorage[4] * 2.75),
 				resbarDrawinfo[res].textStorage[3],
 				resbarDrawinfo[res].textStorage[2],
 				resbarDrawinfo[res].textStorage[3] + resbarDrawinfo[res].textStorage[4],
-			}, BAR.I18N("ui.topbar.resources.storageTooltip", { resource = resourceName }), nil, nil, "topbar")
+			}, BAR.I18N("ui.topbar.resources.storageTooltip", { resource = resourceName }), nil, nil, "Top Bar")
 		end
 	end
 end
@@ -1836,8 +1836,8 @@ function widget:Update(dt)
 
 		hoveringTopbar = false
 		if not widgetHandler:ModalAllows(widget) then
-			-- a slider still held would go on moving unseen; one held as a window opens may finish
-			if widgetHandler:IsComponentHidden("topbar") then
+			-- the hide ended the drag, without a release
+			if widgetHandler.mouseOwner ~= widget then
 				draggingShareIndicator = nil
 				draggingConversionIndicator = nil
 			end
@@ -2512,7 +2512,6 @@ function widget:DrawScreen()
 				gl.TexRect(topbarArea[1], topbarArea[2], topbarArea[3], topbarArea[4], false, true)
 				gl.Texture(false)
 			end)
-			-- the owner by name, not 'widget': this function sits at the Lua 5.1 upvalue cap
 			-- forced: the new list can get the id of the one deleted above
 			WG.guishader.InsertDlist(uiBgList, "topbar_background", true, "Top Bar")
 		end
@@ -2670,6 +2669,9 @@ function widget:MouseMove(x, y)
 end
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
 	if button == 1 then
 		if not spec and showResourceBars then
 			if not isSingle then

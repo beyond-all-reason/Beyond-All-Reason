@@ -23,6 +23,7 @@ local function publish(all, shown, hidden)
 	Spring.SetGameRulesParam(VISIBILITY_PARAM, encoded)
 end
 
+---@param components table<string, true>? every component when left out
 local function hideUI(components)
 	local all, shown, hidden = read()
 	if not components then
@@ -30,13 +31,14 @@ local function hideUI(components)
 		return
 	end
 
-	for _, component in ipairs(components) do
+	for component in pairs(components) do
 		hidden[component] = true
 		shown[component] = nil
 	end
 	publish(all, shown, hidden)
 end
 
+---@param components table<string, true>? every component when left out
 local function showUI(components)
 	if not components then
 		publish(false, {}, {})
@@ -44,7 +46,7 @@ local function showUI(components)
 	end
 
 	local all, shown, hidden = read()
-	for _, component in ipairs(components) do
+	for component in pairs(components) do
 		hidden[component] = nil
 		shown[component] = all or nil
 	end

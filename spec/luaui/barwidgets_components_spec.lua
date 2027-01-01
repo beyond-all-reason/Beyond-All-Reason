@@ -1,4 +1,4 @@
--- widgetHandler:HideComponents and HideAllComponents: which widgets they hide, and whose keybinds they mute.
+-- widgetHandler:HideComponents and HideAllComponents: which widgets they hide.
 
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
@@ -20,6 +20,12 @@ local GAME_WIDGETS = {
 	["LuaUI/Widgets/minimap.lua"] = widgetSource("Minimap", '"minimap"'),
 	["LuaUI/Widgets/topbar.lua"] = widgetSource("Top Bar", '"topbar"'),
 	["LuaUI/Widgets/replay.lua"] = widgetSource("Replay buttons", '"replaybuttons"'),
+	["LuaUI/Widgets/chat.lua"] = [[
+function widget:GetInfo()
+	return { name = "Chat", layer = 0, enabled = true, component = "chat", modalExempt = true }
+end
+function widget:DrawScreen() end
+]],
 	["LuaUI/Widgets/unnamed.lua"] = widgetSource("Unnamed", "nil"),
 }
 local USER_WIDGETS = {
@@ -140,13 +146,19 @@ describe("widgetHandler components", function()
 		assert.is_false(handler:IsComponentHidden("replaybuttons"))
 	end)
 
-	it("mutes the keybinds of a hidden panel, not those of a user widget without a component", function()
-		local minimap, userPanel = handler:FindWidget("Minimap"), handler:FindWidget("User Panel")
-		handler:HideAllComponents(nil, REASON)
+	it("leaves a modalExempt panel to hide itself", function()
+		handler:HideComponents(nil, REASON, { "chat" })
+		assert.are.same({}, hiddenWidgets())
+		assert.is_true(handler:IsComponentHidden("chat"))
+	end)
 
-		local muted = handler.actionHandler.mutedWidgets
-		assert.is_true(muted[minimap])
-		assert.is_nil(muted[userPanel])
+	it("ends the drag of a panel it hides, and no other", function()
+		local minimap = handler:FindWidget("Minimap")
+		handler.mouseOwner = minimap
+		handler:HideComponents(nil, REASON, { "topbar" })
+		assert.are.equal(minimap, handler.mouseOwner)
+		handler:HideComponents(nil, REASON, { "minimap" })
+		assert.is_nil(handler.mouseOwner)
 	end)
 
 	it("shows everything once the reason is released", function()
@@ -154,6 +166,5 @@ describe("widgetHandler components", function()
 		handler:ShowComponents(REASON)
 
 		assert.are.same({}, hiddenWidgets())
-		assert.is_nil(handler.actionHandler.mutedWidgets)
 	end)
 end)

@@ -947,7 +947,7 @@ local function updateMetricTextTooltips()
 				metric.tooltip,
 				nil,
 				metric.title,
-				"spectator_hud"
+				"Spectator HUD"
 			)
 		end
 	end
@@ -1435,7 +1435,7 @@ local function updateHistoryTooltip()
 		{ text = metric.tooltip, graph = historyGraph(history.hovered, source, frame) },
 		nil,
 		metric.title,
-		"spectator_hud"
+		"Spectator HUD"
 	)
 end
 
@@ -2389,7 +2389,7 @@ function widget:Update(dt)
 		end
 	end
 	if (history.hovered or history.subscribed) and not widgetHandler:ModalAllows(widget) then
-		-- hidden: DrawScreen, which would end the hover and its history requests, does not run
+		-- DrawScreen, which ends the hover, does not run while hidden
 		history.hovered = nil
 		stopHistoryRequests()
 	end

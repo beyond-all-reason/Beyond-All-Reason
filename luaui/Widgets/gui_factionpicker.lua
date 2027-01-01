@@ -179,7 +179,7 @@ local function drawFactionpicker()
 				tooltip,
 				nil,
 				BAR.I18N("units.factions." .. factions[i].faction),
-				"factionpicker"
+				"Factionpicker"
 			)
 		end
 	end

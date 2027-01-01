@@ -96,9 +96,11 @@ local selectionHowto = tooltipTextColor
 
 local anonymousName = "?????"
 
+local selectionTooltip = {} -- the texts of the last hovered unit type
+
 local dlistGuishader, bgpadding, ViewResizeUpdate, texOffset, displayMode
 local loadedFontSize, font, font2, font2, cfgDisplayUnitID, cfgDisplayUnitDefID, rankTextures
-local cellRect, cellPadding, cornerSize, cellsize, cellHovered
+local cellRect, cellPadding, cornerSize, cellsize
 local gridHeight, selUnitsSorted, selUnitsCounts, selectionCells, customInfoArea, contentPadding
 local displayUnitID, displayUnitDefID, doUpdateClock
 local contentWidth, bfcolormap, selUnitTypes
@@ -850,6 +852,7 @@ function widget:ViewResize()
 
 	backgroundRect = { 0, 0, width * vsx, height * vsy }
 
+	selectionTooltip.unitDefID = nil
 	doUpdate = true
 	if infoBgTex then
 		gl.DeleteTexture(infoBgTex)
@@ -1244,6 +1247,31 @@ local function drawSelectionCell(cellID, uDefID, usedZoom, highlightColor)
 	tracy.ZoneEnd()
 end
 
+-- the hovered unit type of the selection grid, without one what clicks on the grid do
+function selectionTooltip.show(unitDefID)
+	if not unitDefID then
+		WG.tooltip.ShowTooltip("info", selectionHowto)
+		return
+	end
+	local count = selUnitsCounts[unitDefID]
+	if selectionTooltip.unitDefID ~= unitDefID or selectionTooltip.count ~= count then
+		selectionTooltip.unitDefID, selectionTooltip.count = unitDefID, count
+		selectionTooltip.title = unitDefInfo[unitDefID].translatedHumanName
+		if count > 1 then
+			selectionTooltip.title = selectionTooltip.title
+				.. tooltipLabelTextColor
+				.. " x "
+				.. tooltipTextColor
+				.. count
+		end
+		selectionTooltip.text = font:WrapText(
+			unitDefInfo[unitDefID].description,
+			(backgroundRect[3] - backgroundRect[1]) * (loadedFontSize / 16)
+		)
+	end
+	WG.tooltip.ShowTooltip("info", selectionTooltip.text, nil, nil, selectionTooltip.title)
+end
+
 local function drawSelection()
 	tracy.ZoneBeginN("W:Info:DrawSelection")
 	tracy.ZoneBeginN("W:Info:DrawSelection:Query")
@@ -1321,7 +1349,7 @@ local function drawSelection()
 	-- Limit to first 50 units to avoid frame drops during large selections
 	local totalMetalMake, totalMetalUse, totalEnergyMake, totalEnergyUse = 0, 0, 0, 0
 	local totalKills = 0
-	local unitsToCheck = cellHovered and selUnitsSorted[selectionCells[cellHovered]] or selectedUnits
+	local unitsToCheck = selectedUnits
 	local maxUnitsToCheck = math.min(50, #unitsToCheck)
 	tracy.ZoneBeginN("W:Info:DrawSelection:ResourceTotals")
 	for i = 1, maxUnitsToCheck do
@@ -2899,8 +2927,7 @@ local function unloadTransport(transportID, unitID, x, z, shift, depth)
 end
 
 function widget:MouseRelease(x, y, button)
-	-- (hidden since the press: the icons under the cursor are gone)
-	if Spring.IsGUIHidden() or not widgetHandler:ModalAllows(widget) then
+	if Spring.IsGUIHidden() then
 		return
 	end
 
@@ -3117,6 +3144,7 @@ function widget:DrawScreen()
 
 		-- selection grid
 		if displayMode == "selection" and selectionCells and selectionCells[1] and cellRect then
+			local hoveredUnitDefID
 			for cellID, unitDefID in pairs(selectionCells) do
 				if
 					cellRect[cellID]
@@ -3194,40 +3222,13 @@ function widget:DrawScreen()
 					)
 					glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
-					--cellHovered = cellID
+					hoveredUnitDefID = unitDefID
 					break
 				end
 			end
 
 			if WG.tooltip then
-				local statsIndent = "  "
-				local stats = ""
-				--local cells = cellHovered and { [cellHovered] = selectionCells[cellHovered] } or selectionCells
-				-- description
-				if cellHovered then
-					local text, _ = font:WrapText(
-						unitDefInfo[selectionCells[cellHovered]].description,
-						(backgroundRect[3] - backgroundRect[1]) * (loadedFontSize / 16)
-					)
-					stats = stats .. statsIndent .. tooltipTextColor .. text .. "\n\n"
-				end
-				local text
-				local textTitle
-				stats = "" --getSelectionTotals(cells)
-				if cellHovered then
-					textTitle = unitDefInfo[selectionCells[cellHovered]].translatedHumanName
-						.. tooltipLabelTextColor
-						.. (
-							selUnitsCounts[selectionCells[cellHovered]] > 1
-								and " x " .. tooltipTextColor .. selUnitsCounts[selectionCells[cellHovered]]
-							or ""
-						)
-				else
-					--textTitle = Spring.I18N('ui.info.selectedunits')..": " .. tooltipTextColor .. #selectedUnits
-					text = selectionHowto
-				end
-
-				WG.tooltip.ShowTooltip("info", text, nil, nil, textTitle)
+				selectionTooltip.show(hoveredUnitDefID)
 			end
 		end
 

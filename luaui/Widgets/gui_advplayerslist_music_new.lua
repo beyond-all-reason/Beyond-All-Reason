@@ -884,7 +884,14 @@ local function refreshUiDrawing()
 	end
 	if WG.tooltip ~= nil and trackname then
 		if trackname and trackname ~= "" then
-			WG.tooltip.AddTooltip("music", { left, bottom, right, top }, trackname, 0.8, nil, "music")
+			WG.tooltip.AddTooltip(
+				"music",
+				{ left, bottom, right, top },
+				trackname,
+				0.8,
+				nil,
+				"AdvPlayersList Music Player New"
+			)
 		else
 			WG.tooltip.RemoveTooltip("music")
 		end
@@ -1280,8 +1287,8 @@ function widget:Update(dt)
 
 	if not widgetHandler:ModalAllows(widget) then
 		mouseover = false
-		-- a volume slider still held would go on moving unseen; one held as a window opens may finish
-		if widgetHandler:IsComponentHidden("music") then
+		-- the hide ended the drag, without a release
+		if not widgetHandler:IsMouseOwner() then
 			draggingSlider = nil
 		end
 	end

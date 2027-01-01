@@ -512,6 +512,16 @@ local weaponTargetLists = registered.getLists("AllowWeaponTarget")
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 --
+--  Lua messages
+--
+--  Gadgets register the types of the Lua rules messages that they receive:
+local luaMessages = VFS.Include(SCRIPT_DIR .. "callins/lua_messages.lua", nil, VFSMODE) ---@type LuaMessagesAPI
+
+local dispatchLuaMsg = luaMessages.dispatch
+
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+--
 --  Initialize the call-in lists.
 --
 
@@ -827,6 +837,9 @@ function gadgetHandler:NewGadget()
 	end
 	gh.DeregisterWeaponTarget = function(_, weaponDefID)
 		return self:DeregisterWeaponTarget(gadget, weaponDefID)
+	end
+	gh.RegisterLuaMsg = function(_, messageType, onMessage, authToken)
+		return self:RegisterLuaMsg(gadget, messageType, onMessage, authToken)
 	end
 	gh.RegisterUnitPreDamagedWeapon = function(_, weaponDefID)
 		return self:RegisterUnitPreDamagedWeapon(gadget, weaponDefID)
@@ -1611,6 +1624,10 @@ function gadgetHandler:RecvLuaMsg(msg, player)
 		return true
 	end
 	tracyZoneBeginN("G:RecvLuaMsg")
+	if dispatchLuaMsg(msg, player) then
+		tracyZoneEnd()
+		return true
+	end
 	for _, g in ipairs(self.RecvLuaMsgList) do
 		if g:RecvLuaMsg(msg, player) then
 			tracyZoneEnd()
@@ -3060,5 +3077,6 @@ end
 
 synthetic.install(gadgetHandler)
 registered.install(gadgetHandler)
+luaMessages.install(gadgetHandler)
 
 gadgetHandler:Initialize()

@@ -4,7 +4,7 @@ describe("Grid menu", function()
 	---@type any, any, any, any, any, any, any
 	local widget, WG, language, categoryKey, printed, teamRules, blurs
 	---@type any, any, any, any, any
-	local selection, unitDefs, activeCmdID, teamID, isSpec
+	local selection, unitDefs, activeCmdID, teamID, isSpec, hidden, mouse
 
 	local noop = function() end
 	local returns = function(...)
@@ -66,6 +66,7 @@ describe("Grid menu", function()
 		options = options or {}
 		widget, printed, teamRules, blurs = {}, {}, options.teamRules or {}, {}
 		selection, activeCmdID, teamID, isSpec = {}, nil, 0, false
+		hidden, mouse = false, { -1, -1 }
 		language, categoryKey = "en", "z"
 		unitDefs = { [11] = CONSTRUCTOR, [12] = CONSTRUCTOR, [21] = VEHICLE, [31] = LAB, [32] = LAB, [41] = TANK }
 
@@ -155,7 +156,12 @@ describe("Grid menu", function()
 			widgetHandler = {
 				RegisterUnitCommand = noop,
 				IsWidgetKnown = returns(false),
-				ModalAllows = returns(true),
+				ModalAllows = function()
+					return not hidden
+				end,
+				IsComponentHidden = function()
+					return hidden
+				end,
 				actionHandler = {
 					AddAction = function(_, _, action, handler)
 						widget[action] = handler
@@ -191,7 +197,9 @@ describe("Grid menu", function()
 					return { action:find("gridmenu_category 1", 1, true) and categoryKey or "q" }
 				end,
 				GetModKeyState = returns(false, false, false, false),
-				GetMouseState = returns(-1, -1, false, false, false),
+				GetMouseState = function()
+					return mouse[1], mouse[2], false, false, false
+				end,
 				GetGameFrame = returns(options.gameFrame or 100),
 				GetGameSeconds = returns(10),
 				GetLocalTeamID = function()
@@ -277,6 +285,53 @@ describe("Grid menu", function()
 			select(32)
 			assert.is_falsy(inBuildMode())
 		end)
+	end)
+
+	describe("while the mouse is over a unit", function()
+		local function hoverUnit()
+			load()
+			WG.buildmenu.setAlwaysShow(true)
+			select(11)
+			widget.gridmenu_category(nil, nil, { "1" })
+			local width, top = WG.buildmenu.getSize()
+			for x = 1, 400, 8 do
+				for y = 1, top, 8 do
+					mouse = { x, y }
+					widget:Update(0.01)
+					if WG.buildmenu.hoverID then
+						return
+					end
+				end
+			end
+			error("no unit to hover in " .. tostring(width) .. " x " .. tostring(top))
+		end
+
+		it("forgets the unit when the builder is no longer selected", function()
+			hoverUnit()
+			select(41)
+			assert.is_nil(WG.buildmenu.hoverID)
+		end)
+
+		it("forgets the unit when the menu is hidden", function()
+			hoverUnit()
+			hidden = true
+			widget:Update(0.01)
+			assert.is_nil(WG.buildmenu.hoverID)
+		end)
+	end)
+
+	it("takes no keys while hidden", function()
+		load()
+		select(11)
+		hidden = true
+		assert.is_nil(widget.gridmenu_category(nil, nil, { "1" }))
+		widget.gridmenu_next_page()
+		assert.are.equal(1, pageShown())
+		hidden = false
+		assert.is_true(widget.gridmenu_category(nil, nil, { "1" }))
+		hidden, activeCmdID = true, nil
+		assert.is_nil(widget.gridmenu_key(nil, nil, { "1", "1" }))
+		assert.is_nil(activeCmdID)
 	end)
 
 	describe("on a left shift release", function()

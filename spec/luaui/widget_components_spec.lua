@@ -2,7 +2,9 @@
 -- the interface (widgetHandler:HideAllComponents) leaves it on screen. Windows register with
 -- RegisterModalWindow and never hide. A new widget that is no panel goes in the list it fits.
 -- RmlUi widgets are not covered: hiding does not reach their documents.
+-- Missions can name exactly the components that widgets declare (UIComponents in parameter_types.lua).
 
+local MissionSpecEnv = require("mission_api.spec_helper")
 local lfs = require("lfs")
 
 local WIDGETS_DIRECTORY = "luaui/Widgets"
@@ -59,15 +61,21 @@ local NO_PANEL = {
 	["dbg_widget_profiler.lua"] = true,
 }
 
+local NEVER_HIDDEN = "replaybuttons"
+
 ---@return string[] names of the widgets that draw on the screen, without a component and not as a window
-local function widgetsWithoutComponent()
-	local found = {}
+---@return string[] components the declared ones
+local function scanWidgets()
+	local found, components = {}, {}
 
 	local function scan(directory, depth)
 		for name in lfs.dir(directory) do
 			local path = directory .. "/" .. name
 			if name:match("%.lua$") then
 				local source = VFS.LoadFile(path) ---@as string
+				for component in source:gmatch('\n%s*component = "([^"]+)"') do
+					components[component] = true
+				end
 				if
 					source:find("widget[.:]DrawScreen%f[%W]")
 					and not source:find("\n%s*component = ")
@@ -89,11 +97,22 @@ local function widgetsWithoutComponent()
 		end
 	end
 	table.sort(found)
-	return found
+	return found, table.sortedKeys(components)
 end
 
 describe("widgets that draw on the screen", function()
+	local withoutComponent, components = scanWidgets()
+
 	it("name their component, or are listed as no panel", function()
-		assert.are.same(table.sortedKeys(NO_PANEL), widgetsWithoutComponent())
+		assert.are.same(table.sortedKeys(NO_PANEL), withoutComponent)
+	end)
+
+	it("declare the components a mission can name", function()
+		local env = MissionSpecEnv.new()
+		local parameterTypes = MissionSpecEnv.include(env, "luarules/mission_api/parameter_types.lua")
+		local expected = table.toSet(parameterTypes.EnumSets.UIComponents)
+		expected[NEVER_HIDDEN] = true
+
+		assert.are.same(table.sortedKeys(expected), components)
 	end)
 end)

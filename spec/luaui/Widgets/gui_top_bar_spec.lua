@@ -158,6 +158,9 @@ describe("Top Bar", function()
 				GetTeamInfo = noop,
 				SendCommands = noop,
 				SetMouseCursor = noop,
+				IsGUIHidden = function()
+					return state.guiHidden == true
+				end,
 				PlaySoundFile = noop,
 				SetShareLevel = noop,
 				SendLuaRulesMsg = function(msg)
@@ -269,6 +272,16 @@ describe("Top Bar", function()
 		WG.topbar.setResourceBarsVisible(true)
 		assert.is_truthy(tooltips.energy_metalmaker_slider)
 		assert.is_truthy(tooltips.metal_storage)
+	end)
+
+	it("takes no slider drags while the interface is hidden", function()
+		load({ teams = { 0, 1 } })
+		run(0.2)
+		local x, y = center(tooltips.energy_metalmaker_slider)
+		state.guiHidden = true
+		assert.is_falsy(widget:MousePress(x, y, 1))
+		widget:MouseRelease(x - 50, y, 1)
+		assert.are.equal(0, #messages)
 	end)
 
 	it("keeps wasting metal quiet on a metal map only", function()

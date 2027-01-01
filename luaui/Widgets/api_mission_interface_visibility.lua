@@ -15,11 +15,10 @@ end
 local spGetGameRulesParam = Spring.GetGameRulesParam
 
 local REASON = "missionInterfaceVisibility"
--- Written by luarules/mission_api/actions/interface/interface_visibility.lua. Read every Update, as the
--- Player Input Lock does: synced code runs between frames too, so a change during a pause shows at once.
+-- Written by luarules/mission_api/actions/interface/interface_visibility.lua.
 local VISIBILITY_PARAM = "missionInterfaceVisibility"
--- What a mission tells the player with stays when it hides everything, unless it hides these by name.
-local MISSION_COMPONENTS = { "intel", "objectives" }
+-- Kept by HideUI unless the mission specifies them by name.
+local MISSION_COMPONENTS = { "intel" }
 
 local gameOver = false
 local applied ---@type string? the param as last followed, nil while nothing is hidden

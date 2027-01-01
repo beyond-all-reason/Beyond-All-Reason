@@ -1,9 +1,9 @@
 --- Test mission for HideUI and ShowUI, with and without components.
 ---
 --- Hiding is visual only: the units stay selectable and take orders the whole time, clicks where a
---- hidden panel was reach the map. A hidden panel's own hotkeys do nothing, order keys keep working. The
---- menu buttons and the replay buttons never hide.
---- HideUI leaves the mission's own panels (intel, objectives) on screen; a mission hides them by name.
+--- hidden panel was reach the map. The build menu's own hotkeys do nothing while it is hidden, order keys
+--- keep working. The menu buttons and the replay buttons never hide.
+--- HideUI leaves the mission's own panel (intel) on screen; a mission hides it by name.
 --- ShowUI without components brings back everything, also what was hidden by name before.
 ---
 --- What happens, each step announced by a message:

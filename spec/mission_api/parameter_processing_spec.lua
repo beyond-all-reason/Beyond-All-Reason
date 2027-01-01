@@ -75,6 +75,15 @@ describe("mission_api.parameter_processing", function()
 		end)
 	end)
 
+	it("turns a list of enum values into a set", function()
+		local parameters = processAction({
+			type = actionTypes.HideUI,
+			parameters = { components = { "minimap", "buildmenu" } },
+		})
+
+		assert.are.same({ components = { minimap = true, buildmenu = true } }, parameters)
+	end)
+
 	describe("Positions", function()
 		it("fills in the ground height for every position", function()
 			local parameters = processAction({

@@ -14,6 +14,7 @@ local setSquadEscort = actions[4]
 local setSquadRoute = actions[5]
 local setSquadPatrol = actions[6]
 local setSquadRegatherDelay = actions[7]
+local setSquadGroupRange = actions[8]
 
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
@@ -75,6 +76,9 @@ describe("mission_api.actions.squad_settings", function()
 			end,
 			SetSquadRegatherDelay = function(...)
 				sent[#sent + 1] = { "regather delay", ... }
+			end,
+			SetSquadGroupRange = function(...)
+				sent[#sent + 1] = { "group range", ... }
 			end,
 		}
 	end)
@@ -300,6 +304,33 @@ describe("mission_api.actions.squad_settings", function()
 
 		it("sends nothing for a squad that is not live", function()
 			setSquadRegatherDelay.actionFunction("raiders", 20, 5)
+			assert.are.same({}, sent)
+		end)
+	end)
+
+	describe("SetSquadGroupRange", function()
+		it("declares its type and parameters, the range a distance", function()
+			assert.are.same(
+				{ type = "SetSquadGroupRange", squadName = "SquadName!", range = "PositiveQuantity" },
+				summarizeSchema(setSquadGroupRange)
+			)
+		end)
+
+		it("sends an assembled squad the range as given", function()
+			local squadID = assembledSquad("raiders")
+			setSquadGroupRange.actionFunction("raiders", 300)
+			assert.are.same({ { "group range", squadID, 300, TEAM_ID } }, sent)
+		end)
+
+		it("hands the range back to the AI when none is given", function()
+			local squadID = assembledSquad("raiders")
+			setSquadGroupRange.actionFunction("raiders")
+			assert.are.same({ { "group range", squadID, -1, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing to a squad that is still gathering", function()
+			squads.Define("raiders", TEAM_ID)
+			setSquadGroupRange.actionFunction("raiders", 300)
 			assert.are.same({}, sent)
 		end)
 	end)

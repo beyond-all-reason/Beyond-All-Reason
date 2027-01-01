@@ -441,7 +441,7 @@ end
 ------------------------------------------------------------------------------------
 
 local function enableStats()
-	showStats = true
+	showStats = not widgetHandler:IsComponentHidden("unitstats")
 end
 
 local function disableStats()

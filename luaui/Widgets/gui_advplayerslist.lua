@@ -4825,13 +4825,13 @@ function IsTakeable(teamID)
 	end
 end
 
--- while hidden: drops what a click, a drag or a hover left pending, so it neither acts nor shows later
+-- for when the list is hidden
 function ResetMouseState()
 	tipText, tipTextTitle, drawTipText = nil, nil, nil
 	clickedPlayerTime, clickedPlayerID = nil, nil
 	firstclick, release = nil, nil
-	-- a share slider held as a window opens may finish
-	if widgetHandler:IsComponentHidden("playerlist") then
+	-- the hide ended the drag, without a release
+	if not widgetHandler:IsMouseOwner() then
 		energyPlayer, metalPlayer = nil, nil
 		sliderOrigin, sliderPosition = nil, nil
 		maxShareAmount, shareAmount = nil, nil

@@ -1070,7 +1070,7 @@ local function DrawBackground(posY, allyID, teamWidth)
 			cachedTooltipTitle = BAR.I18N("ui.teamEconomy.tooltipTitle")
 		end
 		bgArea[1], bgArea[2], bgArea[3], bgArea[4] = areaX1, y1, x2, y2
-		WG.tooltip.AddTooltip(key, bgArea, cachedTooltipText, nil, cachedTooltipTitle, "ecostats")
+		WG.tooltip.AddTooltip(key, bgArea, cachedTooltipText, nil, cachedTooltipTitle, "Ecostats")
 		tooltipAreas[key] = areaKey
 	end
 end
@@ -1156,7 +1156,7 @@ local function DrawTeamCompositionTeam(hOffset, vOffset, r, g, b, a, small, mous
 		local areaKey = x1 * 1000000000 + y1 * 1000000 + x2 * 1000 + y2
 		if teamTooltipAreas[tipKey] ~= areaKey or refreshCaptions then
 			tctArea[1], tctArea[2], tctArea[3], tctArea[4] = x1, y1, x2, y2
-			WG.tooltip.AddTooltip(tipKey, tctArea, teamData[tID].leaderName, nil, nil, "ecostats")
+			WG.tooltip.AddTooltip(tipKey, tctArea, teamData[tID].leaderName, nil, nil, "Ecostats")
 			teamTooltipAreas[tipKey] = areaKey
 		end
 	end
