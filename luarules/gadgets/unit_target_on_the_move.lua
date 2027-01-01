@@ -29,6 +29,7 @@ if gadgetHandler:IsSyncedCode() then
 	local spValidUnitID = Spring.ValidUnitID
 	local spGetUnitDefID = Spring.GetUnitDefID
 	local spGetUnitIsDead = Spring.GetUnitIsDead
+	local spGetUnitHealth = Spring.GetUnitHealth
 	local crashing = table.ensureTable(GG, "Crashing")
 	local spGetUnitLosState = Spring.GetUnitLosState
 	local spGetUnitTeam = Spring.GetUnitTeam
@@ -1143,12 +1144,23 @@ if gadgetHandler:IsSyncedCode() then
 			return unitData.currentIndex
 		end
 
+		local teamCache = ensureTable(teamQueryCaches, unitData.allyTeam)
+		local healthCache = ensureTable(teamCache, "health")
+		local bestIndex, bestHealth
 		for index = 1, #targets do
 			local target = targets[index].target
-			if target ~= active and checkTarget(teamID, target) and testTarget(unitID, teamID, weapons, target) then
-				return index
+			if target ~= active and checkTarget(teamID, target) then
+				local health = healthCache[target]
+				if not health then
+					health = CallAsTeam(teamID, spGetUnitHealth, target) or math.huge
+					healthCache[target] = health
+				end
+				if (not bestHealth or health < bestHealth) and testTarget(unitID, teamID, weapons, target) then
+					bestIndex, bestHealth = index, health
+				end
 			end
 		end
+		return bestIndex
 	end
 
 	local function updateTargetList(unitID)
