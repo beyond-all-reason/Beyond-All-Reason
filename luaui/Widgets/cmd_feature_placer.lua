@@ -681,27 +681,6 @@ local function ensureLayout(params)
 	return preview.layout
 end
 
--- The edge-extended cursor can put part of the footprint outside the map, and
--- both Scatter.resolve and the gadget CLAMP such positions onto the border, so
--- features would pile up along the edge. Out-of-map entries are dropped per
--- symmetry copy BEFORE resolving, with the same rotation maths resolve applies.
-local function layoutInsideMap(layout, centerX, centerZ, extraRotDeg)
-	local mapX, mapZ = Game.mapSizeX, Game.mapSizeZ
-	local kept = {}
-	for i = 1, #layout do
-		local entry = layout[i]
-		local dx, dz = entry.dx, entry.dz
-		if extraRotDeg ~= 0 then
-			dx, dz = Scatter.rotatePoint(dx, dz, extraRotDeg)
-		end
-		local x, z = centerX + dx, centerZ + dz
-		if x >= 0 and x <= mapX and z >= 0 and z <= mapZ then
-			kept[#kept + 1] = entry
-		end
-	end
-	return kept
-end
-
 -- Every placement the brush would make right now, across all symmetry copies.
 local function resolvePlacements(worldX, worldZ)
 	local params = layoutParams()
@@ -718,7 +697,7 @@ local function resolvePlacements(worldX, worldZ)
 		-- once by the base rotation, so hand resolve() only the difference, negated
 		-- like the base rotation in layoutParams.
 		local copyRot = fp.rotation - (p.rot or fp.rotation)
-		local resolved = Scatter.resolve(layoutInsideMap(layout, p.x, p.z, copyRot), p.x, p.z, params, copyRot)
+		local resolved = Scatter.resolve(layout, p.x, p.z, params, copyRot)
 		for j = 1, #resolved do
 			local r = resolved[j]
 			-- resolve returns fresh entries at ground height; the offset lifts or sinks them.
@@ -1122,12 +1101,7 @@ end
 local function toggleSelection(featureID)
 	if gz.selectedSet[featureID] then
 		gz.selectedSet[featureID] = nil
-		for i = 1, #gz.selection do
-			if gz.selection[i] == featureID then
-				table.remove(gz.selection, i)
-				break
-			end
-		end
+		table.removeFirst(gz.selection, featureID)
 	else
 		gz.selectedSet[featureID] = true
 		gz.selection[#gz.selection + 1] = featureID
@@ -1608,12 +1582,7 @@ end
 local function toggleFeature(defName)
 	if fp.selectedSet[defName] then
 		fp.selectedSet[defName] = nil
-		for i = #fp.selectedDefs, 1, -1 do
-			if fp.selectedDefs[i] == defName then
-				table.remove(fp.selectedDefs, i)
-				break
-			end
-		end
+		table.removeFirst(fp.selectedDefs, defName)
 	else
 		fp.selectedSet[defName] = true
 		fp.selectedDefs[#fp.selectedDefs + 1] = defName
@@ -1829,15 +1798,9 @@ local function featureLoad(filename)
 		return
 	end
 
-	local fn, err = loadstring(content, nil, {})
-	if not fn then
-		Echo("[Feature Placer] Parse error: " .. tostring(err))
-		return
-	end
-
-	local ok, data = pcall(fn)
-	if not ok or type(data) ~= "table" then
-		Echo("[Feature Placer] Invalid feature map file")
+	local data, err = VFS.Include("common/map_export.lua").loadTable(content, "@" .. filename)
+	if not data then
+		Echo("[Feature Placer] Invalid feature map file: " .. tostring(err))
 		return
 	end
 

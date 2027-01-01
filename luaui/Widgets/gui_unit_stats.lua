@@ -185,6 +185,7 @@ local cachedTitleTextWidth = 0
 local cachedTitleFontSize = 0
 local cachedBuildProg = nil
 local cachedExp = nil
+local cachedTeam = nil
 local lastComputeFrame = -999
 local COMPUTE_INTERVAL = 6
 
@@ -446,8 +447,18 @@ local function disableStats()
 	showStats = false
 end
 
+-- Looked up one by one: a language's own table lacks the strings it has no translation for
+local function refreshTexts()
+	texts = setmetatable({}, {
+		__index = function(self, key)
+			self[key] = BAR.I18N("ui.unitstats." .. key)
+			return self[key]
+		end,
+	})
+end
+
 function widget:Initialize()
-	texts = BAR.I18N("ui.unitstats")
+	refreshTexts()
 
 	widget:ViewResize(vsx, vsy)
 
@@ -473,6 +484,12 @@ end
 
 function widget:PlayerChanged()
 	spec = spGetSpectatingState()
+	invalidateContent() -- the title names the owner
+end
+
+function widget:LanguageChanged()
+	refreshTexts()
+	invalidateContent()
 end
 
 function init()
@@ -693,14 +710,11 @@ local function computeContent(uDefID, uID, shiftBool)
 	-- Armor
 	------------------------------------------------------------------------------------
 
-	DrawText(texts.armor .. ":", texts.class .. armorTypes[uDef.armorType or 0] or "???")
+	DrawText(texts.armor .. ":", texts.class .. " " .. (armorTypes[uDef.armorType or 0] or "???"))
 
-	if uID and uExp ~= 0 then
-		if maxHP then
-			DrawText(texts.exp .. ":", format("+%d%% " .. texts.health, (maxHP / uDef.health - 1) * 100))
-		else
-			--DrawText("Exp:                 unknown",'\255\255\77\77')
-		end
+	local healthBonus = maxHP and maxHP / uDef.health - 1 or 0
+	if uID and (uExp or healthBonus) > 0 then -- an enemy's experience is unknown, its maximum health is not
+		DrawText(texts.exp .. ":", format("+%d%% " .. texts.health, healthBonus * 100))
 	end
 	if paralyzeMult < 1 then
 		if paralyzeMult == 0 then
@@ -713,7 +727,7 @@ local function computeContent(uDefID, uID, shiftBool)
 	if maxHP then
 		DrawText(texts.open .. ":", format("%s: %d", texts.maxhp, maxHP))
 
-		if armoredMultiple and armoredMultiple ~= 1 then
+		if armoredMultiple and armoredMultiple > 0 and armoredMultiple ~= 1 then -- 0 takes no damage at all
 			local message =
 				format("%s: %d (+%d%%)", texts.maxhp, maxHP / armoredMultiple, 100 * (1 / armoredMultiple - 1))
 			if uDef.customParams.reactive_armor_health then
@@ -839,15 +853,19 @@ local function computeContent(uDefID, uID, shiftBool)
 
 		-- Handle projectiles that spawn additional projectiles.
 		-- Many properties (might) have nothing to do with the spawned projectile:
-		-- `reload` is a reported reload while `dpsCycle` is the engine's true time between shots.
+		-- `reload` is a reported reload while `dpsCycle` is the sustained time between shots, stockpiling included.
 		-- Weapons with a firing time (so, beam weapons) can extend that time beyond their reload.
+		local baseWep = uWep
 		local range = uWep.range
 		local reload = uWep.reload
 		local accuracy = uWep.accuracy
 		local moveError = uWep.targetMoveError
 
 		if uID and weaponNumber > 0 then
+			range = spGetUnitWeaponState(uID, weaponNumber, "range") or range
 			reload = spGetUnitWeaponState(uID, weaponNumber, "reloadTimeXP") or reload
+			accuracy = spGetUnitWeaponState(uID, weaponNumber, "accuracy") or accuracy
+			moveError = spGetUnitWeaponState(uID, weaponNumber, "targetMoveError") or moveError
 		end
 		local reloadBonus = reload > 0 and (uWep.reload / reload - 1) or 0
 
@@ -875,10 +893,10 @@ local function computeContent(uDefID, uID, shiftBool)
 			burst = burst * (custom.number or 1)
 			uWep = WeaponDefNames[custom.speceffect_def] or uWep
 			baseTargetDamage = damages[defaultArmorIndex]
-		elseif custom.cluster then
-			local munition = uDef.name .. "_" .. custom.cluster_def
+		elseif custom.cluster_def then
+			local munition = WeaponDefNames[custom.cluster_def]
 			local cmNumber = custom.cluster_number
-			local cmDamage = WeaponDefNames[munition].damages[defaultArmorIndex]
+			local cmDamage = munition and munition.damages[defaultArmorIndex] or 0
 			baseTargetDamage = baseTargetDamage + cmDamage * cmNumber
 		end
 
@@ -895,7 +913,7 @@ local function computeContent(uDefID, uID, shiftBool)
 		local defaultArmorDamage = damages[defaultArmorIndex] * damageFactor
 		local targetArmorDamage = baseTargetDamage * damageFactor
 
-		if range > 0 then
+		if baseWep.range > 0 then
 			local oRld = max(0.00000000001, uWep.stockpile == true and uWep.stockpileTime / 30 or uWep.reload)
 			if uID and useExp and not (uWep.stockpile and uWep.stockpileTime) then
 				oRld = spGetUnitWeaponState(uID, weaponNumber, "reloadTimeXP")
@@ -918,10 +936,11 @@ local function computeContent(uDefID, uID, shiftBool)
 				DrawText(texts.weap .. ":", wpnName)
 			end
 
-			if uExp ~= 0 then
-				local rangeBonus = range ~= 0 and (range / uWep.range - 1) or 0
-				local accuracyBonus = accuracy ~= 0 and (uWep.accuracy / accuracy - 1) or 0
-				local moveErrorBonus = moveError ~= 0 and (uWep.targetMoveError / moveError - 1) or 0
+			if uExp and uExp > 0 then
+				local rangeBonus = range / baseWep.range - 1
+				-- how much of the error is gone: experience can take it to zero
+				local accuracyBonus = baseWep.accuracy > 0 and (1 - accuracy / baseWep.accuracy) or 0
+				local moveErrorBonus = baseWep.targetMoveError > 0 and (1 - moveError / baseWep.targetMoveError) or 0
 				DrawText(
 					texts.exp .. ":",
 					format(
@@ -1064,14 +1083,14 @@ local function computeContent(uDefID, uID, shiftBool)
 				tableSort(sorted, descending)
 
 				local modifierText =
-					{ ("default = %s%d%%"):format(yellow, floor(100 * baseDefaultDamage / baseTargetDamage)) }
+					{ ("default = %s%d%%"):format(yellow, floor(100 * baseDefaultDamage / parentDamage)) }
 				for _, baseArmorDamage in ipairs(sorted) do
 					tableInsert(
 						modifierText,
 						("%s = %s%d%%"):format(
 							table.concat(modifiers[baseArmorDamage], ", "),
 							yellow,
-							floor(100 * baseArmorDamage / baseTargetDamage)
+							floor(100 * baseArmorDamage / parentDamage)
 						)
 					)
 				end
@@ -1171,6 +1190,7 @@ local function computeContent(uDefID, uID, shiftBool)
 	cachedTitleTextWidth = font:GetTextWidth(cachedTitleText) * cachedTitleFontSize
 
 	-- Cache dynamic data for future dirty checks
+	cachedTeam = uTeam
 	if uID then
 		cachedBuildProg = select(2, Spring.GetUnitIsBeingBuilt(uID))
 		cachedExp = spGetUnitExperience(uID)
@@ -1204,7 +1224,7 @@ local function drawStats(uDefID, uID)
 		local _, bp = Spring.GetUnitIsBeingBuilt(uID)
 		if bp ~= cachedBuildProg then
 			contentDirty = true
-		elseif spGetUnitExperience(uID) ~= cachedExp then
+		elseif spGetUnitExperience(uID) ~= cachedExp or spGetUnitTeam(uID) ~= cachedTeam then
 			contentDirty = true
 		end
 	end

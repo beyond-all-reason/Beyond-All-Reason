@@ -115,6 +115,7 @@ function M.attach(doc, ctx)
 				playSound("click")
 				widgetState.applySkybox(ddsPath)
 				widgetState.envCurrentSkybox = ddsPath
+				widgetState.envEdited()
 				for _, t in ipairs(widgetState.envSkyboxThumbs) do
 					t.element:SetClass("active", t.path == ddsPath)
 				end
@@ -222,6 +223,7 @@ function M.attach(doc, ctx)
 			local raw = tonumber(sl:GetAttribute("value")) or 0
 			local val = toFloat(raw)
 			onChange(val)
+			widgetState.envEdited(sliderId)
 			event:StopPropagation()
 		end, false)
 		-- Set initial value
@@ -281,6 +283,7 @@ function M.attach(doc, ctx)
 					local hb = tonumber(hex:sub(5, 6), 16) / 255
 					swatch:AddEventListener("click", function(event)
 						cfg.setColor({ hr, hg, hb })
+						widgetState.envEdited(cfg.sliderPrefix)
 						envSetSlider("slider-env-" .. cfg.sliderPrefix .. "-r", math.floor(hr * 1000 + 0.5))
 						envSetSlider("slider-env-" .. cfg.sliderPrefix .. "-g", math.floor(hg * 1000 + 0.5))
 						envSetSlider("slider-env-" .. cfg.sliderPrefix .. "-b", math.floor(hb * 1000 + 0.5))
@@ -312,6 +315,7 @@ function M.attach(doc, ctx)
 				state and "/luaui/images/terraform_brush/check_on.png" or "/luaui/images/terraform_brush/check_off.png"
 			)
 			onChange(state)
+			widgetState.envEdited(btnId)
 			event:StopPropagation()
 		end, false)
 	end
@@ -1618,6 +1622,7 @@ function M.attach(doc, ctx)
 				local c = { r, g, b, a }
 				c[chIdx] = 1 / elmo
 				Spring.SetMapRenderingParams({ splatTexScales = c })
+				widgetState.envEdited()
 				refreshSplatTiles(true)
 			end
 			splatTileRows[#splatTileRows + 1] = function()
@@ -2006,6 +2011,7 @@ function M.attach(doc, ctx)
 		end
 
 		local function applyWaterTypePreset(colors)
+			widgetState.envEdited()
 			for param, c in pairs(colors) do
 				Spring.SetWaterParams({ [param] = c })
 			end
@@ -2617,6 +2623,7 @@ function M.attach(doc, ctx)
 
 	-- Blue-dot hint wiring lives in a module-level helper (local count, see above).
 	M._attachHintDots(doc, widgetState)
+	widgetState.envWired = true
 end
 
 -- Wires click listeners for every entry in widgetState.hintDots:

@@ -40,7 +40,7 @@ end)
 describe("mission_api.actions.enable_trigger", function()
 
 	before_each(function()
-		GG["MissionAPI"].Triggers["t2"] = { settings = { active = false } }
+		GG["MissionAPI"].Triggers["t2"] = { settings = { active = false }, condition = {} }
 	end)
 
 	it("declares its type and parameters", function()

@@ -152,6 +152,7 @@ local clickCountDown = 2
 
 ---@type LuaFont, number, number, integer?, integer?
 local font, backgroundPadding, widgetSpaceMargin, displayListOrders, displayListGuiShader
+local guiShaderListChanged = false
 ---@type integer?, number?, integer?, number, number
 local clickedCell, clickedCellTime, clickedCellDesiredState, cellWidth, cellHeight
 local buildmenuBottomPosition
@@ -496,6 +497,7 @@ local function checkGuiShader(force)
 					((posY - height > 0 and posX > 0) and 1 or 0)
 				)
 			end)
+			guiShaderListChanged = true
 		end
 	elseif displayListGuiShader then
 		displayListGuiShader = gl.DeleteList(displayListGuiShader)
@@ -903,6 +905,7 @@ local function reloadBindings()
 	actionHotkeys = require("luaui/Include/action_hotkeys")
 	tapHotkeys = require("luaui/Include/action_tap_hotkeys")
 	tapHotkeyLines = {}
+	hotkeyCache = {}
 end
 
 -- "Tap L quickly: 1x Fire at will, 2x Hold fire, 3x Return fire" for a state set by the number of taps;
@@ -1016,6 +1019,7 @@ function widget:Initialize()
 		if colorize > 1 then
 			colorize = 1
 		end
+		prevCmdCount = -1 -- the commands are the same, their colors are not
 	end
 	WG.ordermenu.getIsShowing = function()
 		return ordermenuShows
@@ -1778,7 +1782,9 @@ function widget:DrawScreen()
 	else
 		tracy.ZoneBeginN("W:OrderMenu:DrawScreen:Visible")
 		if displayListGuiShader and WG.guishader then
-			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu")
+			-- forced after a rebuild: the new list can get the id of the one deleted
+			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu", guiShaderListChanged)
+			guiShaderListChanged = false
 		end
 		if doUpdate and displayListOrders then
 			displayListOrders = gl.DeleteList(displayListOrders)

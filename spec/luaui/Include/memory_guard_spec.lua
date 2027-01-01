@@ -406,7 +406,7 @@ describe("what a user widget holds", function()
 			return held
 		end
 		setfenv(update, w)
-		-- what SafeWrapFuncUser hands the widget: a closure in the handler's environment
+		-- what wrapUserCallIn hands the widget: a closure in the handler's environment
 		local function wrapper(...)
 			return update(...)
 		end

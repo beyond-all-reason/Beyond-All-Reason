@@ -371,15 +371,33 @@ local function giveUnitOrders(unitOrders)
 	trackWaits(newWaits, unitOrders)
 end
 
+local function hasWaitCode(orders)
+	for _, order in ipairs(orders) do
+		local commandID, params = order[1], order[2]
+		local asInsert = commandID == CMD.INSERT and type(params) == "table"
+		if commandWaitCode[asInsert and params[2] or commandID] then
+			return true
+		end
+	end
+	return false
+end
+
 --- Gives every unit the same orders.
 ---@param unitIDs table<integer, true>
 ---@param orders CreateCommand[]
 local function giveOrders(unitIDs, orders)
-	local unitOrders = {}
-	for unitID in pairs(unitIDs) do
-		unitOrders[unitID] = orders
+	if hasWaitCode(orders) then
+		local unitOrders = {}
+		for unitID in pairs(unitIDs) do
+			unitOrders[unitID] = orders
+		end
+		giveUnitOrders(unitOrders)
+		return
 	end
-	giveUnitOrders(unitOrders)
+	local inProgressIssuingOrders = GG.MissionAPI.issuingOrders
+	GG.MissionAPI.issuingOrders = true
+	Spring.GiveOrderArrayToUnitMap(unitIDs, convertOrdersTargetingNames(orders))
+	GG.MissionAPI.issuingOrders = inProgressIssuingOrders
 end
 
 -- Order state tracking --------------------------------------------------------

@@ -17,8 +17,8 @@ local unitEnteredLocation = MissionSpecEnv.include(env, "luarules/mission_api/co
 local onUnitsEnteredArea = unitEnteredLocation.callins.UnitsEnteredArea
 
 describe("mission_api.conditions.unit_entered_location", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -26,7 +26,6 @@ describe("mission_api.conditions.unit_entered_location", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
 	local area = { x = 0, z = 0, radius = 100 }
 
 	it("declares its type and parameters, requiring an area", function()
@@ -44,20 +43,14 @@ describe("mission_api.conditions.unit_entered_location", function()
 
 	it("fires for a unit that entered the area", function()
 		local context, fired = newContext()
-		onUnitsEnteredArea(
-			trigger({ area = area, includeUnit = { unitDefName = { [1] = true } } }),
-			triggerID,
-			context,
-			{ 100 }
-		)
+		onUnitsEnteredArea(condition({ area = area, includeUnit = { unitDefName = { [1] = true } } }), context, { 100 })
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires once per unit entering together", function()
 		local context, fired = newContext()
 		onUnitsEnteredArea(
-			trigger({ area = area, includeUnit = { unitDefName = { [1] = true } } }),
-			triggerID,
+			condition({ area = area, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			{ 100, 101 }
 		)
@@ -65,7 +58,7 @@ describe("mission_api.conditions.unit_entered_location", function()
 	end)
 
 	it("checks every unit before activating, so an activation cannot change a later match", function()
-		local t = trigger({ area = area, includeUnit = { unitName = "scouts" } })
+		local scouts = condition({ area = area, includeUnit = { unitName = "scouts" } })
 		local context, fired = newContext()
 		local activate = context.ActivateTrigger
 		context.ActivateTrigger = function(...)
@@ -74,7 +67,7 @@ describe("mission_api.conditions.unit_entered_location", function()
 			end
 			return activate(...)
 		end
-		onUnitsEnteredArea(t, triggerID, context, { 100, 101 })
+		onUnitsEnteredArea(scouts, context, { 100, 101 })
 		assert.are.equal(2, fired())
 	end)
 
@@ -83,7 +76,7 @@ describe("mission_api.conditions.unit_entered_location", function()
 		context.IsUnitIncluded = function()
 			return false
 		end
-		onUnitsEnteredArea(trigger({ area = area, includeUnit = { unitName = "scouts" } }), triggerID, context, { 100 })
+		onUnitsEnteredArea(condition({ area = area, includeUnit = { unitName = "scouts" } }), context, { 100 })
 		assert.are.equal(0, fired())
 	end)
 end)

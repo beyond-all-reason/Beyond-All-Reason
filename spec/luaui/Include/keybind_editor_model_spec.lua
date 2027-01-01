@@ -404,6 +404,59 @@ describe("the keybind editor's model", function()
 		end)
 	end)
 
+	describe("the pairs the game ships on one key", function()
+		local function pairsOf(model)
+			local n = 0
+			for _ in pairs(model.shippedPairs) do
+				n = n + 1
+			end
+			return n
+		end
+
+		it("are built once while the OS layout stays", function()
+			local model = newModel(bindings())
+			local shipped = model.shippedPairs
+			assert.is_true(pairsOf(model) > 0)
+
+			model.refresh()
+			model.refresh()
+
+			assert.are.equal(shipped, model.shippedPairs)
+		end)
+
+		it("are built again for another OS layout, and for the one before it", function()
+			local model, _, env = newModel(bindings())
+			local qwerty = model.shippedPairs
+			local read = env.Spring.GetKeyFromScanSymbol
+
+			-- Every scancode on one key: whatever shares its modifiers now meets.
+			env.Spring.GetKeyFromScanSymbol = function()
+				return "q"
+			end
+			model.refresh()
+			local merged = model.shippedPairs
+			assert.is_true(pairsOf(model) > 0)
+			assert.are_not.same(qwerty, merged)
+
+			env.Spring.GetKeyFromScanSymbol = read
+			model.refresh()
+			assert.are_not.equal(merged, model.shippedPairs)
+			assert.are.same(qwerty, model.shippedPairs)
+		end)
+
+		it("are built again for one key moved, looked up in none of the player's own binds", function()
+			local model, _, env = newModel({ { command = "wait", extra = "", boundWith = "sc_w" } })
+			local shipped = model.shippedPairs
+
+			env.Spring.GetKeyFromScanSymbol = function(symbol)
+				return symbol == "sc_a" and "sc_q" or symbol
+			end
+			model.refresh()
+
+			assert.are_not.equal(shipped, model.shippedPairs)
+		end)
+	end)
+
 	describe("the keyboard while open", function()
 		it("takes the text once, and gives it back on close", function()
 			local model = newModel(bindings())

@@ -19,7 +19,7 @@ local function loadLimiter(targetCount)
 			end,
 		} },
 		CMD = { ATTACK = 20, FIGHT = 16, STOP = 0, OPT_SHIFT = 32 },
-		UnitDefs = { { customParams = {}, weapons = {} } },
+		UnitDefs = { { customParams = {}, canAttack = true, weapons = { { weaponDef = 1 } } } },
 		WeaponDefs = {},
 		CallAsTeam = function(_, fn)
 			return fn()

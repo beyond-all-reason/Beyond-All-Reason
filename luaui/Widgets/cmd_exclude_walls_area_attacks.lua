@@ -30,7 +30,9 @@ local spGetUnitArrayCentroid = Spring.GetUnitArrayCentroid
 -- Keep in sync with unit_areaattack_limiter.lua
 local COMMAND_LIMIT = 2000
 
-local splitRivers = require("modules/split_targets").Rivers
+local function splitRivers(...)
+	return require("modules/split_targets").Rivers(...)
+end
 
 local sendAttackOrders = VFS.Include("common/luaUtilities/native_attack_orders.lua")
 for id, unitDef in pairs(UnitDefs) do
@@ -105,6 +107,16 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 		-- The command limiter excludes walls already and splits what batching cannot reduce.
 		if #selected * #targetIDs > COMMAND_LIMIT then
 			return false
+		end
+		local commandInsert = WG and WG.CommandInsert
+		if commandInsert then
+			local orders = {}
+			for i, targetID in ipairs(targetIDs) do
+				orders[i] = { targetID }
+			end
+			if commandInsert.GiveOrders(cmdID, cmdParams, cmdOpts, { { units = selected, orders = orders } }) then
+				return true
+			end
 		end
 		if cmdOpts.shift and cmdOpts.meta then
 			local assignments = splitRivers(selected, targetIDs, spGetUnitPosition, sortClosestToUnits, #selected)
