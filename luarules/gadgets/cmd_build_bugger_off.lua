@@ -267,6 +267,7 @@ end
 
 local function ignoreBuggeroff(unitID, unitDefData)
 	return unitDefData.isImmobile
+		or (GG.IsProtectedResurrecter and GG.IsProtectedResurrecter(unitID))
 		or spGetUnitIsDead(unitID) ~= false
 		or spGetUnitIsBeingBuilt(unitID) ~= false
 		or gameFrame - (mostRecentCommandFrame[unitID] or -USER_COMMAND_TIMEOUT) < USER_COMMAND_TIMEOUT
