@@ -28,6 +28,7 @@ local SharedTargetListStore = {}
 ---@class SharedTargetListStore
 ---@field sharedListsByKey table<string, SharedTargetList?>
 ---@field removalsByList table<SharedTargetList, table<integer, SharedTargetListRemoval>?>
+---@field additions UnitTargetEntry[]
 ---@field nextListID integer
 local Store = {}
 Store.__index = Store
@@ -40,12 +41,13 @@ local function targetKey(target)
 end
 
 local function targetEntryKey(targetData)
-	return table.concat({
-		targetKey(targetData.target),
-		targetData.alwaysSeen and "1" or "0",
-		targetData.ignoreStop and "1" or "0",
-		targetData.userTarget and "1" or "0",
-	}, ":")
+	return targetKey(targetData.target)
+		.. ":"
+		.. (targetData.alwaysSeen and "1" or "0")
+		.. ":"
+		.. (targetData.ignoreStop and "1" or "0")
+		.. ":"
+		.. (targetData.userTarget and "1" or "0")
 end
 
 local function sharedListKey(entries, teamID, allyTeam)
@@ -109,6 +111,133 @@ function Store:getOrCreateSharedTargetList(entries, teamID, allyTeam)
 	list = self:createTargetList(entries, teamID, allyTeam, key)
 	self.sharedListsByKey[key] = list
 	return list
+end
+
+---Returns the list holding `source`'s entries followed by `newEntries`.
+---
+---A list with that value is reused when `source` is indexed by content.
+---Otherwise a list with a single owner grows in place and leaves the content
+---index, so a unit that receives its targets one command at a time neither
+---copies nor hashes its list for every target. A list with several owners is
+---copied once, for the owner that is leaving it.
+---@param source SharedTargetList
+---@param newEntries UnitTargetEntry[] Entries not yet present in `source`.
+---@param exclusive boolean The caller is the only owner of `source`.
+---@return SharedTargetList list
+---@return boolean grown `source` itself was extended.
+function Store:getSharedTargetListWith(source, newEntries, exclusive)
+	local key
+	if source.key or not exclusive then
+		local keyParts = { source.key or sharedListKey(source.entries, source.teamID, source.allyTeam) }
+		for index = 1, #newEntries do
+			keyParts[#keyParts + 1] = targetEntryKey(newEntries[index])
+			keyParts[#keyParts + 1] = ";"
+		end
+		key = table.concat(keyParts)
+		local list = self.sharedListsByKey[key]
+		if list then
+			return list, false
+		end
+	end
+
+	local count = #source.entries
+	if exclusive then
+		if source.key or source.unseenUntilShared then
+			self:makeTargetListPrivate(source)
+		else
+			-- Removal results cached for the shorter value no longer apply.
+			self.removalsByList[source] = nil
+		end
+		for index = 1, #newEntries do
+			local entry = newEntries[index]
+			source.entries[count + index] = entry
+			if type(entry.target) == "number" then
+				source.lookup[entry.target] = count + index
+			end
+		end
+		return source, true
+	end
+
+	local entries, lookup = {}, {}
+	for index = 1, count do
+		entries[index] = source.entries[index]
+	end
+	for target, index in pairs(source.lookup) do
+		lookup[target] = index
+	end
+	for index = 1, #newEntries do
+		local entry = newEntries[index]
+		entries[count + index] = entry
+		if type(entry.target) == "number" then
+			lookup[entry.target] = count + index
+		end
+	end
+	local list = self:createTargetList(entries, source.teamID, source.allyTeam, key, lookup)
+	self.sharedListsByKey[key] = list
+	return list, false
+end
+
+-- Each input is already unique by unit ID. Position targets may repeat.
+local function addMissing(entries, incoming, lookup, limit)
+	for _, entry in ipairs(incoming) do
+		if #entries >= limit then
+			break
+		end
+		if not lookup[entry.target] then
+			entries[#entries + 1] = entry
+		end
+	end
+end
+
+-- Editing the queue must not restart the LOS grace period for retained units.
+local function retainDeadlines(source, list)
+	if list ~= source then
+		for target, deadline in pairs(source.unseenUntil) do
+			if source.lookup[target] and list.lookup[target] then
+				list.unseenUntil[target] = deadline
+			end
+		end
+	end
+	return list
+end
+
+---@param source SharedTargetList
+---@param incoming UnitTargetEntry[]
+---@param limit integer
+---@return SharedTargetList list
+---@return integer? firstNewIndex Only when extending the source in place.
+function Store:append(source, incoming, limit)
+	local additions = self.additions
+	addMissing(additions, incoming, source.lookup, limit - #source.entries)
+	if not additions[1] then
+		return source
+	end
+	local firstNewIndex = #source.entries + 1
+	local list, grown = self:getSharedTargetListWith(source, additions, source.refCount == 1)
+	for i = #additions, 1, -1 do
+		additions[i] = nil
+	end
+	return retainDeadlines(source, list), grown and firstNewIndex or nil
+end
+
+---@param source SharedTargetList
+---@param incoming UnitTargetEntry[]
+---@param limit integer
+---@return SharedTargetList
+function Store:prepend(source, incoming, limit)
+	local entries, seen = {}, {}
+	for i, entry in ipairs(incoming) do
+		if i > limit then
+			break
+		end
+		entries[i] = entry
+		if type(entry.target) == "number" then
+			seen[entry.target] = true
+		end
+	end
+	addMissing(entries, source.entries, seen, limit)
+	local list = self:getOrCreateSharedTargetList(entries, source.teamID, source.allyTeam)
+	return retainDeadlines(source, list)
 end
 
 ---Shares the result of removing an entry, without copying and hashing it per owner.
@@ -191,6 +320,7 @@ function SharedTargetListStore.new()
 		sharedListsByKey = {},
 		removalsByList = {},
 		nextListID = 1,
+		additions = {},
 	}, Store)
 end
 

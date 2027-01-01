@@ -10,8 +10,8 @@ local onElementClicked = elementClicked.callins.ElementClicked
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
 describe("mission_api.conditions.element_clicked", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	it("declares its type and parameters", function()
@@ -23,13 +23,13 @@ describe("mission_api.conditions.element_clicked", function()
 
 	it("fires when its element is clicked", function()
 		local context = ConditionContextBuilder.new():Build()
-		onElementClicked(trigger({ elementID = "buildmenu.unit.armmex" }), "t", context, "buildmenu.unit.armmex")
+		onElementClicked(condition({ elementID = "buildmenu.unit.armmex" }), context, "buildmenu.unit.armmex")
 		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("ignores a click on another element", function()
 		local context = ConditionContextBuilder.new():Build()
-		onElementClicked(trigger({ elementID = "buildmenu.unit.armmex" }), "t", context, "buildmenu.unit.armsolar")
+		onElementClicked(condition({ elementID = "buildmenu.unit.armmex" }), context, "buildmenu.unit.armsolar")
 		assert.are.equal(0, context.timesFired())
 	end)
 end)

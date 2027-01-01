@@ -81,21 +81,7 @@ local defaultYVelSizeMult = 1.0 -- Y  velocity -> jet length multiplier (1 = cur
 
 local effectDefs = require("luaui/configs/airjet_effects")
 
-local function deepcopy(orig)
-	local orig_type = type(orig)
-	local copy
-	if orig_type == "table" then
-		copy = {}
-		for orig_key, orig_value in next, orig, nil do
-			copy[deepcopy(orig_key)] = deepcopy(orig_value)
-		end
-		setmetatable(copy, deepcopy(getmetatable(orig)))
-	else -- number, string, boolean, etc
-		copy = orig
-	end
-	return copy
-end
-
+local scavEffectDefs = {}
 for name, effects in pairs(effectDefs) do
 	if UnitDefNames[name] then
 		-- make length and width smaller cause will enlarge when in full effect
@@ -106,12 +92,15 @@ for name, effects in pairs(effectDefs) do
 
 		-- create scavenger variant
 		if UnitDefNames[name .. "_scav"] then
-			effectDefs[name .. "_scav"] = deepcopy(effects)
+			scavEffectDefs[name .. "_scav"] = table.copy(effects)
 			for i, effect in pairs(effects) do
-				effectDefs[name .. "_scav"][i].color = { 0.6, 0.12, 0.7 }
+				scavEffectDefs[name .. "_scav"][i].color = { 0.6, 0.12, 0.7 }
 			end
 		end
 	end
+end
+for name, effects in pairs(scavEffectDefs) do
+	effectDefs[name] = effects
 end
 
 local defs = {}

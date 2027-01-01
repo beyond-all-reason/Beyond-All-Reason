@@ -3,68 +3,89 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
-	spawnEye = {
-		type = conditionTypes.TimeElapsed,
-		parameters = {
-			seconds = 0,
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'soundPositionCountdown',
+			'soundsQueuedCountdown',
+			'stopFirstQueuedVoiceCountdown',
+			'soundNotificationCountdown',
+			'playMusicCountdown',
 		},
+	},
+
+	spawnEye = {
+		type = conditionTypes.MissionStarted,
 		actions = { 'spawnEye' },
 	},
 
 	soundPosition = {
-		type = conditionTypes.TimeElapsed,
-		settings = {
-			repeating = true,
-		},
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'soundPosition',
 		},
 		actions = { 'playSoundPosition', 'messageSoundPosition' },
 	},
 
 	soundsQueued = {
-		type = conditionTypes.TimeElapsed,
-		settings = {
-			repeating = true,
-		},
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'soundsQueued',
 		},
 		actions = { 'playVoiceQueued1', 'playVoiceQueued2', 'messageSoundsQueued' },
 	},
 
 	stopFirstQueuedVoice = {
-		type = conditionTypes.TimeElapsed,
-		settings = {
-			repeating = true,
-		},
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3.5,
+			countdownID = 'stopFirstQueuedVoice',
 		},
 		actions = { 'stopVoiceQueued1' },
 	},
 
 	soundNotification = {
-		type = conditionTypes.TimeElapsed,
-		settings = {
-			repeating = true,
-		},
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'soundNotification',
 		},
 		actions = { 'playSoundNotification', 'messageSoundNotification' },
 	},
 
 	playMusic = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'playMusic',
 		},
 		actions = { 'playMusic', 'messageMusicNotification' },
 	},
 }
 
 local actions = {
+
+	soundPositionCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'soundPosition', seconds = 1, displayed = false },
+	},
+
+	soundsQueuedCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'soundsQueued', seconds = 3, displayed = false },
+	},
+
+	stopFirstQueuedVoiceCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'stopFirstQueuedVoice', seconds = 3.5, displayed = false },
+	},
+
+	soundNotificationCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'soundNotification', seconds = 3, displayed = false },
+	},
+
+	playMusicCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'playMusic', seconds = 5, displayed = false },
+	},
 
 	spawnEye = {
 		type = actionTypes.SpawnUnits,

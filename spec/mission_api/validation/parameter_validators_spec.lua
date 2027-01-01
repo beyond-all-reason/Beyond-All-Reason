@@ -74,11 +74,15 @@ describe("mission_api.validation.parameter_validators", function()
 
 	describe("Number", function()
 		it("rejects the wrong type", function()
-			local result = V.validateTrigger(V.trigger(V.conditionTypes.TimeElapsed, { seconds = "bad" }))
+			local result = V.validateTrigger(V.trigger(V.conditionTypes.UnitDwellLocation, {
+				area = { x = 0, z = 0, radius = 10 },
+				includeUnit = { teamName = "player" },
+				duration = "bad",
+			}))
 
 			V.assertMessage(
 				result,
-				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: seconds"
+				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: duration"
 			)
 		end)
 	end)
@@ -116,6 +120,40 @@ describe("mission_api.validation.parameter_validators", function()
 			})
 
 			V.assertMessage(result, "Quantity must be >= 0, got -1. Action: a, Parameter: seconds")
+		end)
+	end)
+
+	describe("PositiveQuantity", function()
+		local function validateReveal(radius, duration)
+			V.missionAPI().DummyTeams = { [0] = 3 }
+			return V.validateAction({
+				type = V.actionTypes.RevealLocation,
+				parameters = {
+					revealName = "base",
+					position = { x = 0, z = 0 },
+					allianceName = "players",
+					radius = radius,
+					duration = duration,
+				},
+			})
+		end
+
+		it("passes a number above 0", function()
+			V.assertValid(validateReveal(300, 0.5))
+		end)
+
+		it("rejects 0 and a negative number", function()
+			assert.are.same({
+				"PositiveQuantity must be > 0, got 0. Action: a, Parameter: radius",
+				"PositiveQuantity must be > 0, got -1. Action: a, Parameter: duration",
+			}, validateReveal(0, -1).errors)
+		end)
+
+		it("rejects 0 on any difficulty", function()
+			V.assertMessage(
+				validateReveal(300, { difficulties = { Easy = 10, Hard = 0 } }),
+				"PositiveQuantity must be > 0, got 0. Action: a, Parameter: duration.difficulties.Hard"
+			)
 		end)
 	end)
 
@@ -227,14 +265,11 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
-	describe("CountdownID", function()
-		it("rejects an ID starting with __, which the Mission API keeps for its own countdowns", function()
+	describe("RevealName", function()
+		it("rejects a name that is not a string", function()
 			V.assertMessage(
-				V.validateAction({
-					type = V.actionTypes.AddCountdown,
-					parameters = { countdownID = "__timeElapsed_t", seconds = 5 },
-				}),
-				"Invalid countdownID: __timeElapsed_t. Action: a, Parameter: countdownID"
+				V.validateAction({ type = V.actionTypes.UnrevealLocation, parameters = { revealName = 7 } }),
+				"Unexpected parameter type, expected string, got number. Action: a, Parameter: revealName"
 			)
 		end)
 	end)
@@ -1629,7 +1664,7 @@ describe("mission_api.validation.parameter_validators", function()
 
 		it("passes well-formed keyframes", function()
 			local hero = { unitDefName = "armwar", position = { x = 0, z = 0 }, teamName = "player", unitName = "hero" }
-			local trigger = { type = V.conditionTypes.TimeElapsed, parameters = { seconds = 1 }, actions = { "a" } }
+			local trigger = { type = V.conditionTypes.MissionStarted, actions = { "a" } }
 			local keyframes = {
 				{ position = { x = 0, z = 0 }, lookAtUnitName = "hero", duration = 0 },
 				{ unitName = "hero", offsetZ = -200, offsetY = 100, relativeToHeading = true, path = "spline" },

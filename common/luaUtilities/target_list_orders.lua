@@ -4,14 +4,9 @@
 
 local CMD_UNIT_SET_TARGETS = GameCMD.UNIT_SET_TARGETS
 
--- Spring.GiveOrderToUnitArray uses NETMSG_AICOMMANDS. Its current wire format
--- has 17 bytes of fixed data, two bytes per source unit ID, and four bytes per
--- command parameter, and the engine drops packets larger than 8192 bytes.
-local targetListPacketSizeLimit = 8192
-local targetListPacketFixedSize = 17
-local targetListSourceIDSize = 2
-local targetListParamSize = 4
-local targetListPreferredSourceBatchSize = 256
+local packets = VFS.Include("common/luaUtilities/command_packets.lua")
+local sourceBatchSize = packets.preferredSourceBatchSize
+local paramsPerPacket = math.floor(packets.commandBytes(sourceBatchSize) / packets.paramBytes)
 local insertCommandParamCount = 3
 
 local function giveTargetList(listCommandID, selectedUnits, targetIDs, options, giveOrderToUnitArray)
@@ -19,18 +14,9 @@ local function giveTargetList(listCommandID, selectedUnits, targetIDs, options, 
 		return false
 	end
 
-	local baseCommandOptions = 0
+	local baseCommandOptions = packets.baseOptions(options)
 	if options.shift then
 		baseCommandOptions = baseCommandOptions + CMD.OPT_SHIFT
-	end
-	if options.ctrl then
-		baseCommandOptions = baseCommandOptions + CMD.OPT_CTRL
-	end
-	if options.alt then
-		baseCommandOptions = baseCommandOptions + CMD.OPT_ALT
-	end
-	if options.right then
-		baseCommandOptions = baseCommandOptions + CMD.OPT_RIGHT
 	end
 	if options.meta and listCommandID == CMD_UNIT_SET_TARGETS then
 		baseCommandOptions = baseCommandOptions + CMD.OPT_META
@@ -38,13 +24,7 @@ local function giveTargetList(listCommandID, selectedUnits, targetIDs, options, 
 
 	local prepend = options.meta and not options.shift
 	local extraParamCount = prepend and insertCommandParamCount or 0
-	local maxTargetsPerPacket = math.floor(
-		(
-			targetListPacketSizeLimit
-			- targetListPacketFixedSize
-			- targetListPreferredSourceBatchSize * targetListSourceIDSize
-		) / targetListParamSize
-	) - extraParamCount
+	local maxTargetsPerPacket = paramsPerPacket - extraParamCount
 
 	local targetChunks = {}
 	for firstTargetIndex = 1, #targetIDs, maxTargetsPerPacket do
@@ -73,13 +53,6 @@ local function giveTargetList(listCommandID, selectedUnits, targetIDs, options, 
 			commandID = CMD.INSERT
 			outerOptions = CMD.OPT_ALT
 		end
-
-		local packetParamCount = #targetChunk + extraParamCount
-		local sourceBatchSize = math.floor(
-			(targetListPacketSizeLimit - targetListPacketFixedSize - packetParamCount * targetListParamSize)
-				/ targetListSourceIDSize
-		)
-		sourceBatchSize = math.max(1, math.min(sourceBatchSize, targetListPreferredSourceBatchSize))
 
 		for firstSourceIndex = 1, #selectedUnits, sourceBatchSize do
 			local lastSourceIndex = math.min(firstSourceIndex + sourceBatchSize - 1, #selectedUnits)

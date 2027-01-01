@@ -3,10 +3,22 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnActorsCountdown',
+			'missionMovesBotsCountdown',
+			'missionOrdersSolarCountdown',
+			'missionRalliesLabCountdown',
+			'missionTogglesLabCountdown',
+			'missionQueuesPawnCountdown',
+		},
+	},
+
 	spawnActors = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnActors',
 		},
 		actions = { 'spawnActors', 'messageIntro' },
 	},
@@ -41,9 +53,9 @@ local triggers = {
 	},
 
 	missionMovesBots = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 8,
+			countdownID = 'missionMovesBots',
 		},
 		actions = { 'moveBots', 'messageMissionMovesBots' },
 	},
@@ -77,9 +89,9 @@ local triggers = {
 	},
 
 	missionOrdersSolar = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 15,
+			countdownID = 'missionOrdersSolar',
 		},
 		actions = { 'orderSolar', 'messageMissionOrdersSolar' },
 	},
@@ -113,31 +125,61 @@ local triggers = {
 	},
 
 	missionRalliesLab = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 22,
+			countdownID = 'missionRalliesLab',
 		},
 		actions = { 'rallyLab', 'messageMissionRalliesLab' },
 	},
 
 	missionTogglesLab = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 29,
+			countdownID = 'missionTogglesLab',
 		},
 		actions = { 'toggleLab', 'messageMissionTogglesLab' },
 	},
 
 	missionQueuesPawn = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 36,
+			countdownID = 'missionQueuesPawn',
 		},
 		actions = { 'queuePawn', 'messageMissionQueuesPawn' },
 	},
 }
 
 local actions = {
+
+	spawnActorsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnActors', seconds = 1, displayed = false },
+	},
+
+	missionMovesBotsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'missionMovesBots', seconds = 8, displayed = false },
+	},
+
+	missionOrdersSolarCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'missionOrdersSolar', seconds = 15, displayed = false },
+	},
+
+	missionRalliesLabCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'missionRalliesLab', seconds = 22, displayed = false },
+	},
+
+	missionTogglesLabCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'missionTogglesLab', seconds = 29, displayed = false },
+	},
+
+	missionQueuesPawnCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'missionQueuesPawn', seconds = 36, displayed = false },
+	},
 
 	spawnActors = {
 		type = actionTypes.SpawnUnits,

@@ -116,7 +116,7 @@ local SIMPLIFIED_CELL_THRESHOLD = 8192
 local MINIMUM_SCREEN_DIAMETER = 3.0
 local SIMPLIFIED_MINIMAP_ENABLED = true
 local MAX_MINIMAP_BUILDINGS = 16384
-local MAX_BATCH_CELLS = 262144
+local MAX_BATCH_CELLS = 32768 -- SIMPLIFIED_CELL_THRESHOLD detailed cells plus one quad per simplified preview
 local PREUNIT_PASS_ALPHA = 0.8 -- opacity multiplier of the base DrawWorldPreUnit pass
 local OVERLAY_PASS_ENABLED = true -- redraw the squares in DrawWorld (on top of units) so they stay faintly visible when covered
 local OVERLAY_PASS_ALPHA = 0.3 -- opacity multiplier of the DrawWorld overlay pass
@@ -208,6 +208,7 @@ local statusCheckTargetPhase = 0
 local orderedPreviewCaches = {}
 local pregameStatuses = {}
 local snapStatuses = {}
+local quickBuildStatuses = {}
 -- Queued build footprints of the selected units, hashed into map buckets so a preview only tests the footprints
 -- near it. Per-unit queues are re-read when their command count changes, a build command arrives, the selection
 -- changes or the periodic full refresh is due. Grouped in one table: the chunk is close to the 200 locals limit.
@@ -1602,13 +1603,23 @@ local function buildMergedFootprintRects(rectData, statuses, footprint, queuedFo
 end
 
 -- Per-cell statuses for a placement the engine did not evaluate for us (pregame, extractor snap target).
-local function fillPredictedStatuses(statusList, unitDef, x, buildHeight, z, footprint, placementValid)
+local function fillPredictedStatuses(
+	statusList,
+	unitDef,
+	x,
+	buildHeight,
+	z,
+	footprint,
+	placementValid,
+	showObstructions
+)
+	local blocked = false
 	local statusIndex = 0
 	for zi = 0, footprint.zsize - 1 do
 		for xi = 0, footprint.xsize - 1 do
 			statusIndex = statusIndex + 1
 			local status = STATUS_BLOCKED
-			if placementValid then
+			if placementValid or showObstructions then
 				status = getPredictedCellStatus(
 					unitDef,
 					x + (xi - footprint.halfXsize) * SQUARE_SIZE,
@@ -1618,10 +1629,20 @@ local function fillPredictedStatuses(statusList, unitDef, x, buildHeight, z, foo
 				-- The engine accepted the order, so a cell the prediction calls blocked is really placeable
 				-- (e.g. an extractor upgrade over stackable / build-only yardmap squares).
 				if status == STATUS_BLOCKED then
-					status = STATUS_OPEN
+					if placementValid then
+						status = STATUS_OPEN
+					else
+						blocked = true
+					end
 				end
 			end
 			statusList[statusIndex] = status
+		end
+	end
+	-- Some placement restrictions have no identifiable blocking tile.
+	if showObstructions and not placementValid and not blocked then
+		for i = 1, statusIndex do
+			statusList[i] = STATUS_BLOCKED
 		end
 	end
 	for index = statusIndex + 1, #statusList do
@@ -1674,16 +1695,24 @@ local function getExtractorSnapPlacement(unitDefID, facing, footprint)
 	return x, z, snapStatuses
 end
 
-function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
+local function drawBuildSquare(unitDefID, x, z, facing, statuses, dragConflict)
 	--Spring.Echo("DrawBuildSquare called with unitDefID:", unitDefID, "x:", x, "z:", z, "facing:", facing, "statuses length:", #statuses)
 	local extendedCells, gameFrame, footprintStatusCheckPeriod, sequenceIndex, simplified = getEffectiveExtendedCells()
 	local footprint = getFootprintData(unitDefID, facing)
 	if not footprint then
 		return
 	end
-	local snapX, snapZ, snapCellStatuses = getExtractorSnapPlacement(unitDefID, facing, footprint)
-	if snapX then
-		x, z, statuses = snapX, snapZ, snapCellStatuses
+	if dragConflict == nil then
+		local snapX, snapZ, snapCellStatuses = getExtractorSnapPlacement(unitDefID, facing, footprint)
+		if snapX then
+			x, z, statuses = snapX, snapZ, snapCellStatuses
+		end
+	end
+	-- Never seen ground under a shroud (WG.shroud): building is refused there, and the squares say only
+	-- that. No statuses reads as blocked throughout; the cells around would show what stands there.
+	local shroud = WG.shroud
+	if shroud and shroud.active and shroud.isHidden(x, z) then
+		statuses, extendedCells = {}, 0
 	end
 	local footprintCellCount = footprint.cellCount
 	local footprintIsValid = true
@@ -1697,7 +1726,9 @@ function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 	local centerGridZ = math.floor(z / SQUARE_SIZE)
 	local placementX = centerGridX * SQUARE_SIZE
 	local placementZ = centerGridZ * SQUARE_SIZE
-	updateQueuedBuildFootprints(gameFrame)
+	if dragConflict == nil then
+		updateQueuedBuildFootprints(gameFrame)
+	end
 	local renderCache = orderedPreviewCaches[sequenceIndex]
 	local renderCacheMatches = renderCache ~= nil
 		and renderCache.unitDefID == unitDefID
@@ -1707,7 +1738,11 @@ function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 	-- The queued-footprint test is only repeated when the queues changed.
 	local queuedBuildRevision = queuedBuilds.revision
 	local queuedFootprintConflict
-	if renderCacheMatches and renderCache.conflictRevision == queuedBuildRevision then
+	if dragConflict ~= nil then
+		-- The dragger already checked the queues, excluding the orders being replaced.
+		queuedFootprintConflict = dragConflict
+		queuedBuildRevision = -1
+	elseif renderCacheMatches and renderCache.conflictRevision == queuedBuildRevision then
 		queuedFootprintConflict = renderCache.conflictValue
 	else
 		queuedFootprintConflict = hasQueuedBuildFootprintOverlap(footprint, placementX, placementZ)
@@ -2057,6 +2092,10 @@ function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 	)
 end
 
+function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
+	drawBuildSquare(unitDefID, x, z, facing, statuses)
+end
+
 local function collectPregameBuildSquare()
 	if spGetGameFrame() > 0 then
 		return
@@ -2372,10 +2411,65 @@ local function rebuildBatchBuffer()
 	end
 end
 
+-- Neither Quick Build nor dragging a blueprint sets an active engine build command.
+local function collectWidgetBuildSquare()
+	local dragger = WG.WaypointDragger ---@type table?
+	local cmd, spotValid, dragConflict
+	local overlaps ---@type BuildOrderSpec[]?
+	if dragger then
+		cmd, spotValid, dragConflict, overlaps = dragger.GetBuildPreview()
+	end
+	if not cmd then
+		local quickBuild = WG.QuickBuildExtractor
+		cmd = quickBuild and quickBuild.GetPreviewCommand()
+		dragConflict = nil
+	end
+	if not cmd then
+		return
+	end
+	local _, activeCmdID = spGetActiveCommand()
+	if activeCmdID and (activeCmdID < 0 or activeCmdID == CMD.RECLAIM) then
+		return
+	end
+	local unitDefID, x, y, z, facing = cmd[1], cmd[2], cmd[3], cmd[4], cmd[5]
+	local footprint = getFootprintData(unitDefID, facing)
+	local unitDef = UnitDefs[unitDefID]
+	if not footprint or not unitDef then
+		return
+	end
+	local placementValid = spTestBuildOrder(unitDefID, x, y, z, facing) ~= 0
+	fillPredictedStatuses(
+		quickBuildStatuses,
+		unitDef,
+		x,
+		y,
+		z,
+		footprint,
+		placementValid and spotValid ~= false,
+		spotValid == true and not placementValid
+	)
+	-- TestBuildOrder sees physical obstructions only. The dragger excludes the moving order by tag.
+	if overlaps then
+		for _, order in ipairs(overlaps) do
+			local other = getFootprintData(order[1], order[5])
+			local ox, oz = order[2], order[4]
+			local left = (ox - x) / SQUARE_SIZE + footprint.halfXsize - other.halfXsize
+			local top = (oz - z) / SQUARE_SIZE + footprint.halfZsize - other.halfZsize
+			for row = math.max(0, top), math.min(footprint.zsize, top + other.zsize) - 1 do
+				for col = math.max(0, left), math.min(footprint.xsize, left + other.xsize) - 1 do
+					quickBuildStatuses[row * footprint.xsize + col + 1] = STATUS_BLOCKED
+				end
+			end
+		end
+	end
+	drawBuildSquare(unitDefID, x, z, facing, quickBuildStatuses, dragConflict)
+end
+
 function widget:DrawWorldPreUnit()
 	local drawFrame = beginBuildSquareDrawFrame(spGetDrawFrame())
 	collectPregameBuildSquare()
 	collectBlueprintBuildSquares()
+	collectWidgetBuildSquare()
 	if collectedPreviewCount == 0 or collectedDrawFrame < drawFrame - 1 or collectedDrawFrame > drawFrame then
 		batchInstanceCount = 0
 		minimapInstanceCount = 0

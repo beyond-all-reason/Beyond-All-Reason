@@ -73,7 +73,6 @@ local function splitRoundRobin(...)
 	return require("modules/split_targets").RoundRobin(...)
 end
 local sendTargetList = VFS.Include("common/luaUtilities/target_list_orders.lua")
-local splitTargets = VFS.Include("common/luaUtilities/split_area_targets.lua")
 
 local myAllyTeamID
 
@@ -335,6 +334,11 @@ local function distributeTargetsToTransports(transports, targets)
 	return passengerAssignments
 end
 
+-- Tractor beam transports seat, claim and queue their passengers their own way.
+if Spring.GetModOptions and Spring.GetModOptions().beta_tractorbeam then
+	distributeTargetsToTransports = VFS.Include("luaui/Include/tractor_load_split.lua")
+end
+
 ---------------------------------------------------------------------------------------
 --- End of transport logic
 ---------------------------------------------------------------------------------------
@@ -345,7 +349,7 @@ local function sortTargetsByDistance(selectedUnits, filteredTargets, closestFirs
 		local positionA, positionB
 
 		-- Have to convert back to featureId
-		if targetIdA > Game.maxUnits then
+		if targetIdA >= Game.maxUnits then
 			positionA = toPositionTable(spGetFeaturePosition(targetIdA - Game.maxUnits))
 			positionB = toPositionTable(spGetFeaturePosition(targetIdB - Game.maxUnits))
 		else
@@ -412,14 +416,17 @@ local function giveTargetList(listCommandID, selectedUnits, targetIDs, options)
 	return sendTargetList(listCommandID, selectedUnits, targetIDs, options, spGiveOrderToUnitArray)
 end
 
+local function splitTargetsPerUnit(selectedUnits, filteredTargets, splitStrategy)
+	local split = splitStrategy or splitRivers
+	return split(selectedUnits, filteredTargets, spGetUnitPosition, sortClosestToGroup, #selectedUnits)
+end
+
 --- Each unit gets a chunk of the queue
 local function splitOrders(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
 	local selectedUnitsLen = #selectedUnits
 	local maxAllowedTargetsPerUnit = mathMax(mathFloor(commandLimit / selectedUnitsLen), 1)
 
-	local split = splitStrategy or splitRivers
-	local unitTargetsMap =
-		split(selectedUnits, filteredTargets, spGetUnitPosition, sortClosestToGroup, selectedUnitsLen)
+	local unitTargetsMap = splitTargetsPerUnit(selectedUnits, filteredTargets, splitStrategy)
 	for selectedUnitId, targets in pairs(unitTargetsMap) do
 		giveOrders(cmdId, { selectedUnitId }, targets, options, maxAllowedTargetsPerUnit)
 	end
@@ -438,13 +445,20 @@ local function defaultHandler(cmdId, selectedUnits, filteredTargets, options, sp
 	end
 end
 
+--- Batching shrinks the packets, but the engine still queues one Attack per unit and target.
+--- Above the command limit those orders stay with the splitter. Set Target lists are shared, so they have no such product.
+local function exceedsCommandLimit(cmdId, selectedUnits, filteredTargets)
+	return cmdId == CMD.ATTACK and #selectedUnits * #filteredTargets > commandLimit
+end
+
 local function targetListHandler(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
+	if exceedsCommandLimit(cmdId, selectedUnits, filteredTargets) then
+		return defaultHandler(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
+	end
 	local listCommandID = cmdId == CMD.ATTACK and CMD.ATTACK or CMD_UNIT_SET_TARGETS
 	if options.shift and options.meta then
-		local split = splitStrategy or splitTargets
-		local unitTargetsMap = split(selectedUnits, filteredTargets)
+		local unitTargetsMap = splitTargetsPerUnit(selectedUnits, filteredTargets, splitStrategy)
 		for selectedUnitID, targetIDs in pairs(unitTargetsMap) do
-			sortTargetsByDistance({ selectedUnitID }, targetIDs, true)
 			giveTargetList(listCommandID, { selectedUnitID }, targetIDs, options)
 		end
 	else
@@ -455,7 +469,7 @@ end
 
 --- Each transport picks one target. Every selected unit is a transport by this point.
 local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
-	local passengerAssignments = distributeTargetsToTransports(selectedUnits, filteredTargets)
+	local passengerAssignments = distributeTargetsToTransports(selectedUnits, filteredTargets, options.shift)
 	-- distributeTargetsToTransports already sorted the targets so no sortTargetsByDistance call here
 	for transportId, targetIds in pairs(passengerAssignments) do
 		giveOrders(cmdId, { transportId }, targetIds, options)
@@ -470,13 +484,9 @@ end
 ---@field splitStrategy function? Pins the split strategy instead of choosing it by selection size.
 
 local function commandConfig(targetTypes, targetAllegiance, capableDefs, handler, splitStrategy)
-	local allowedTargetTypes = {}
-	for _, targetType in ipairs(targetTypes) do
-		allowedTargetTypes[targetType] = true
-	end
 	local config = {} --- @type CommandConfig
 	config.handle = handler or defaultHandler
-	config.allowedTargetTypes = allowedTargetTypes
+	config.allowedTargetTypes = table.toSet(targetTypes)
 	config.targetAllegiance = targetAllegiance
 	config.capableDefs = capableDefs
 	config.splitStrategy = splitStrategy
@@ -570,6 +580,13 @@ local function filterUnits(targetId, cmdX, cmdZ, radius, options, targetAllegian
 	return filteredTargets
 end
 
+--- Attack and Set Target skip neutral walls unless the area holds nothing else.
+local excludesWalls = {
+	[CMD.ATTACK] = true,
+	[GameCMD.UNIT_SET_TARGET] = true,
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = true,
+}
+
 local function excludeNeutralWalls(targets)
 	if not targets or not targets[1] then
 		return
@@ -584,15 +601,6 @@ local function excludeNeutralWalls(targets)
 		end
 	end
 	return targetsWithoutNeutralWalls[1] and targetsWithoutNeutralWalls or targets
-end
-
-local function getPlainAttackTargets(cmdX, cmdZ, radius)
-	return excludeNeutralWalls(spGetUnitsInCylinder(cmdX, cmdZ, radius, ENEMY_UNITS))
-end
-
-local function getPlainSetTargetTargets(cmdX, cmdZ, radius)
-	local targets = spGetUnitsInCylinder(cmdX, cmdZ, radius, ENEMY_UNITS)
-	return targets and targets[1] and targets or nil
 end
 
 local function getTechLevel(unitDefName)
@@ -652,6 +660,62 @@ end
 -- from the ground-space area center can pick a different object for aircraft.
 local areaStart
 
+local MINIMAP_FEATURE_PIXELS = 8 -- how far from the cursor a feature is found on the minimap
+local WORLD_SEARCH_RADIUS = 60 -- how far from an area's center its target is found outside the view
+
+local function findNearest(x, z, objectIDs, getPosition, isHidden)
+	local nearestID, nearestDistSq
+	for _, objectID in ipairs(objectIDs) do
+		local objectX, _, objectZ = getPosition(objectID)
+		if objectX and not (isHidden and isHidden(objectID)) then
+			local dx, dz = objectX - x, objectZ - z
+			local distSq = dx * dx + dz * dz
+			if not nearestDistSq or distSq < nearestDistSq then
+				nearestID, nearestDistSq = objectID, distSq
+			end
+		end
+	end
+	return nearestID, nearestDistSq
+end
+
+local function findNearestFeature(x, z, radius)
+	local shroud = WG.shroud
+	local isHidden = shroud and shroud.active and shroud.isFeatureHidden
+	return findNearest(x, z, spGetFeaturesInCylinder(x, z, radius), spGetFeaturePosition, isHidden)
+end
+
+-- An area drawn in a PIP can be outside the view, where no screen ray reaches its center.
+local function findTargetInWorld(x, z, command)
+	local unitID, unitDistSq, featureID, featureDistSq
+	if command.allowedTargetTypes[UNIT] then
+		local units = spGetUnitsInCylinder(x, z, WORLD_SEARCH_RADIUS, command.targetAllegiance)
+		unitID, unitDistSq = findNearest(x, z, units, spGetUnitPosition)
+	end
+	if command.allowedTargetTypes[FEATURE] then
+		featureID, featureDistSq = findNearestFeature(x, z, WORLD_SEARCH_RADIUS)
+	end
+	if featureID and not (unitID and unitDistSq <= featureDistSq) then
+		return FEATURE, featureID
+	elseif unitID then
+		return UNIT, unitID
+	end
+end
+
+-- A trace through the minimap returns a unit or the ground, never a feature.
+local function traceMinimapFeature(x, y)
+	local _, position = spTraceScreenRay(x, y, true, true)
+	local _, _, sizeX, sizeY = Spring.GetMiniMapGeometry()
+	if not (position and sizeX and sizeX > 0 and sizeY > 0) then
+		return
+	end
+	local elmosPerPixel = mathMax(Game.mapSizeX, Game.mapSizeZ) / mathMax(sizeX, sizeY)
+	local radius = MINIMAP_FEATURE_PIXELS * elmosPerPixel
+	local nearestID = findNearestFeature(position[1], position[3], radius)
+	if nearestID then
+		return FEATURE, nearestID
+	end
+end
+
 function widget:MousePress(x, y, button)
 	areaStart = nil
 	if button ~= 1 and button ~= 3 then
@@ -659,8 +723,21 @@ function widget:MousePress(x, y, button)
 	end
 	local _, commandID = Spring.GetActiveCommand()
 	local command = allowedCommands[commandID]
-	if command and command.allowedTargetTypes[UNIT] then
-		local targetType, targetID = spTraceScreenRay(x, y)
+	if not command then
+		return false
+	end
+	local allowedTargetTypes = command.allowedTargetTypes
+	if allowedTargetTypes[UNIT] then
+		-- through the minimap when the cursor is over it
+		local targetType, targetID = spTraceScreenRay(x, y, false, true)
+		areaStart = { commandID = commandID, button = button, targetType = targetType, targetID = targetID }
+	end
+	if
+		allowedTargetTypes[FEATURE]
+		and not (areaStart and areaStart.targetType == UNIT)
+		and Spring.IsAboveMiniMap(x, y)
+	then
+		local targetType, targetID = traceMinimapFeature(x, y)
 		areaStart = { commandID = commandID, button = button, targetType = targetType, targetID = targetID }
 	end
 	return false
@@ -701,16 +778,16 @@ function widget:CommandNotify(cmdId, params, options)
 
 	local cmdX, cmdY, cmdZ, radius = params[1], params[2], params[3], params[4]
 	if not (options.alt or options.ctrl) then
-		local targets
-		if cmdId == CMD.ATTACK then
-			targets = getPlainAttackTargets(cmdX, cmdZ, radius)
-		elseif cmdId == GameCMD.UNIT_SET_TARGET or cmdId == GameCMD.UNIT_SET_TARGET_NO_GROUND then
-			targets = getPlainSetTargetTargets(cmdX, cmdZ, radius)
-		else
+		if not excludesWalls[cmdId] then
 			return false
 		end
+		local targets = excludeNeutralWalls(spGetUnitsInCylinder(cmdX, cmdZ, radius, ENEMY_UNITS))
 		if not targets then
 			-- Preserve ground/empty-area behavior for the original command.
+			return false
+		end
+		if exceedsCommandLimit(cmdId, capableUnits, targets) then
+			-- The area attack limiter splits the original command.
 			return false
 		end
 		currentCommand.handle(cmdId, capableUnits, targets, options, currentCommand.splitStrategy)
@@ -719,9 +796,11 @@ function widget:CommandNotify(cmdId, params, options)
 	local targetType, targetId
 	if start and start.commandID == cmdId and start.button == (options.right and 3 or 1) then
 		targetType, targetId = start.targetType, start.targetID
-	else
+	elseif Spring.IsSphereInView(cmdX, cmdY, cmdZ) then
 		local mouseX, mouseY = spWorldToScreenCoords(cmdX, cmdY, cmdZ)
 		targetType, targetId = spTraceScreenRay(mouseX, mouseY)
+	else
+		targetType, targetId = findTargetInWorld(cmdX, cmdZ, currentCommand)
 	end
 
 	if not currentCommand.allowedTargetTypes[targetType] then
@@ -747,7 +826,7 @@ function widget:CommandNotify(cmdId, params, options)
 		return false
 	end
 
-	if cmdId == CMD.ATTACK then
+	if excludesWalls[cmdId] then
 		filteredTargets = excludeNeutralWalls(filteredTargets)
 	end
 	currentCommand.handle(cmdId, capableUnits, filteredTargets, options, currentCommand.splitStrategy)

@@ -1,24 +1,21 @@
--- NETMSG_AICOMMANDS contains one source array and one command array (not their
--- Cartesian product). Keep native Attack queues while batching their transport.
-local packetLimit, fixedBytes, sourceBytes = 8192, 17, 2
+local packets = VFS.Include("common/luaUtilities/command_packets.lua")
 
 return function(selectedUnits, targetIDs, options, giveOrderArrayToUnitArray)
 	if #selectedUnits == 0 or #targetIDs == 0 then
 		return false
 	end
 	local prepend = options.meta and not options.shift
-	local baseOptions = (options.ctrl and CMD.OPT_CTRL or 0)
-		+ (options.alt and CMD.OPT_ALT or 0)
-		+ (options.right and CMD.OPT_RIGHT or 0)
+	local baseOptions = packets.baseOptions(options)
 	local shiftedOptions = baseOptions + CMD.OPT_SHIFT
 	-- IDs and parameter counts are shared by all commands. Replacing a queue
 	-- mixes options (first Attack vs shifted tail), costing one byte per command.
-	local commandBytes = prepend and 16 or ((options.shift or #targetIDs == 1) and 4 or 5)
+	local mixedOptions = not prepend and not options.shift and #targetIDs > 1
+	local commandBytes = (prepend and 4 or 1) * packets.paramBytes + (mixedOptions and 1 or 0)
 	local sourceBatchSize = #selectedUnits
-	if fixedBytes + sourceBytes * sourceBatchSize + commandBytes * #targetIDs > packetLimit then
-		sourceBatchSize = math.min(sourceBatchSize, 256)
+	if commandBytes * #targetIDs > packets.commandBytes(sourceBatchSize) then
+		sourceBatchSize = math.min(sourceBatchSize, packets.preferredSourceBatchSize)
 	end
-	local commandsPerPacket = math.floor((packetLimit - fixedBytes - sourceBytes * sourceBatchSize) / commandBytes)
+	local commandsPerPacket = math.floor(packets.commandBytes(sourceBatchSize) / commandBytes)
 
 	for firstSource = 1, #selectedUnits, sourceBatchSize do
 		local sources = {}

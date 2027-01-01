@@ -1,10 +1,16 @@
+---@return function, table
 local function loadSender()
 	local env = setmetatable({
 		CMD = { ATTACK = 20, INSERT = 1, OPT_SHIFT = 32, OPT_CTRL = 64, OPT_ALT = 128, OPT_RIGHT = 16 },
 	}, { __index = _G })
-	local chunk = assert(loadfile("common/luaUtilities/native_attack_orders.lua"))
-	setfenv(chunk, env)
-	return chunk(), env
+	env.VFS = {
+		Include = function(path)
+			local chunk = assert(loadfile(path))
+			setfenv(chunk, env)
+			return chunk()
+		end,
+	}
+	return env.VFS.Include("common/luaUtilities/native_attack_orders.lua"), env
 end
 
 local function sequence(n, offset)
@@ -113,16 +119,13 @@ describe("native Attack packet batching", function()
 		env.GameCMD = { UNIT_CANCEL_TARGET = 34924, UNIT_SET_TARGET = 34923 }
 		env.UnitDefs = { { customParams = {} }, { customParams = { objectify = true } } }
 		env.widget = {}
-		local sources, targets = sequence(300), sequence(2000, 10000)
-		local area = sequence(2000, 10000)
+		env.require = function()
+			return {}
+		end
+		-- 40 x 50 is the command limit; anything above it belongs to the area attack limiter.
+		local sources, targets = sequence(40), sequence(50, 10000)
+		local area = sequence(50, 10000)
 		area[#area + 1] = 30000
-		env.VFS = {
-			Include = function(path)
-				local chunk = assert(loadfile(path))
-				setfenv(chunk, env)
-				return chunk()
-			end,
-		}
 		env.Spring = {
 			GetUnitDefID = function(id)
 				return id == 30000 and 2 or 1
@@ -145,5 +148,11 @@ describe("native Attack packet batching", function()
 			return env.widget:CommandNotify(20, { 0, 0, 0, 1000 }, options)
 		end
 		verify(viaWidget, env, sources, targets, { meta = true })
+
+		area[#area] = 10051
+		area[#area + 1] = 30000
+		assert.is_false(viaWidget(nil, nil, { meta = true }, function()
+			error("unexpected packet")
+		end))
 	end)
 end)

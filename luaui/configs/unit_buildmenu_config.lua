@@ -115,8 +115,14 @@ local function setBlocked(unitDefID, reasons, builderDefID)
 	end
 end
 
----Loads the current blocks (widget load).
+---Loads the local team's current blocks in place of the ones held (widget load, team change).
 local function loadBlocked()
+	-- the build menus hold on to these tables
+	for _, blocked in ipairs({ unitRestricted, unitHidden, builderUnitRestricted }) do
+		for defID in pairs(blocked) do
+			blocked[defID] = nil
+		end
+	end
 	local teamID = Spring.GetLocalTeamID()
 	for unitDefID, reasons in pairs(unitBlocking.getBlockedUnitDefs(teamID)) do
 		setBlocked(unitDefID, reasons)

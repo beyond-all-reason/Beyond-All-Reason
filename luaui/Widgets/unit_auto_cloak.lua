@@ -39,6 +39,7 @@ for unitName, params in pairs(unitdefConfigNames) do
 	end
 end
 unitdefConfigNames = nil
+local rejectedUnits = {} -- saved settings of units that are not in this game, like legion in non-legion games
 
 local CMD_CLOAK = 37382
 local cloak = CMD_CLOAK --just simplified Var
@@ -130,6 +131,9 @@ end
 
 function widget:GetConfigData()
 	local unitdefConfigNames = {}
+	for unitName, value in pairs(rejectedUnits) do
+		unitdefConfigNames[unitName] = value
+	end
 	for uDefID, params in pairs(unitdefConfig) do
 		if UnitDefs[uDefID] then
 			unitdefConfigNames[UnitDefs[uDefID].name] = params
@@ -148,6 +152,8 @@ function widget:SetConfigData(cfg)
 				if unitdefConfig[unitDefID] ~= nil then
 					unitdefConfig[unitDefID] = value
 				end
+			else
+				rejectedUnits[unitName] = value
 			end
 		end
 	end

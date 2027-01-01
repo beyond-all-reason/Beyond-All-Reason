@@ -8,19 +8,24 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnSceneCountdown', 'giveAndCaptureCountdown' },
+	},
+
 	spawnScene = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScene',
 		},
 		actions = { 'spawnGift', 'spawnSpoils', 'spawnPrize', 'spawnDecoy' },
 	},
 
 	-- Split off the spawn, since an order does not take on the frame its target unit is spawned.
 	giveAndCapture = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'giveAndCapture',
 		},
 		actions = { 'transferGift', 'transferSpoils', 'orderDecoyCapture' },
 	},
@@ -104,6 +109,16 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnSceneCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScene', seconds = 1, displayed = false },
+	},
+
+	giveAndCaptureCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'giveAndCapture', seconds = 3, displayed = false },
+	},
 
 	spawnGift = {
 		type = actionTypes.SpawnUnits,

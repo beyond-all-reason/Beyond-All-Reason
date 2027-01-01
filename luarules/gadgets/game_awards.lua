@@ -17,12 +17,13 @@ local topPlacementsCount = 3 -- Only report the top N places for each award
 if gadgetHandler:IsSyncedCode() then
 	local spAreTeamsAllied = Spring.AreTeamsAllied
 	local gaiaTeamID = Spring.GetGaiaTeamID()
+	local crashingAttackerTeam = table.ensureTable(GG, "CrashingAttackerTeam") -- filled by unit_crashing_aircraft
 
 	local teamInfo = {}
 	local coopInfo = {}
 	local present = {}
 
-	-- economy structures (energy generators, geothermals and converters), derived from def
+	-- economy structures (metal extractors, energy generators, geothermals and converters), derived from def
 	-- properties; storage produces nothing and drops out naturally, lootboxes and scav
 	-- beacons are excluded via their paratrooper tag.
 	-- thresholds mirror the economy classification in snd_notifications.lua: every dedicated
@@ -38,6 +39,7 @@ if gadgetHandler:IsSyncedCode() then
 				and (not ud.energyUpkeep or ud.energyUpkeep < MAX_GENERATOR_ENERGY_UPKEEP)
 			if
 				isGenerator
+				or ud.extractsMetal > 0
 				or ud.windGenerator > 0
 				or ud.tidalGenerator > 0
 				or cp.solar
@@ -48,12 +50,12 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local unitNumWeapons = {}
+	local isCombat = {}
 	local unitCombinedCost = {}
 	for unitDefID, unitDef in pairs(UnitDefs) do
-		local weapons = unitDef.weapons
-		if #weapons > 0 then
-			unitNumWeapons[unitDefID] = #weapons
+		local isEconExtractor = isEcon[unitDefID] and unitDef.extractsMetal > 0
+		if #unitDef.weapons > 0 and not isEconExtractor then
+			isCombat[unitDefID] = true
 		end
 		unitCombinedCost[unitDefID] = unitDef.energyCost + (60 * unitDef.metalCost)
 	end
@@ -92,6 +94,9 @@ if gadgetHandler:IsSyncedCode() then
 							lastKill = 0,
 							dmgRec = 0,
 							sleepTime = 0,
+							awayTime = 0,
+							leftTime = false, ---@type number|false
+							died = false,
 							present = true,
 							teamDmg = 0,
 						}
@@ -107,10 +112,67 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	-----------------------------------
+	-- keep track of who didn't kill for longest (sleeptimes)
+	-----------------------------------
+
+	local PRESENCE_CHECK_FRAMES = 30
+
+	local function hasActivePlayer(teamID)
+		local playerIDs = Spring.GetPlayerList(teamID)
+		for i = 1, #playerIDs do
+			local _, active, spectator = Spring.GetPlayerInfo(playerIDs[i], false)
+			if active and not spectator then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function updateSleepTime(teamID)
+		local info = teamInfo[teamID]
+		if info.died then
+			return
+		end
+		-- Time without a connected player does not count as sleeping.
+		local curTime = (info.leftTime or Spring.GetGameSeconds()) - info.awayTime
+		if curTime - info.lastKill > info.sleepTime then
+			info.sleepTime = curTime - info.lastKill
+		end
+		info.lastKill = curTime
+	end
+
+	function gadget:TeamDied(teamID)
+		if teamInfo[teamID] then
+			updateSleepTime(teamID)
+			teamInfo[teamID].died = true
+		end
+	end
+
+	function gadget:GameFrame(frame)
+		if frame % PRESENCE_CHECK_FRAMES ~= 0 then
+			return
+		end
+		local curTime = Spring.GetGameSeconds()
+		for teamID, info in pairs(teamInfo) do
+			if not info.died then
+				if hasActivePlayer(teamID) then
+					if info.leftTime then
+						info.awayTime = info.awayTime + curTime - info.leftTime
+						info.leftTime = nil
+					end
+				elseif not info.leftTime then
+					info.leftTime = curTime
+				end
+			end
+		end
+	end
+
+	-----------------------------------
 	-- track kill damages (measure by cost of killed unit)
 	-----------------------------------
 
 	function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDefID, attackerTeamID)
+		attackerTeamID = attackerTeamID or crashingAttackerTeam[unitID]
 		-- add destroyed unitID cost to stats for attackerTeamID
 		if not attackerTeamID then
 			return
@@ -132,18 +194,13 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 
-		--keep track of who didn't kill for longest (sleeptimes)
-		local curTime = Spring.GetGameSeconds()
-		if curTime - teamInfo[attackerTeamID].lastKill > teamInfo[attackerTeamID].sleepTime then
-			teamInfo[attackerTeamID].sleepTime = curTime - teamInfo[attackerTeamID].lastKill
-		end
-		teamInfo[attackerTeamID].lastKill = curTime
+		updateSleepTime(attackerTeamID)
 
 		local cost = unitCombinedCost[unitDefID]
 
 		--keep track of killing
 		teamInfo[attackerTeamID].allDmg = teamInfo[attackerTeamID].allDmg + cost
-		if unitNumWeapons[unitDefID] then
+		if isCombat[unitDefID] then
 			teamInfo[attackerTeamID].fightDmg = teamInfo[attackerTeamID].fightDmg + cost
 		elseif isEcon[unitDefID] then
 			teamInfo[attackerTeamID].ecoDmg = teamInfo[attackerTeamID].ecoDmg + cost
@@ -230,11 +287,7 @@ if gadgetHandler:IsSyncedCode() then
 		local dummyEntry = { teamID = -1, score = 0 }
 
 		for teamID, _ in pairs(teamInfo) do
-			--deal with sleep times
-			local curTime = Spring.GetGameSeconds()
-			if curTime - teamInfo[teamID].lastKill > teamInfo[teamID].sleepTime then
-				teamInfo[teamID].sleepTime = curTime - teamInfo[teamID].lastKill
-			end
+			updateSleepTime(teamID)
 
 			if teamInfo[teamID].ecoDmg > 0 then
 				table.insert(awards.ecoKill, { teamID = teamID, score = teamInfo[teamID].ecoDmg })

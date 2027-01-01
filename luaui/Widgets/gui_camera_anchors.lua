@@ -32,11 +32,13 @@ local cameraAnchors = {}
 
 function SetCameraAnchor(_, _, args)
 	local anchorId = args[1]
-	local cameraState = GetCameraState()
+	if not anchorId then
+		return
+	end
 
-	cameraAnchors[anchorId] = cameraState
+	cameraAnchors[anchorId] = GetCameraState()
 
-	Spring.Echo("Camera anchor set: " .. anchorId)
+	Spring.Echo(BAR.I18N("ui.cameraAnchors.anchorSet", { anchor = anchorId }))
 
 	return true
 end
@@ -58,4 +60,18 @@ function FocusCameraAnchor(_, _, args)
 	SetCameraState(cameraState, 0)
 
 	return true
+end
+
+-- keep the anchors through a luaui reload, not into the next game
+function widget:GetConfigData()
+	return {
+		gameID = Spring.GetGameRulesParam("GameID"),
+		cameraAnchors = cameraAnchors,
+	}
+end
+
+function widget:SetConfigData(data)
+	if data.cameraAnchors and data.gameID and data.gameID == Spring.GetGameRulesParam("GameID") then
+		cameraAnchors = data.cameraAnchors
+	end
 end

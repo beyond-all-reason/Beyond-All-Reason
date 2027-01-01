@@ -24,13 +24,33 @@ local spGetUnitNeutral = Spring.GetUnitNeutral
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGiveOrderArrayToUnitArray = Spring.GiveOrderArrayToUnitArray
 
-local splitTargets = VFS.Include("common/luaUtilities/split_area_targets.lua")
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitArrayCentroid = Spring.GetUnitArrayCentroid
+
+-- Keep in sync with unit_areaattack_limiter.lua
+local COMMAND_LIMIT = 2000
+
+local function splitRivers(...)
+	return require("modules/split_targets").Rivers(...)
+end
 
 local sendAttackOrders = VFS.Include("common/luaUtilities/native_attack_orders.lua")
 for id, unitDef in pairs(UnitDefs) do
 	if unitDef.customParams.objectify then
 		excludedUnitsDefID[id] = true
 	end
+end
+
+local function sortClosestToUnits(units, targets)
+	local x, _, z = spGetUnitArrayCentroid(units)
+	local distances = {}
+	for i = 1, #targets do
+		local targetX, _, targetZ = spGetUnitPosition(targets[i])
+		distances[targets[i]] = targetX and (targetX - x) ^ 2 + (targetZ - z) ^ 2 or math.huge
+	end
+	table.sort(targets, function(a, b)
+		return distances[a] < distances[b]
+	end)
 end
 
 local function addNewCommand(newCmds, unitID, cmdOpts, cmdID, reissueOpts)
@@ -84,17 +104,24 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 		end
 	end
 	if #targetIDs > 0 and somethingWasExcluded then
+		-- The command limiter excludes walls already and splits what batching cannot reduce.
+		if #selected * #targetIDs > COMMAND_LIMIT then
+			return false
+		end
+		local commandInsert = WG and WG.CommandInsert
+		if commandInsert then
+			local orders = {}
+			for i, targetID in ipairs(targetIDs) do
+				orders[i] = { targetID }
+			end
+			if commandInsert.GiveOrders(cmdID, cmdParams, cmdOpts, { { units = selected, orders = orders } }) then
+				return true
+			end
+		end
 		if cmdOpts.shift and cmdOpts.meta then
-			local assignments = splitTargets(selected, targetIDs)
+			local assignments = splitRivers(selected, targetIDs, spGetUnitPosition, sortClosestToUnits, #selected)
 			for _, unitID in ipairs(selected) do
-				local targets = assignments[unitID]
-				local x, _, z = Spring.GetUnitPosition(unitID)
-				table.sort(targets, function(a, b)
-					local ax, _, az = Spring.GetUnitPosition(a)
-					local bx, _, bz = Spring.GetUnitPosition(b)
-					return (ax - x) ^ 2 + (az - z) ^ 2 < (bx - x) ^ 2 + (bz - z) ^ 2
-				end)
-				sendAttackOrders({ unitID }, targets, cmdOpts, spGiveOrderArrayToUnitArray)
+				sendAttackOrders({ unitID }, assignments[unitID], cmdOpts, spGiveOrderArrayToUnitArray)
 			end
 		else
 			sendAttackOrders(selected, targetIDs, cmdOpts, spGiveOrderArrayToUnitArray)

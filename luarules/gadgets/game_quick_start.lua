@@ -33,6 +33,7 @@ local QUICK_START_COST_METAL = 800 --will be deducted from commander's metal upo
 local READY_REFUNDABLE_BUDGET = 800 -- Budget threshold when players are allowed to "ready" the game
 
 local MIN_OVERRIDE_BUILD_RANGE = 200
+local TRAVERSABILITY_GRID_MARGIN = 45
 
 local selectedConfig = quickStart.getAmountConfig(modOptions)
 local BUDGET = overrideQuickStartBudget or selectedConfig.budget
@@ -45,7 +46,8 @@ if overridesEnabled then
 end
 local INSTANT_BUILD_RANGE = overrideQuickStartRange or selectedConfig.range
 local BASE_GENERATION_RANGE = selectedConfig.baseGenerationRange
-local TRAVERSABILITY_GRID_GENERATION_RANGE = selectedConfig.traversabilityGridRange
+local TRAVERSABILITY_GRID_GENERATION_RANGE =
+	math.max(selectedConfig.traversabilityGridRange, INSTANT_BUILD_RANGE + TRAVERSABILITY_GRID_MARGIN)
 
 local aestheticCustomCostRound = require("common/aestheticCustomCostRound")
 local customRound = aestheticCustomCostRound.customRound
@@ -510,6 +512,19 @@ local function initializeCommander(commanderID, teamID)
 	comData.gridLists.converters = comData.baseNodes.converters
 end
 
+local function isBuildBlocked(comData, unitDefID)
+	return GG.BuildBlocking.IsUnitBlocked(unitDefID, comData.teamID, comData.unitDefID)
+end
+
+local function refundUnspentBudgets()
+	for _, comData in pairs(commanders) do
+		if comData.budget > 0 then
+			Spring.AddTeamResource(comData.teamID, "metal", comData.budget)
+			comData.budget = 0
+		end
+	end
+end
+
 local function generateBuildCommands(commanderID)
 	local comData = commanders[commanderID]
 	local budgetRemaining = comData.budget
@@ -519,12 +534,13 @@ local function generateBuildCommands(commanderID)
 		attempts = attempts + 1
 		local buildType = comData.buildSequence[comData.buildIndex]
 		local unitDefID = comData.buildDefs[buildType]
-		local unitDef = unitDefs[unitDefID]
-		local discount = getFactoryDiscount(unitDef, commanderID)
-		local cost = defMetergies[unitDefID] - discount
+		local isAvailable = unitDefID and not isBuildBlocked(comData, unitDefID)
+		local cost = isAvailable and defMetergies[unitDefID] - getFactoryDiscount(unitDefs[unitDefID], commanderID) or 0
 		local shouldQueue = true
 
-		if (buildType == "mex" and not isMetalMap) and not refreshAndCheckAvailableMexSpots(commanderID) then
+		if not isAvailable then
+			shouldQueue = false
+		elseif (buildType == "mex" and not isMetalMap) and not refreshAndCheckAvailableMexSpots(commanderID) then
 			shouldQueue = false
 		elseif
 			comData.hasBuildsIntercepted and budgetRemaining <= READY_REFUNDABLE_BUDGET or cost > budgetRemaining
@@ -565,6 +581,10 @@ end
 local function tryToSpawnBuild(commanderID, unitDefID, buildX, buildY, buildZ, facing)
 	local unitDef, comData = unitDefs[unitDefID], commanders[commanderID]
 	if not unitDef or not comData or not unitDef.name then
+		return false, nil
+	end
+	-- Spring.CreateUnit skips the AllowCommand check that stops players from building blocked units
+	if isBuildBlocked(comData, unitDefID) then
 		return false, nil
 	end
 	local discount = getFactoryDiscount(unitDef, commanderID)
@@ -622,6 +642,7 @@ function gadget:GameFrame(frame)
 		gameFrameTryCount = gameFrameTryCount + 1
 		if gameFrameTryCount > SAFETY_COUNT then
 			running = false
+			refundUnspentBudgets()
 			break
 		end
 		local loop = modOptions.quick_start ~= "factory_discount_only"
@@ -659,6 +680,7 @@ function gadget:GameFrame(frame)
 		end
 		if allQueuesEmpty then
 			running = false
+			refundUnspentBudgets()
 		end
 	end
 
@@ -695,11 +717,6 @@ function gadget:GameFrame(frame)
 		end
 	end
 	if initialized and allDiscountsUsed and not running and allBuildsCompleted then
-		for commanderID, comData in pairs(commanders) do
-			if comData.budget and comData.budget > 0 then
-				Spring.AddTeamResource(comData.teamID, "metal", comData.budget)
-			end
-		end
 		gadgetHandler:RemoveGadget()
 	end
 end

@@ -156,4 +156,64 @@ describe("shared target-list store", function()
 		assert.same({ entry(20) }, shared.entries)
 		assert.same({ entry(20), entry(30) }, reduced.entries)
 	end)
+
+	it("extends a list in place for its only owner and takes it out of the content index", function()
+		local store = SharedTargetListStore.new()
+		local source = store:getOrCreateSharedTargetList({ entry(10) }, 1, 2)
+		local list, grown = store:getSharedTargetListWith(source, { entry(20), entry({ 1, 2, 3 }) }, true)
+
+		assert.is_true(grown)
+		assert.is_true(rawequal(source, list))
+		assert.are.equal(3, #list.entries)
+		assert.are.equal(2, list.lookup[20])
+		assert.is_nil(list.key)
+		-- Neither the old nor the new value resolves to the privately grown list.
+		assert.is_false(rawequal(list, store:getOrCreateSharedTargetList({ entry(10) }, 1, 2)))
+		assert.is_false(
+			rawequal(list, store:getOrCreateSharedTargetList({ entry(10), entry(20), entry({ 1, 2, 3 }) }, 1, 2))
+		)
+
+		local again, grownAgain = store:getSharedTargetListWith(list, { entry(30) }, true)
+		assert.is_true(grownAgain)
+		assert.is_true(rawequal(list, again))
+		assert.are.equal(4, list.lookup[30])
+	end)
+
+	it("copies a list with other owners and reuses the copy for the same append", function()
+		local store = SharedTargetListStore.new()
+		local source = store:getOrCreateSharedTargetList({ entry(10) }, 1, 2)
+		local list, grown = store:getSharedTargetListWith(source, { entry(20) }, false)
+
+		assert.is_false(grown)
+		assert.is_false(rawequal(source, list))
+		assert.are.equal(1, #source.entries)
+		assert.is_nil(source.lookup[20])
+		assert.are.equal(2, #list.entries)
+		assert.is_true(rawequal(list, store:getSharedTargetListWith(source, { entry(20) }, false)))
+		-- The last owner of the shorter list joins the copy instead of growing alone.
+		assert.is_true(rawequal(list, store:getSharedTargetListWith(source, { entry(20) }, true)))
+		assert.are.equal(1, #source.entries)
+
+		-- A privately grown list that gained an owner is copied by content again.
+		local private = store:getSharedTargetListWith(list, { entry(30) }, true)
+		local copy = store:getSharedTargetListWith(private, { entry(40) }, false)
+		assert.are.equal(3, #private.entries)
+		assert.are.equal(4, #copy.entries)
+		assert.is_true(
+			rawequal(copy, store:getOrCreateSharedTargetList({ entry(10), entry(20), entry(30), entry(40) }, 1, 2))
+		)
+	end)
+
+	it("does not reuse removal results cached before a list grew", function()
+		local store = SharedTargetListStore.new()
+		local source = store:getOrCreateSharedTargetList({ entry(10), entry(20) }, 1, 2)
+		local reduced = store:getSharedTargetListWithout(source, 1)
+		assert.are.equal(1, #reduced.entries)
+		store:getSharedTargetListWith(source, { entry(30) }, true)
+
+		local reducedAgain = store:getSharedTargetListWithout(source, 1)
+		assert.are.equal(2, #reducedAgain.entries)
+		assert.are.equal(30, reducedAgain.entries[2].target)
+		assert.are.equal(1, #reduced.entries)
+	end)
 end)

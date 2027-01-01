@@ -29,21 +29,9 @@ describe("lib_spline", function()
 		end)
 
 		it("anchor without strength next to anchor with strength stays a sharp corner", function()
-			-- adjacency 1->2, 2->3, 3->4, 4->1
-			-- anchor 1 strength missing (treated as 0), anchor 2 strength 1.0
-			-- edge 1->2 tension = (0 + 1)/2 = 0.5 (curved)
-			-- edge 4->1 tension = (1 + 0)/2 = 0.5 (curved)
-			-- edges 2->3 and 3->4: anchors 3,4 missing → 0 → linear
 			local anchors = { { 0, 0 }, { 100, 0, 1 }, { 100, 100, 1 }, { 0, 100 } }
 			local poly = SplineLib.TessellateRing(anchors, { segments = 4 })
-			-- linear edges contribute 1 vertex; curved edges contribute 4
-			-- edge 1->2 curved (4), 2->3 curved (4), 3->4 linear (1), 4->1 curved (4)
-			-- wait recompute: anchor strengths [0, 1, 1, 0]
-			-- edge 1->2: (0+1)/2 = 0.5, curved
-			-- edge 2->3: (1+1)/2 = 1, curved
-			-- edge 3->4: (1+0)/2 = 0.5, curved
-			-- edge 4->1: (0+0)/2 = 0, linear
-			-- Output: 4 + 4 + 4 + 1 = 13 vertices
+			-- strengths 0, 1, 1, 0: edges 1->2, 2->3 and 3->4 are curved (4 vertices each), 4->1 is linear (1)
 			assert.are.equal(13, #poly)
 		end)
 	end)
@@ -80,6 +68,13 @@ describe("lib_spline", function()
 			-- linear edge contributes 1 vertex; curved edges contribute 6.
 			-- total = 1 + 6 + 6 + 6 = 19
 			assert.are.equal(19, #poly)
+		end)
+
+		it("samples the centripetal curve, not the uniform one", function()
+			local anchors = { { 0, 0, 1 }, { 100, 0, 1 }, { 100, 400, 1 }, { 0, 400, 1 } }
+			local poly = SplineLib.TessellateRing(anchors, { segments = 2 })
+			-- the uniform curve passes through (50, -50)
+			assert.is_true(pointsApproxEqual(poly[2], { 50, -50 / 3 }, 1e-3))
 		end)
 	end)
 
@@ -122,9 +117,21 @@ describe("lib_spline", function()
 
 		it("clamps out-of-range strength values", function()
 			local anchors = { { 0, 0, -5 }, { 100, 0, 99 }, { 100, 100, 0.5 }, { 0, 100, 0.5 } }
-			-- should not error; values get clamped to [0, 1]
+			local clamped = { { 0, 0, 0 }, { 100, 0, 1 }, { 100, 100, 0.5 }, { 0, 100, 0.5 } }
 			local poly = SplineLib.TessellateRing(anchors, { segments = 4 })
-			assert.is_true(#poly >= 4)
+			local expected = SplineLib.TessellateRing(clamped, { segments = 4 })
+			assert.are.equal(#expected, #poly)
+			for i = 1, #expected do
+				assert.is_true(pointsApproxEqual(poly[i], expected[i]))
+			end
+		end)
+
+		it("gives finite coordinates for a duplicated anchor", function()
+			local anchors = { { 0, 0, 1 }, { 100, 0, 1 }, { 100, 0, 1 }, { 100, 100, 1 }, { 0, 100, 1 } }
+			for _, point in ipairs(SplineLib.TessellateRing(anchors, { segments = 4 })) do
+				-- a NaN fails the comparison too
+				assert.is_true(math.abs(point[1]) < 1000 and math.abs(point[2]) < 1000)
+			end
 		end)
 	end)
 end)

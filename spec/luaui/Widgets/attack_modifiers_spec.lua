@@ -34,8 +34,35 @@ local function loadWidgets(withWall, wallOnly)
 			{ customParams = { objectify = true } },
 		},
 	}, { __index = _G })
+	-- Targets spread across the units' line of approach, so lanes are unambiguous.
 	local function position(id)
-		return id, 0, 0
+		return id, 0, (id % 100) * 10
+	end
+	env.table = setmetatable({
+		new = function()
+			return {}
+		end,
+	}, { __index = table })
+	env.BAR = {
+		Utilities = {
+			GetObjectPosition = position,
+			GetObjectCentroid = function(ids, getPosition)
+				local x, z = 0, 0
+				for _, id in ipairs(ids) do
+					local px, _, pz = getPosition(id)
+					x, z = x + px, z + pz
+				end
+				return x / #ids, z / #ids
+			end,
+		},
+	}
+	env.require = function(name)
+		if name == "modules/split_targets" then
+			local chunk = assert(loadfile(name .. ".lua"))
+			setfenv(chunk, env)
+			return chunk()
+		end
+		return require(name)
 	end
 	env.Spring = {
 		ENEMY_UNITS = -4,
@@ -61,6 +88,9 @@ local function loadWidgets(withWall, wallOnly)
 				x = x + id
 			end
 			return x / #units, 0, 0
+		end,
+		IsSphereInView = function()
+			return true
 		end,
 		WorldToScreenCoords = function(x, _, z)
 			return x, z
@@ -178,7 +208,7 @@ describe("Attack modifiers through area widgets", function()
 					end
 				end
 				for unit = 1, 2 do
-					local expected = options.shift and options.meta and (unit == 1 and { 101, 103 } or { 102, 104 })
+					local expected = options.shift and options.meta and (unit == 1 and { 101, 102 } or { 103, 104 })
 						or { 101, 102, 103, 104 }
 					if options.shift then
 						table.insert(expected, 1, 999)

@@ -2,40 +2,65 @@ local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnUnitsCountdown', 'setSpeedCountdown', 'setStealthCountdown', 'clearStealthCountdown' },
+	},
+
 	spawnUnits = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'spawnUnits',
 		},
 		actions = { 'spawnTank', 'spawnBots', 'messageSpawnUnits' },
 	},
 
 	setSpeed = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'setSpeed',
 		},
 		actions = { 'setTankSpeed', 'moveTank', 'messageSetSpeed' },
 	},
 
 	setStealth = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 12,
+			countdownID = 'setStealth',
 		},
 		actions = { 'setTankStealth', 'messageSetStealth' },
 	},
 
 	clearStealth = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 16,
+			countdownID = 'clearStealth',
 		},
 		actions = { 'clearTankStealth', 'messageClearStealth' },
 	},
 }
 
 local actions = {
+	spawnUnitsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnUnits', seconds = 2, displayed = false },
+	},
+
+	setSpeedCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'setSpeed', seconds = 6, displayed = false },
+	},
+
+	setStealthCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'setStealth', seconds = 12, displayed = false },
+	},
+
+	clearStealthCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'clearStealth', seconds = 16, displayed = false },
+	},
+
 	spawnTank = {
 		type = actionTypes.SpawnUnits,
 		parameters = {
