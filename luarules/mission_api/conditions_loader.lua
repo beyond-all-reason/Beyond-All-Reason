@@ -74,6 +74,7 @@ local function processRawTriggers(rawTriggers)
 
 		local trigger = {
 			settings = settings,
+			stageSet = next(settings.stages) and table.invert(settings.stages),
 			actions = copyValue(rawTrigger.actions),
 			onActivate = rawTrigger.onActivate,
 			onProgress = rawTrigger.onProgress,
@@ -88,9 +89,9 @@ local function processRawTriggers(rawTriggers)
 			atLeast = copyValue(rawTrigger.atLeast),
 			atMost = copyValue(rawTrigger.atMost),
 			-- Threshold bookkeeping:
-			-- - `occurrences` tallies event conditions towards their `count`
+			-- - `occurrenceCount` tallies event conditions towards their `count`
 			-- - `metricSatisfied` is the activation edge for metric conditions
-			occurrences = 0,
+			occurrenceCount = 0,
 			metricSatisfied = false,
 		}
 

@@ -74,10 +74,10 @@ describe("mission_api.conditions.units_gathered_in_location", function()
 			:WithEnv(env)
 			:WithActivationResult(function(condition)
 				local trigger = condition.trigger
-				if trigger.triggered and not trigger.settings.repeating then
+				if trigger.repeatCount > 0 and not trigger.settings.repeating then
 					return false
 				end
-				trigger.triggered = true
+				trigger.repeatCount = trigger.repeatCount + 1
 				return true
 			end)
 			:Build()

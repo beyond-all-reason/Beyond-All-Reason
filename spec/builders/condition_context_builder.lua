@@ -111,12 +111,13 @@ function TCB:Build()
 		if onTryActivate then
 			onTryActivate(condition, context, argument, activated)
 		end
+		return activated
 	end
 
 	context = {
 		-- Activates in the first round, as the triggers gadget's ActivateTrigger does.
 		ActivateTrigger = function(condition, onTryActivate, argument)
-			scheduler.Defer(activateTrigger, condition, onTryActivate, argument)
+			scheduler.DeferActivation(activateTrigger, function() end, condition, onTryActivate, argument)
 		end,
 		-- Metric conditions only report what they sampled; the gadget compares it
 		-- with the condition's bounds, so the mock records the value and nothing more.
@@ -128,7 +129,7 @@ function TCB:Build()
 			local trigger = condition.trigger
 			local settings = trigger.settings
 			if not settings.repeating then
-				return trigger.triggered
+				return trigger.repeatCount > 0
 			end
 			return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 		end,

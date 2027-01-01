@@ -454,6 +454,20 @@ describe("Quick Build right-click", function()
 		assert.same({}, orders)
 	end)
 
+	it("shows no preview over a PIP", function()
+		local overPip = true
+		env.WG.guiPip = {
+			IsAbove = function()
+				return overPip
+			end,
+		}
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		overPip = false
+		quick:Update(1)
+		assert.is_not_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+	end)
+
 	it("shows no preview and leaves the right-click alone over the minimap", function()
 		overMinimap = true
 		quick:Update(1)

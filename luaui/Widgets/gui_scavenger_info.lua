@@ -53,7 +53,7 @@ local glDeleteList = gl.DeleteList
 local widgetScale = 1
 
 local textLines = {}
-local totalTextLines = 0
+local textRows = {} -- textLines as drawn, word-wrapped
 
 local maxLines = 20
 
@@ -74,6 +74,33 @@ local function removeGuishader()
 	backgroundGuishader = nil
 end
 
+local function scrollTo(line)
+	startLine = math.max(1, math.min(line, #textRows - maxLines + 1))
+end
+
+-- with the sizes DrawTextarea draws at: a line every 20, its text 16 high
+local function layoutText()
+	local width = screenWidth - mathFloor(28 * widgetScale)
+	local height = screenHeight - mathFloor(28 * widgetScale)
+	maxLines = mathFloor(height / (20 * widgetScale))
+	local wrapWidth = (width - (50 * widgetScale)) * (loadedFontSize / (16 * widgetScale))
+	textRows = {}
+	for _, line in ipairs(textLines) do
+		if line:find("^[A-Z][A-Z]") then
+			textRows[#textRows + 1] = { title = true, text = line }
+		else
+			for _, text in ipairs(string.lines((font:WrapText(line, wrapWidth)))) do
+				textRows[#textRows + 1] = { text = text }
+			end
+		end
+	end
+	-- blank lines at the end are nothing to scroll to
+	while textRows[1] and not textRows[#textRows].text:find("%S") do
+		textRows[#textRows] = nil
+	end
+	scrollTo(startLine)
+end
+
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
 	widgetScale = ((vsx + vsy) / 2000) * 0.65 * customScale
@@ -92,6 +119,7 @@ function widget:ViewResize()
 	UiElement = WG.FlowUI.Draw.Element
 	UiScroller = WG.FlowUI.Draw.Scroller
 
+	layoutText()
 	if textList then
 		gl.DeleteList(textList)
 	end
@@ -113,11 +141,9 @@ function DrawTextarea(x, y, width, height, scrollbar)
 	local fontColorTitle = { 1, 1, 1, 1 }
 	local fontColorLine = { 0.8, 0.77, 0.74, 1 }
 
-	maxLines = mathFloor(height / (lineSeparator + fontSizeTitle))
-
 	-- textarea scrollbar
 	if scrollbar then
-		if totalTextLines > maxLines or startLine > 1 then -- only show scroll above X lines
+		if #textRows > maxLines then -- only show scroll above X lines
 			local scrollbarTop = y - scrollbarOffsetTop - scrollbarMargin - (scrollbarWidth - scrollbarPosWidth)
 			local scrollbarBottom = y
 				- scrollbarOffsetBottom
@@ -130,47 +156,29 @@ function DrawTextarea(x, y, width, height, scrollbar)
 				mathFloor(scrollbarBottom - (scrollbarWidth - scrollbarPosWidth)),
 				mathFloor(x + width - scrollbarMargin),
 				mathFloor(scrollbarTop + (scrollbarWidth - scrollbarPosWidth)),
-				#textLines * (lineSeparator + fontSizeTitle),
+				#textRows * (lineSeparator + fontSizeTitle),
 				(startLine - 1) * (lineSeparator + fontSizeTitle)
 			)
 		end
 	end
 
 	-- draw textarea
-	if textFile then
-		font:Begin()
-		local lineKey = startLine
-		local j = 1
-		while j < maxLines + 1 do
-			-- maxlines is not exact, just a failsafe
-			if (lineSeparator + fontSizeTitle) * j > height then
-				break
-			end
-			if textLines[lineKey] == nil then
-				break
-			end
-
-			local line = textLines[lineKey]
-			local numLines
-			if string.find(line, "^[A-Z][A-Z]") then
-				font:SetTextColor(fontColorTitle)
-				font:Print(line, x - (9 * widgetScale), y - (lineSeparator + fontSizeTitle) * j, fontSizeTitle, "n")
-			else
-				font:SetTextColor(fontColorLine)
-				-- line
-				line, numLines = font:WrapText(line, (width - (50 * widgetScale)) * (loadedFontSize / fontSizeLine))
-				if (lineSeparator + fontSizeTitle) * (j + numLines - 1) > height then
-					break
-				end
-				font:Print(line, x, y - (lineSeparator + fontSizeTitle) * j, fontSizeLine, "n")
-				j = j + (numLines - 1)
-			end
-
-			j = j + 1
-			lineKey = lineKey + 1
+	font:Begin()
+	for i = 1, maxLines do
+		local row = textRows[startLine + i - 1]
+		if not row then
+			break
 		end
-		font:End()
+		local rowY = y - (lineSeparator + fontSizeTitle) * i
+		if row.title then
+			font:SetTextColor(fontColorTitle)
+			font:Print(row.text, x - (9 * widgetScale), rowY, fontSizeTitle, "n")
+		else
+			font:SetTextColor(fontColorLine)
+			font:Print(row.text, x, rowY, fontSizeLine, "n")
+		end
 	end
+	font:End()
 end
 
 function DrawWindow()
@@ -278,13 +286,7 @@ function widget:MouseWheel(up, value)
 	if show then
 		local addLines = value * -3 -- direction is retarded
 
-		startLine = startLine + addLines
-		if startLine >= totalTextLines - maxLines then
-			startLine = totalTextLines - maxLines + 1
-		end
-		if startLine < 1 then
-			startLine = 1
-		end
+		scrollTo(startLine + addLines)
 
 		if textList then
 			glDeleteList(textList)
@@ -354,10 +356,6 @@ function widget:Initialize()
 
 		-- store text into array
 		textLines = string.lines(textFile)
-
-		for i, line in ipairs(textLines) do
-			totalTextLines = i
-		end
 		widget:ViewResize()
 	else
 		Spring.Echo("Text: couldn't load the text file")

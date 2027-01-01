@@ -13,6 +13,9 @@ Much of the advice below is from prior code review and may save you significant 
 - Put code that is not specific to missions in `common/`, in `modules/`, or in the system
   responsible for it. Put code that two action or condition files share in a module under
   `mission_api/`.
+- A gadget or widget that also runs outside missions never reads a running mission's state. When a
+  mission needs it to behave differently, add a behavior or a public function that makes sense
+  without missions, and use that from the Mission API.
 - Do not build a second system for something that the engine or another gadget already does, such
   as unit formations or visual effects.
 - Define every list and every shared value once, and derive other values from that definition or
@@ -54,7 +57,8 @@ Much of the advice below is from prior code review and may save you significant 
   definitions, and never stores, sends, or hard-codes a type number.
 - The loaders run before the difficulty resolution, while a value that varies by difficulty is
   still a table of values, so a loader does not read parameter values. A parameter value varies by
-  difficulty when the value is a table with a non-nil `difficulties` field.
+  difficulty when the value is a table with a non-nil `difficulties` field. Only the cutscenes are
+  resolved first, because `cutscenes_loader` builds triggers from the steps of the chosen script.
 
 ## Runtime structure
 
@@ -80,10 +84,11 @@ Much of the advice below is from prior code review and may save you significant 
 ## Synced and unsynced code
 
 - Synced code sends requests to unsynced code as game rules params or `SendToUnsynced` messages.
-  The widget that receives a request decides how to present it and supplies its default values.
+  The receiver is a mission widget or another system's public interface, such as the
+  `playerInputLock` param. It decides how to present the request and supplies its default values.
 - Gadgets send the player input, and the campaign AI sends replies, to synced code as Lua rules
-  messages. `RecvLuaMsg` in `api_missions_triggers.lua` receives these messages and passes each
-  message to the module that it addresses.
+  messages. The module that reads a message exports its `MessageType`, which
+  `api_missions_triggers.lua` registers with `gadgetHandler:RegisterLuaMsg`.
 - Interface timers measure real time in seconds, never game frames, because a player reads at the
   same speed at every game speed.
 - The camera is unsynced too. `camera_areas.lua` publishes the shapes of the areas
@@ -140,24 +145,26 @@ return {
   `context.IsUnitIncluded`. A condition that involves a second unit, such as a transport, gives
   that unit separate parameters, such as `transportDefName`. FIXME
 - A condition does not run actions, and reads only its parameters and thresholds, never
-  `condition.trigger`. `context.ActivateTrigger` requests an activation, and the triggers gadget
-  tests in the next round whether the trigger's settings and `count` allow it. A condition
-  that needs the outcome passes an `onTryActivate` callback, which receives whether the activation
-  succeeded, and records an activation only when the activation succeeded. A condition that stops
-  work once its trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
-- Conditions read shared state only through `context`. Extend `conditionContext` instead of reading
-  gadget locals or storing a copy of the state for each condition, and key the state it stores by
-  the condition. A condition that needs shared counters uses `statistics.lua`.
+  `condition.trigger`. `context.ActivateTrigger` defers an activation, and the next round tests
+  whether the trigger's settings and `count` allow it.
+- A condition that needs the outcome passes an `onTryActivate` callback, which receives whether the
+  trigger activated, and runs before the trigger's actions. A condition that stops work once its
+  trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
+- Conditions read the gadget's state only through `context`, and a module's state through the module.
+  Extend `conditionContext` instead of reading gadget locals or storing a copy of the state for each
+  condition, and key the state it stores by the condition. A condition that needs shared counters uses
+  `statistics.lua`.
 - A condition that stores state handles every callin that can change its result. For units, those
   callins include movement, completion, `MetaUnitAdded`, and `MetaUnitRemoved`, which run on death
   and on team changes. Test the condition with `repeating` set to true and to false.
 - Prefer a callin to a poll. When no callin reports the change, poll at a low rate, as
   `seismic_contacts.lua` does, not every frame.
 - `objectives_loader` converts each objective's condition into a raw trigger, so a new condition
-  type works in objectives without more code. These triggers use IDs that start with `__`, so a
-  mission's trigger IDs never start with `__`.
-- A condition whose subject can already hold when its trigger opens, as `CameraShowsArea`'s area can
-  be in view, asks `context.IsTriggerValid(condition)` before it fires.
+  type works in objectives without more code. `cutscenes_loader` does the same for the steps of a
+  cutscene script. These triggers use IDs that start with `__`, so a mission's trigger IDs never
+  start with `__`.
+- A condition that can already be true when its trigger becomes valid, as `CameraShowsArea` is while
+  its area is in view, asks `context.IsTriggerValid(condition)` before it fires.
 
 ## Adding an event
 

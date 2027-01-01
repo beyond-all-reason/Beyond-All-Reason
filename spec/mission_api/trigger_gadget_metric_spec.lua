@@ -40,12 +40,14 @@ local function installMissionApi(currentStageID)
 			Variables = { VariableWritten = function() end },
 			CameraAreas = { UpdateIntervalFrames = 15, Watch = function() end, Update = function() end },
 			Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end },
-			Cutscenes = { CutsceneChanged = function() end },
+			Cutscenes = { CutsceneChanged = function() end, CutsceneTicked = function() end },
 			Interface = { PublishAwaitedKinds = function() end },
+			AiSignals = {},
 			Stages = {
 				GetCurrentStageID = function()
 					return GG["MissionAPI"].CurrentStageID
 				end,
+				StageChanged = function() end,
 			},
 			Tracking = {
 				DoesUnitHaveName = function()
@@ -77,6 +79,7 @@ local function loadGadget()
 			RemoveGadget = function() end,
 			RemoveCallIn = function() end,
 			UpdateCallIn = function() end,
+			RegisterLuaMsg = function() end,
 		},
 		includes = {
 			-- The real action invoker needs loaded action definitions, and no action fires here.
@@ -209,12 +212,12 @@ describe("mission_api trigger gadget event counting", function()
 		deferActivation(condition)
 		deferActivation(condition)
 
-		assert.are.equal(3, condition.occurrences)
+		assert.are.equal(3, condition.occurrenceCount)
 		assert.are.same({}, reported)
 		assert.are.same({}, fired)
 	end)
 
-	-- Kills made before the stage opened still count towards its objective, as
+	-- Kills made before the stage began still count towards its objective, as
 	-- statistics conditions always have.
 	it("fires on the next occurrence once its stage arrives with the count already met", function()
 		local reported, fired = {}, {}

@@ -39,7 +39,7 @@ describe("mission_api.scheduler", function()
 			assert.are.same({ "handler", "deferred" }, ran)
 		end)
 
-		it("defers to the end of the outermost event when called inside one", function()
+		it("defers to the end of the outer event when called inside one", function()
 			local ran = {}
 			scheduler.HandleEvent(function()
 				scheduler.HandleEvent(function()
@@ -73,9 +73,9 @@ describe("mission_api.scheduler", function()
 			local received
 			scheduler.Defer(function(...)
 				received = { ... }
-			end, "a", "b", "c", "d")
+			end, "a", "b", "c")
 
-			assert.are.same({ "a", "b", "c", "d" }, received)
+			assert.are.same({ "a", "b", "c" }, received)
 		end)
 
 		it("makes the calls that a function outside an event defers before returning", function()
@@ -161,8 +161,9 @@ describe("mission_api.scheduler", function()
 			end
 			scheduler.HandleEvent(scheduler.Defer, deferAgain)
 
-			assert.is_true(cascadeCount > 1)
+			assert.are.equal(100, cascadeCount)
 			assert.are.equal(1, #logged)
+			assert.matches("for 100 rounds and 101 calls", logged[1])
 
 			local ran = false
 			scheduler.HandleEvent(scheduler.Defer, function()
@@ -173,8 +174,87 @@ describe("mission_api.scheduler", function()
 		end)
 	end)
 
-	describe("Calls deferred once per round", function()
-		it("are made once for a condition deferred several times, after the last change", function()
+	describe("Deferred activations", function()
+		local ran ---@type string[]
+
+		local function run(label)
+			ran[#ran + 1] = "ran " .. label
+		end
+
+		local function accept(label)
+			ran[#ran + 1] = "accepted " .. label
+			return true
+		end
+
+		local function refuse(label)
+			ran[#ran + 1] = "refused " .. label
+			return false
+		end
+
+		before_each(function()
+			ran = {}
+		end)
+
+		it("are all tried before the round makes any call", function()
+			scheduler.HandleEvent(function()
+				scheduler.DeferActivation(accept, run, "first")
+				scheduler.Defer(run, "function")
+				scheduler.DeferActivation(accept, run, "second")
+			end)
+
+			assert.are.same({ "accepted first", "accepted second", "ran first", "ran function", "ran second" }, ran)
+		end)
+
+		it("make only the calls whose attempts returned true", function()
+			scheduler.HandleEvent(function()
+				scheduler.DeferActivation(refuse, run, "first")
+				scheduler.DeferActivation(accept, run, "second")
+			end)
+
+			assert.are.same({ "refused first", "accepted second", "ran second" }, ran)
+		end)
+
+		it("log an error in an attempt, drop its call, and try the rest", function()
+			scheduler.HandleEvent(function()
+				scheduler.DeferActivation(function()
+					error("attempt failed")
+				end, run, "first")
+				scheduler.DeferActivation(accept, run, "second")
+			end)
+
+			assert.are.same({ "accepted second", "ran second" }, ran)
+			assert.are.equal(1, #logged)
+			assert.matches("attempt failed", logged[1])
+		end)
+
+		it("are tried in the next round when a round defers them", function()
+			scheduler.HandleEvent(function()
+				scheduler.Defer(function()
+					scheduler.DeferActivation(accept, run, "later")
+				end)
+				scheduler.Defer(run, "function")
+			end)
+
+			assert.are.same({ "ran function", "accepted later", "ran later" }, ran)
+		end)
+
+		it("pass their arguments to the attempt and the function, outside an event", function()
+			local received = {}
+			scheduler.DeferActivation(function(...)
+				received[1] = { ... }
+				return true
+			end, function(a, b, c)
+				received[2] = { a, b, c }
+			end, "a", "b", "c")
+
+			assert.are.same({ { "a", "b", "c" }, { "a", "b", "c" } }, received)
+		end)
+	end)
+
+	describe("Activations deferred once per round", function()
+		local function run() end
+
+		it("are tried once for a condition deferred several times, after the last change", function()
 			local condition = { value = 1 }
 			local readValues = {}
 			local function readCondition(deferred)
@@ -182,25 +262,25 @@ describe("mission_api.scheduler", function()
 			end
 
 			scheduler.HandleEvent(function()
-				scheduler.DeferOncePerRound(readCondition, condition)
+				scheduler.DeferActivationOncePerRound(readCondition, run, condition)
 				condition.value = 2
-				scheduler.DeferOncePerRound(readCondition, condition)
+				scheduler.DeferActivationOncePerRound(readCondition, run, condition)
 				condition.value = 3
 			end)
 
 			assert.are.same({ 3 }, readValues)
 		end)
 
-		it("are made once for each condition", function()
+		it("are tried once for each condition", function()
 			local calledWith = {}
 			local first, second = {}, {}
 			scheduler.HandleEvent(function()
-				scheduler.DeferOncePerRound(function(condition)
+				scheduler.DeferActivationOncePerRound(function(condition)
 					calledWith[#calledWith + 1] = condition
-				end, first)
-				scheduler.DeferOncePerRound(function(condition)
+				end, run, first)
+				scheduler.DeferActivationOncePerRound(function(condition)
 					calledWith[#calledWith + 1] = condition
-				end, second)
+				end, run, second)
 			end)
 
 			assert.are.equal(2, #calledWith)
@@ -209,7 +289,7 @@ describe("mission_api.scheduler", function()
 		end)
 
 		-- A change made after the condition was read would otherwise be lost.
-		it("are made again for a condition deferred after its call, with the later value", function()
+		it("are tried again for a condition deferred after its attempt, with the later value", function()
 			local condition = { value = 1 }
 			local readValues = {}
 			local function readCondition(deferred)
@@ -217,11 +297,11 @@ describe("mission_api.scheduler", function()
 			end
 
 			scheduler.HandleEvent(function()
-				scheduler.DeferOncePerRound(readCondition, condition)
+				scheduler.DeferActivationOncePerRound(readCondition, run, condition)
 				scheduler.Defer(function()
 					scheduler.Defer(function()
 						condition.value = 2
-						scheduler.DeferOncePerRound(readCondition, condition)
+						scheduler.DeferActivationOncePerRound(readCondition, run, condition)
 					end)
 				end)
 			end)
@@ -229,34 +309,35 @@ describe("mission_api.scheduler", function()
 			assert.are.same({ 1, 2 }, readValues)
 		end)
 
-		it("are made again for a condition that its function defers", function()
+		it("are tried again for a condition that its function defers", function()
 			local condition = {}
-			local callCount = 0
-			local function changeConditionOnce(deferred)
-				callCount = callCount + 1
-				if callCount == 1 then
-					scheduler.DeferOncePerRound(changeConditionOnce, deferred)
-				end
+			local attemptCount = 0
+			local function tryActivate()
+				attemptCount = attemptCount + 1
+				return attemptCount == 1
+			end
+			local function changeCondition(deferred)
+				scheduler.DeferActivationOncePerRound(tryActivate, changeCondition, deferred)
 			end
 
-			scheduler.HandleEvent(scheduler.DeferOncePerRound, changeConditionOnce, condition)
+			scheduler.HandleEvent(scheduler.DeferActivationOncePerRound, tryActivate, changeCondition, condition)
 
-			assert.are.equal(2, callCount)
+			assert.are.equal(2, attemptCount)
 		end)
 
-		it("are made for the condition in the next event after a cascade was ended", function()
+		it("are tried for the condition in the next event after a cascade was ended", function()
 			local condition = {}
 			local function deferAgain()
-				scheduler.DeferOncePerRound(function() end, condition)
+				scheduler.DeferActivationOncePerRound(function() end, run, condition)
 				scheduler.Defer(deferAgain)
 			end
 			scheduler.HandleEvent(scheduler.Defer, deferAgain)
 
-			local called = false
-			scheduler.HandleEvent(scheduler.DeferOncePerRound, function()
-				called = true
-			end, condition)
-			assert.is_true(called)
+			local tried = false
+			scheduler.HandleEvent(scheduler.DeferActivationOncePerRound, function()
+				tried = true
+			end, run, condition)
+			assert.is_true(tried)
 		end)
 	end)
 end)

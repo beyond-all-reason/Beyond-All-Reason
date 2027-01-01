@@ -146,6 +146,11 @@ function widget:Initialize()
 	end
 end
 
+-- The ground behind the minimap or a PIP is not what a click there targets.
+local function isAboveMap(x, y)
+	return Spring.IsAboveMiniMap(x, y) or (WG.guiPip and WG.guiPip.IsAbove(x, y))
+end
+
 local function stopShape(shape)
 	if shape and WG.StopDrawUnitShapeGL4 then
 		WG.StopDrawUnitShapeGL4(shape)
@@ -325,8 +330,7 @@ local function updatePreview(mx, my)
 		return
 	end
 
-	-- The ground behind the minimap is not what a click on the minimap targets.
-	if Spring.IsAboveMiniMap(mx, my) then
+	if isAboveMap(mx, my) then
 		clearGhostBuild()
 		return
 	end
@@ -476,7 +480,7 @@ end
 ---@param x integer
 ---@param y integer
 local function updatePressDrag(press, x, y)
-	if Spring.IsAboveMiniMap(x, y) then
+	if isAboveMap(x, y) then
 		clearGhostBuild()
 		return
 	end
@@ -585,7 +589,7 @@ end
 ---@param x integer
 ---@param y integer
 function widget:MousePress(x, y, button)
-	if button ~= 3 or (buildPress and widgetHandler:IsMouseOwner()) or Spring.IsAboveMiniMap(x, y) then
+	if button ~= 3 or (buildPress and widgetHandler:IsMouseOwner()) or isAboveMap(x, y) then
 		return false
 	end
 
@@ -635,7 +639,7 @@ function widget:MouseRelease(x, y, button)
 	buildPress = nil
 	local _, _, _, _, _, offscreen = spGetMouseState()
 	local _, activeCmd = spGetActiveCommand()
-	if offscreen or Spring.IsAboveMiniMap(x, y) or activeCmd or hasCloakedBuilder() then
+	if offscreen or isAboveMap(x, y) or activeCmd or hasCloakedBuilder() then
 		clearGhostBuild()
 		return false
 	end

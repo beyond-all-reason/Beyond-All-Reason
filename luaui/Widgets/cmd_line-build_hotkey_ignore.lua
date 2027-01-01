@@ -16,6 +16,30 @@ function widget:GetInfo()
 	}
 end
 
+-- The key that places a grid is also the one that makes scrolling reset the camera
+local function skipCameraReset(_, _, _, _, isRepeat, _, actions)
+	local _, cmdID = Spring.GetActiveCommand()
+	local pregameBuild = WG["pregame-build"]
+	local isPlacing = cmdID and (cmdID < 0 or cmdID == GameCMD.BLUEPRINT_PLACE)
+		or pregameBuild and pregameBuild.getPreGameDefID()
+	if not isPlacing then
+		return false
+	end
+	if not isRepeat then
+		for _, action in ipairs(actions) do
+			-- on the same key by default, and taking the press keeps it from the engine
+			if action.command == "moverotate" then
+				Spring.SendCommands("moverotate")
+			end
+		end
+	end
+	return true
+end
+
+function widget:Initialize()
+	widgetHandler:AddAction("movereset", skipCameraReset, nil, "pR")
+end
+
 function widget:KeyPress(key, mods, isRepeat)
 	if not mods.alt and mods.shift then
 		if key ~= KEY_UP and key ~= KEY_DOWN and key ~= KEY_LEFT and key ~= KEY_RIGHT then -- Don't ignore arrow keys

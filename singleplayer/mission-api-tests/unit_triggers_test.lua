@@ -101,7 +101,7 @@ local triggers = {
 		type = conditionTypes.UnitsGatheredInLocation,
 		parameters = {
 			includeUnit = { unitName = 'squad', teamName = 'player' },
-			area = { x = 1200, z = 2000, radius = 200 },
+			area = { x = 1200, z = 2600, radius = 200 },
 		},
 		actions = { 'messageSquadEnteredLocation' },
 	},
@@ -440,8 +440,8 @@ local actions = {
 		type = actionTypes.SpawnUnits,
 		parameters = {
 			unitLoadout = {
-				{ unitDefName = 'armpw', position = { x = 1200, z = 1600 }, teamName = 'player', unitName = 'squad', quantity = 3 },
-				{ unitDefName = 'armpw', position = { x = 1200, z = 1000 }, teamName = 'player', unitName = 'squad' },
+				{ unitDefName = 'armpw', position = { x = 1200, z = 3000 }, teamName = 'player', unitName = 'squad', quantity = 3 },
+				{ unitDefName = 'armpw', position = { x = 1200, z = 3300 }, teamName = 'player', unitName = 'squad' },
 			},
 		},
 	},
@@ -451,7 +451,7 @@ local actions = {
 		parameters = {
 			unitName = 'squad',
 			orders = {
-				{ CMD.MOVE, { 1200, 0, 2000 } },
+				{ CMD.MOVE, { 1200, 0, 2600 } },
 			},
 		},
 	},
@@ -596,7 +596,7 @@ local actions = {
 		type = actionTypes.SpawnUnits,
 		parameters = {
 			unitLoadout = {
-				{ unitDefName = 'armck', position = { x = 2520, z = 2480 }, teamName = 'player', unitName = 'placer' },
+				{ unitDefName = 'armck', position = { x = 2320, z = 2480 }, teamName = 'player', unitName = 'placer' },
 			},
 		},
 	},
@@ -606,7 +606,7 @@ local actions = {
 		parameters = {
 			unitName = 'placer',
 			orders = {
-				{ 'armsolar', { 2600, 0, 2480 } },
+				{ 'armsolar', { 2400, 0, 2480 } },
 			},
 		},
 	},
@@ -616,7 +616,7 @@ local actions = {
 		type = actionTypes.SpawnUnits,
 		parameters = {
 			unitLoadout = {
-				{ unitDefName = 'armck', position = { x = 2680, z = 2480 }, teamName = 'player', unitName = 'assister' },
+				{ unitDefName = 'armck', position = { x = 2480, z = 2480 }, teamName = 'player', unitName = 'assister' },
 			},
 		},
 	},
@@ -626,7 +626,7 @@ local actions = {
 		parameters = {
 			unitName = 'assister',
 			orders = {
-				{ 'armsolar', { 2600, 0, 2480 } },
+				{ 'armsolar', { 2400, 0, 2480 } },
 			},
 		},
 	},

@@ -119,6 +119,7 @@ describe("mission_api.conditions.location_revealed", function()
 		local context, fired = newContext()
 		local condition = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY })
 		condition.trigger.triggered = true
+		condition.trigger.repeatCount = 1
 		inLos = true
 		onGameFrame(condition, context, CHECK_FRAME)
 		assert.are.equal(1, fired())

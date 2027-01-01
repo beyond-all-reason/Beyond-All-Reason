@@ -17,6 +17,7 @@ function widget:GetInfo()
 	}
 end
 
+
 -- Localized functions for performance
 local tableInsert = table.insert
 
@@ -28,9 +29,11 @@ local uDefNames = UnitDefNames
 local GetActiveCommand = Spring.GetActiveCommand
 local SetActiveCommand = Spring.SetActiveCommand
 local spGetMouseState = Spring.GetMouseState
-local spTraceScreenRay = Spring.TraceScreenRay
 local spGetCameraPosition = Spring.GetCameraPosition
 local spGetCameraDirection = Spring.GetCameraDirection
+
+local cursorWorldPos = VFS.Include("luaui/Include/cursor_world_pos.lua")
+local pipWorldPos = VFS.Include("luaui/Include/pip_cursor.lua").worldPos
 
 --- Human friendly list. Automatically converted to unitdef IDs on init
 -- this should only ever swap between pairs of (buildable) units
@@ -114,7 +117,7 @@ local unitName = {}
 for udid, ud in pairs(UnitDefs) do
 	unitName[udid] = ud.name
 end
-local mouseDownPos
+local mouseDownX, mouseDownZ
 local cycleKey, cycleIndex
 local modifierKeys = {}
 for _, keyName in ipairs({ "shift", "ctrl", "alt", "meta", "rshift", "rctrl", "ralt", "rmeta" }) do
@@ -124,6 +127,7 @@ end
 -- what the last check ran for: the same building, cursor and camera give the same answer
 local lastUnitDefID
 local lastMouseX, lastMouseY
+local lastPipX, lastPipZ -- the position in a PIP, whose camera moves on its own
 local lastCamX, lastCamY, lastCamZ, lastDirX, lastDirY, lastDirZ
 
 local function maybeRemoveSelf()
@@ -147,15 +151,10 @@ local function isBuilding()
 	end
 end
 
-local function getCursorWorldPosition()
-	local mx, my = spGetMouseState()
-	local _, pos = spTraceScreenRay(mx, my, true, false)
-	return pos
-end
-
 function widget:MousePress(mx, my, button)
 	if isBuilding and button == 1 then
-		mouseDownPos = getCursorWorldPosition()
+		local _
+		mouseDownX, _, mouseDownZ = cursorWorldPos()
 	end
 end
 
@@ -211,10 +210,13 @@ function widget:DrawWorld()
 	local mx, my, lmb = spGetMouseState()
 	local camX, camY, camZ = spGetCameraPosition()
 	local dirX, dirY, dirZ = spGetCameraDirection()
+	local _, pipX, _, pipZ = pipWorldPos(mx, my)
 	if
 		unitDefID == lastUnitDefID
 		and mx == lastMouseX
 		and my == lastMouseY
+		and pipX == lastPipX
+		and pipZ == lastPipZ
 		and camX == lastCamX
 		and camY == lastCamY
 		and camZ == lastCamZ
@@ -226,20 +228,20 @@ function widget:DrawWorld()
 	end
 	lastUnitDefID = nil
 
-	local _, pos = spTraceScreenRay(mx, my, true, false)
-	if not pos then
+	local x, y, z = cursorWorldPos()
+	if not x then
 		return
 	end
 
-	if mouseDownPos and lmb then
+	if mouseDownX and lmb then
 		-- currently doing a build drag, don't swap buildings
-		if math.distance2dSquared(mouseDownPos[1], mouseDownPos[3], pos[1], pos[3]) > 100 then
+		if math.distance2dSquared(mouseDownX, mouseDownZ, x, z) > 100 then
 			return
 		end
 	end
 
 	-- Water level is always 0, but there's minor inaccuracy in the chain, so fuzz it a bit
-	local isOverWater = pos[2] < 0.01
+	local isOverWater = y < 0.01
 	if isOverWater == isGround then
 		if SetActiveCommand("buildunit_" .. unitName[alt]) then
 			return
@@ -248,6 +250,7 @@ function widget:DrawWorld()
 
 	lastUnitDefID = unitDefID
 	lastMouseX, lastMouseY = mx, my
+	lastPipX, lastPipZ = pipX, pipZ
 	lastCamX, lastCamY, lastCamZ = camX, camY, camZ
 	lastDirX, lastDirY, lastDirZ = dirX, dirY, dirZ
 end

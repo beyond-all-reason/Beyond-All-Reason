@@ -28,6 +28,9 @@ local function loadGadget(synced, world)
 			RemoveCallIn = function(_, name)
 				world.callIns[name] = nil
 			end,
+			RegisterLuaMsg = function(_, messageType, onMessage)
+				world.luaMsgReceivers[messageType] = onMessage
+			end,
 		},
 		BAR = {
 			Utilities = {
@@ -106,6 +109,7 @@ describe("api_game_pause", function()
 				rulesParams = {},
 				sent = {},
 				syncActions = {},
+				luaMsgReceivers = {},
 			}
 			local env
 			gadget, env = loadGadget(true, world)
@@ -159,31 +163,29 @@ describe("api_game_pause", function()
 			gamePause.Pause("published", true)
 			gamePause.Pause("unpublished")
 
-			assert.is_true(gadget:RecvLuaMsg("GamePauseUnpause:2:published", OTHER_PLAYER_ID))
-			assert.is_true(gadget:RecvLuaMsg("GamePauseUnpause:1:published", SPECTATOR_ID))
-			assert.is_true(gadget:RecvLuaMsg("GamePauseUnpause:2:unpublished", OTHER_PLAYER_ID))
+			world.luaMsgReceivers.GamePauseUnpause("2:published", OTHER_PLAYER_ID)
+			world.luaMsgReceivers.GamePauseUnpause("1:published", SPECTATOR_ID)
+			world.luaMsgReceivers.GamePauseUnpause("2:unpublished", OTHER_PLAYER_ID)
 			assert.same({ { "published", 1 } }, Json.decode(world.rulesParams.gamePausePublished))
 
-			assert.is_true(gadget:RecvLuaMsg("GamePauseUnpause:1:published", OTHER_PLAYER_ID))
+			world.luaMsgReceivers.GamePauseUnpause("1:published", OTHER_PLAYER_ID)
 			assert.same({}, Json.decode(world.rulesParams.gamePausePublished))
 			assert.equals(1, world.rulesParams.gamePaused)
 
 			gamePause.Unpause("unpublished")
 			assert.equals(0, world.rulesParams.gamePaused)
-
-			assert.is_nil(gadget:RecvLuaMsg("SomethingElse:1:published", OTHER_PLAYER_ID))
 		end)
 
 		it("forwards a widgets unpause only for the gadget pause in progress", function()
-			assert.is_true(gadget:RecvLuaMsg("GamePauseWidgetsUnpaused:0", OTHER_PLAYER_ID))
+			world.luaMsgReceivers.GamePauseWidgetsUnpaused("0", OTHER_PLAYER_ID)
 			assert.same({}, world.sent)
 
 			gamePause.Pause("first")
-			assert.is_true(gadget:RecvLuaMsg("GamePauseWidgetsUnpaused:0", OTHER_PLAYER_ID))
-			assert.is_true(gadget:RecvLuaMsg("GamePauseWidgetsUnpaused:1", SPECTATOR_ID))
+			world.luaMsgReceivers.GamePauseWidgetsUnpaused("0", OTHER_PLAYER_ID)
+			world.luaMsgReceivers.GamePauseWidgetsUnpaused("1", SPECTATOR_ID)
 			assert.same({ { "GamePause", true } }, world.sent)
 
-			assert.is_true(gadget:RecvLuaMsg("GamePauseWidgetsUnpaused:1", OTHER_PLAYER_ID))
+			world.luaMsgReceivers.GamePauseWidgetsUnpaused("1", OTHER_PLAYER_ID)
 			assert.same({ { "GamePause", true }, { "GamePauseWidgetsUnpaused" } }, world.sent)
 		end)
 	end)

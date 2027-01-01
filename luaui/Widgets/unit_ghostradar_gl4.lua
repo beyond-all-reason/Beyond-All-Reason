@@ -28,11 +28,12 @@ local spGetUnitDirection = Spring.GetUnitDirection
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGameFrame = Spring.GetGameFrame
 local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
+local spUnitIconGetDraw = Spring.UnitIconGetDraw
 local math_atan2 = math.atan2
 local math_abs = math.abs
 local pi = math.pi
 
-local unitshapes = {}
+local unitshapes = {} -- unitID -> shape handle, false while the unit's icon is hidden
 local shapeStates = {} -- unitID -> { x, y, z, heading the shape was last drawn with, x, z, frame its heading is measured from }
 local lastUpdateFrame
 local dots = {} -- unitID -> { unitDefID, teamID, on radar, in LOS, heading }
@@ -99,10 +100,10 @@ end
 
 local function removeUnitShape(unitID)
 	local shape = unitshapes[unitID]
-	if shape then
+	if shape ~= nil then
 		unitshapes[unitID] = nil
 		shapeStates[unitID] = nil
-		if shapeApiValid() then
+		if shape and shapeApiValid() then
 			WG.StopDrawUnitShapeGL4(shape)
 		end
 		updateCallIns()
@@ -110,7 +111,9 @@ local function removeUnitShape(unitID)
 end
 
 local function addUnitShape(unitID, dot, px, py, pz)
-	removeUnitShape(unitID)
+	if unitshapes[unitID] then
+		removeUnitShape(unitID)
+	end
 	if not shapeApiValid() then
 		return
 	end
@@ -220,7 +223,9 @@ end
 function widget:Shutdown()
 	if shapeApi ~= nil and WG.DrawUnitShapeGL4 == shapeApi then
 		for _, shape in pairs(unitshapes) do
-			WG.StopDrawUnitShapeGL4(shape)
+			if shape then
+				WG.StopDrawUnitShapeGL4(shape)
+			end
 		end
 	end
 end
@@ -260,6 +265,13 @@ function widget:Update(dt)
 		if not x or not dot then
 			dots[unitID] = nil
 			removeUnitShape(unitID) -- needs to be done cause we dont know if unit has died
+		elseif spUnitIconGetDraw(unitID) == false then
+			if shape then
+				WG.StopDrawUnitShapeGL4(shape)
+				unitshapes[unitID] = false
+			end
+		elseif not shape then
+			addUnitShape(unitID, dot, x, y, z)
 		else
 			local state = shapeStates[unitID]
 			local heading = updateHeading(dot, state, x, z, gameFrame)

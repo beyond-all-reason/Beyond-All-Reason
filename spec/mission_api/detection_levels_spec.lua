@@ -158,9 +158,10 @@ describe("mission_api.detection_levels", function()
 			end
 		end)
 
-		local function sweep(handler, ...)
-			DetectionLevels.BeginUpdate()
-			handler(condition, context, ...)
+		local function sweep(handler, dirtyUnits)
+			DetectionLevels.Update(dirtyUnits, function(_, ...)
+				handler(condition, context, ...)
+			end)
 		end
 
 		local function matchesAnything()
@@ -277,9 +278,10 @@ describe("mission_api.detection_levels", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 			local onUndetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_UNDETECTED, matchesAnything)
 
-			DetectionLevels.BeginUpdate()
-			onDetected(newCondition(), context, { [100] = true })
-			onUndetected(newCondition(), context, { [100] = true })
+			DetectionLevels.Update({ [100] = true }, function(_, ...)
+				onDetected(newCondition(), context, ...)
+				onUndetected(newCondition(), context, ...)
+			end)
 
 			assert.are.equal(2, losStateReads)
 		end)
@@ -287,10 +289,11 @@ describe("mission_api.detection_levels", function()
 		it("resolves again in the sweep that follows", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 
-			DetectionLevels.BeginUpdate()
-			onDetected(newCondition(), context, { [100] = true })
-			DetectionLevels.BeginUpdate()
-			onDetected(newCondition(), context, { [100] = true })
+			for _ = 1, 2 do
+				DetectionLevels.Update({ [100] = true }, function(_, ...)
+					onDetected(newCondition(), context, ...)
+				end)
+			end
 
 			assert.are.equal(4, losStateReads)
 		end)
@@ -299,9 +302,10 @@ describe("mission_api.detection_levels", function()
 		it("shares a named sensorAllianceName with the conditions that name none", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 
-			DetectionLevels.BeginUpdate()
-			onDetected(newCondition({ sensorAllianceName = 0 }), context, { [100] = true })
-			onDetected(newCondition(), context, { [100] = true })
+			DetectionLevels.Update({ [100] = true }, function(_, ...)
+				onDetected(newCondition({ sensorAllianceName = 0 }), context, ...)
+				onDetected(newCondition(), context, ...)
+			end)
 
 			assert.are.equal(2, losStateReads)
 		end)
@@ -310,8 +314,9 @@ describe("mission_api.detection_levels", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 			losStatusByAllyTeam[0] = INLOS
 
-			DetectionLevels.BeginUpdate()
-			onDetected(newCondition(), context, { [100] = true })
+			DetectionLevels.Update({ [100] = true }, function(_, ...)
+				onDetected(newCondition(), context, ...)
+			end)
 
 			assert.are.equal(1, losStateReads)
 		end)

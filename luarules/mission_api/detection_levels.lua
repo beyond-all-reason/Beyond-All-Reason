@@ -96,14 +96,13 @@ local function levelForAllyTeam(unitID, allyTeamID)
 	return level
 end
 
----Drop the levels of the last sweep. Raise DetectionUpdate after calling this.
----We clear resolved levels before, and dirtied marks after; both are correct.
-local function beginUpdate()
+local function update(dirtyUnits, dispatchCallin)
 	for _, levels in pairs(resolvedLevels) do
 		for unitID in pairs(levels) do
 			levels[unitID] = nil
 		end
 	end
+	dispatchCallin("DetectionUpdate", dirtyUnits)
 end
 
 ---The level bit a unit currently sits at. Without a sensorAllyTeam, the highest level held
@@ -200,6 +199,6 @@ return {
 	LevelBitOf = levelBitOf,
 	CompileLevelMask = compileLevelMask,
 	NewDetectionUpdate = newDetectionUpdate,
-	BeginUpdate = beginUpdate,
+	Update = update,
 	Clear = clear,
 }

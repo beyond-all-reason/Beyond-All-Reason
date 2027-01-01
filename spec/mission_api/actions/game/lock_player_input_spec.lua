@@ -10,14 +10,22 @@ local unlockAction = MissionSpecEnv.include(env, "luarules/mission_api/actions/g
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
 describe("mission_api.actions.lock_player_input", function()
-	---@type table[]
-	local params
+	---@type string[]
+	local calls
 
 	before_each(function()
-		params = {}
-		env.Spring.SetGameRulesParam = function(...)
-			params[#params + 1] = { ... }
-		end
+		calls = {}
+		Builders.MissionApi
+			.new()
+			:WithModule("InputLock", {
+				Lock = function(source)
+					calls[#calls + 1] = "lock " .. source
+				end,
+				Unlock = function(source)
+					calls[#calls + 1] = "unlock " .. source
+				end,
+			})
+			:Install()
 	end)
 
 	it("declares both actions without parameters", function()
@@ -25,9 +33,9 @@ describe("mission_api.actions.lock_player_input", function()
 		assert.are.same({ type = "UnlockPlayerInput" }, summarizeSchema(unlockAction))
 	end)
 
-	it("sets and clears the playerInputLock game rules param", function()
+	it("holds and lets go of the mission's own lock", function()
 		lockAction.actionFunction()
 		unlockAction.actionFunction()
-		assert.are.same({ { "playerInputLock", 1 }, { "playerInputLock", 0 } }, params)
+		assert.are.same({ "lock mission", "unlock mission" }, calls)
 	end)
 end)

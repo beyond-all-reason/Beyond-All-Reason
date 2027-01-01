@@ -34,12 +34,12 @@ local nullifyFriendlySelfdDgunDamage = false -- only used for big events
 local mathFloor = math.floor
 
 if gadgetHandler:IsSyncedCode() then
-	local validation = string.randomString(2)
-	_G.validationUndo = validation
+	local authToken = string.randomString(2)
+	_G.authTokenUndo = authToken
 
-	-- Cache prefix bytes: "un"(2) + validation(2) = 4 bytes
+	-- Cache prefix bytes: "un"(2) + authToken(2) = 4 bytes
 	local un1, un2 = string.byte("un", 1, 2) -- 117, 110
-	local vb1, vb2 = string.byte(validation, 1, 2)
+	local tokenByte1, tokenByte2 = string.byte(authToken, 1, 2)
 
 	local teamSelfdUnits = {}
 	local selfdCmdUnits = {}
@@ -227,7 +227,7 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 		local b1, b2, b3, b4 = string.byte(msg, 1, 4)
-		if b1 ~= un1 or b2 ~= un2 or b3 ~= vb1 or b4 ~= vb2 then
+		if b1 ~= un1 or b2 ~= un2 or b3 ~= tokenByte1 or b4 ~= tokenByte2 then
 			return
 		end
 		local accountID = BAR.Utilities.GetAccountID(playerID)
@@ -479,7 +479,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 else -- UNSYNCED
-	local validation = SYNCED.validationUndo
+	local authToken = SYNCED.authTokenUndo
 
 	function gadget:Initialize()
 		gadgetHandler:AddChatAction(cmdname, Undo)
@@ -495,7 +495,7 @@ else -- UNSYNCED
 			if words[3] ~= nil then
 				targetTeamID = words[3]
 			end
-			Spring.SendLuaRulesMsg("un" .. validation .. ":" .. words[1] .. ":" .. words[2] .. ":" .. targetTeamID)
+			Spring.SendLuaRulesMsg("un" .. authToken .. ":" .. words[1] .. ":" .. words[2] .. ":" .. targetTeamID)
 		end
 	end
 end

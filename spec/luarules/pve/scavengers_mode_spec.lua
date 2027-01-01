@@ -140,16 +140,16 @@ describe("pve scavenger mode", function()
 		it("is shown, and decays when it stops", function()
 			local effects, events = #game.effects, #game.events
 			local unitID = game:createUnit("armsolar", 600, 700, PLAYER)
-			game.env.math.random = function()
-				return 0.5
-			end
 			run(SWEEP)
 			local shown = {
 				"SpawnCEG scaspawn-trail 600 100 700 0 0 0",
 				"ScavengersSpawnEffectUnitID " .. unitID,
 				"addUnitToCaptureDecay " .. unitID,
 			}
-			assert.same(shown, effectsSince(effects))
+			local withoutMist = table.filterArray(effectsSince(effects), function(effect)
+				return not effect:find("scavmist", 1, true)
+			end)
+			assert.same(shown, withoutMist)
 			assert.equal(events + 1, #game.events)
 			assert.same({ "unitCaptureFrame", unitID, game.units[unitID].capture }, { unpack(game.events[events + 1]) })
 		end)
@@ -584,7 +584,7 @@ describe("pve scavenger mode", function()
 			end
 			assert.same({
 				"Scavengers dynamicDifficultyClamped:  1",
-				"Scavengers dynamicDifficultyClamped:  1.05",
+				("Scavengers dynamicDifficultyClamped:  %s"):format(1.05),
 			}, messages)
 		end)
 	end)
@@ -595,12 +595,12 @@ describe("pve scavenger mode", function()
 		assert.same({
 			"SpawnCEG commander-spawn-alwaysvisible 100 200 300 0 0 0",
 			"SpawnEnvironmentalLightning commanderspawn 100 200 300",
-			"PlaySoundFile commanderspawn-mono 0.15 100 200 300 0 0 0 sfx",
+			("PlaySoundFile commanderspawn-mono %s 100 200 300 0 0 0 sfx"):format(0.15),
 			"ComSpawnDefoliate 100 200 300",
 		}, effectsSince(effects))
 	end)
 
-	it("leaves a boss alone while it eats, and from the announcement of the meal on", function()
+	it("leaves a boss alone while it eats, burns out or overheats, and from the announcement of the meal on", function()
 		local isBusy = mode.isBusy
 		local unitID = game:createUnit("armpw_scav", 3000, 3000, SCAVS)
 		assert.is_false(isBusy(unitID))
@@ -608,6 +608,9 @@ describe("pve scavenger mode", function()
 			{ { scavboss_eating = 1 }, true },
 			{ { scavboss_eating = 0, scavboss_feed_state = 0 }, false },
 			{ { scavboss_feed_state = 2 }, true },
+			{ { scavboss_venting = 1 }, true },
+			{ { scavboss_venting = 0, scavboss_burnout = 1 }, true },
+			{ { scavboss_venting = 0, scavboss_burnout = 0 }, false },
 		}) do
 			game.units[unitID].rulesParams = case[1]
 			assert.equal(case[2], isBusy(unitID))
