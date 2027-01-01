@@ -363,6 +363,9 @@ if not gadgetHandler:IsSyncedCode() then
 	}
 
 	local function SetNightMode(cmd, line, words, playerID)
+		if playerID ~= Spring.GetLocalPlayerID() then
+			return
+		end
 		-- line is the full line
 		-- words is a table here, of each of the words AFTER /luarules NightMode a b c -> {a,b,c}
 		if playerID ~= Spring.GetLocalPlayerID() then
