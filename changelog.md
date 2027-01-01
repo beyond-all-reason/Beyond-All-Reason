@@ -201,6 +201,7 @@
   - Zombie wrecks could still rise as a whole pack instead of a single unit, mostly when a weapon reduced the wreck to a heap or when several zombies of one type died close together.
   - All-terrain zombies no longer get stuck under the hill
   - Advanced Construction Turret hitboxes match their models. They reached above the Armada and Legion ones and left the top of the Cortex one uncovered.
+  - AA missiles with retargeting switch to a new target when their target starts crashing.
 
 # November
 - [Zombies]
