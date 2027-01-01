@@ -4,12 +4,13 @@
 -- the engine's own resource bar and fps, clock and speed readouts: off, whether the widgets replacing them run or not
 Spring.SendCommands("resbar 0", "fps 0", "clock 0", "speed 0")
 
-local hardware = VFS.Include("luaui/Include/options/hardware.lua")
+local hardware = require("luaui/Include/options/hardware")
 
 local version = 1.5 -- used to toggle previously default enabled/disabled widgets to the newer default in widget:initialize()
 local newerVersion = false -- configdata will set this true if it's a newer version
 
 local firstlaunchsetupDone = false
+local msaaWarningPending = false
 
 local continuouslyClean = Spring.GetConfigInt("ContinuouslyClearMapmarks", 0) == 1
 
@@ -174,7 +175,7 @@ setEngineFont()
 
 local function adjustShadowQuality()
 	local quality = Spring.GetConfigInt("ShadowQuality", 3)
-	local shadowMapSize = 600 + math.min(10240, (vsy + vsx) * 0.37) * (quality * 0.5)
+	local shadowMapSize = math.round((600 + math.min(10240, (vsy + vsx) * 0.37) * (quality * 0.5)) / 128, 0) * 128
 	Spring.SetConfigInt("Shadows", (quality == 0 and 0 or 1))
 	Spring.SetConfigInt("ShadowMapSize", shadowMapSize)
 	Spring.SendCommands("shadows " .. (quality == 0 and 0 or 1) .. " " .. shadowMapSize)
@@ -337,6 +338,12 @@ function upkeep.update(dt)
 		end
 	end
 
+	-- the messages widget loads after this one
+	if msaaWarningPending and WG.messages then
+		msaaWarningPending = false
+		WG.messages.addMessage(BAR.I18N("ui.settings.option.msaa_amd_warning"))
+	end
+
 	--if tonumber(Spring.GetConfigInt("CameraSmoothing", 0)) == 1 then
 	--	Spring.SetCameraState(nil, 1)
 	--else
@@ -399,6 +406,7 @@ end
 function upkeep.settingChanged(key)
 	if key == "ContinuouslyClearMapmarks" then
 		continuouslyClean = Spring.GetConfigInt("ContinuouslyClearMapmarks", 0) == 1
+		WG.continuouslyClearMapmarks = continuouslyClean
 	elseif key == "muteOffscreen" then
 		cachedMuteOffscreen = Spring.GetConfigInt("muteOffscreen", 0) == 1
 	end
@@ -505,7 +513,19 @@ local function grapherCmd(_, _, params)
 	end
 end
 
+-- A widget whose file is gone has no order: nothing to switch on.
+local function enableIfOff(name)
+	local order = widgetHandler.orderList[name]
+	if order and order < 0.5 then
+		widgetHandler:EnableWidget(name)
+	end
+end
+
 function upkeep.initialize(widget)
+	-- blocking a mark in mapDrawCmd doesn't keep it from the other widgets
+	-- (not cleared in shutdown: another options widget can have taken over by then)
+	WG.continuouslyClearMapmarks = continuouslyClean
+
 	-- Restart-with-state restore: if a saved state file exists from a previous
 	-- restart-with-state trigger, read it now (io is available in LuaUI) and
 	-- schedule it to be forwarded to the gadget on the first game frame.
@@ -531,46 +551,27 @@ function upkeep.initialize(widget)
 	if widgetHandler:IsWidgetKnown("Fog Volumes Old GL4") then
 		widgetHandler:DisableWidget("Fog Volumes Old GL4")
 	end
-	if widgetHandler.orderList.FlowUI and widgetHandler.orderList.FlowUI < 0.5 then
-		widgetHandler:EnableWidget("FlowUI")
-	end
-	if widgetHandler.orderList.Language and widgetHandler.orderList.Language < 0.5 then
-		widgetHandler:EnableWidget("Language")
-	end
+	enableIfOff("FlowUI")
+	enableIfOff("Language")
+	enableIfOff("Infolos API")
+	enableIfOff("Mex Snap")
 
-	if widgetHandler.orderList["Infolos API"] and widgetHandler.orderList["Infolos API"] < 0.5 then
-		widgetHandler:EnableWidget("Infolos API")
-	end
-
-	if widgetHandler.orderList["Mex Snap"] and widgetHandler.orderList["Mex Snap"] < 0.5 then
-		widgetHandler:EnableWidget("Mex Snap")
-	end
 	-- set nano particle rotation: rotValue, rotVelocity, rotAcceleration, rotValueRNG, rotVelocityRNG, rotAccelerationRNG (in degrees)
 	Spring.SetNanoProjectileParams(-180, -50, -50, 360, 100, 100)
 
 	-- just making sure (not while a widget that takes its place is on: GetInfo replaces)
-	if widgetHandler.orderList["Pregame UI"] < 0.5 and not widgetHandler.replacedList["Pregame UI"] then
-		widgetHandler:EnableWidget("Pregame UI")
+	if not widgetHandler.replacedList["Pregame UI"] then
+		enableIfOff("Pregame UI")
 	end
-	if widgetHandler.orderList["Pregame Queue"] < 0.5 then
-		widgetHandler:EnableWidget("Pregame Queue")
-	end
-	if widgetHandler.orderList["Screen Mode/Resolution Switcher"] < 0.5 then
-		widgetHandler:EnableWidget("Screen Mode/Resolution Switcher")
-	end
+	enableIfOff("Pregame Queue")
+	enableIfOff("Screen Mode/Resolution Switcher")
 
 	-- enable GL4 unit rendering api's
-	if widgetHandler.orderList["DrawUnitShape GL4"] < 0.5 then
-		widgetHandler:EnableWidget("DrawUnitShape GL4")
-	end
-	if widgetHandler.orderList["HighlightUnit API GL4"] < 0.5 then
-		widgetHandler:EnableWidget("HighlightUnit API GL4")
-	end
+	enableIfOff("DrawUnitShape GL4")
+	enableIfOff("HighlightUnit API GL4")
 
 	if newerVersion then
-		if widgetHandler.orderList["Defense Range GL4"] < 0.5 then
-			widgetHandler:EnableWidget("Defense Range GL4")
-		end
+		enableIfOff("Defense Range GL4")
 	end
 
 	updateGrabinput()
@@ -643,9 +644,15 @@ function upkeep.initialize(widget)
 			Spring.SetConfigInt("MaxSounds", 128)
 		end
 
-		-- limit MSAA
+		-- Windows especially has timeouts that restart the graphics driver non-gracefully.
 		if Spring.GetConfigInt("MSAALevel", 0) > 8 then
 			Spring.SetConfigInt("MSAALevel", 8)
+		end
+
+		local msaaMayCrash = hardware.gpu.isAMD and Spring.GetConfigInt("MSAALevel", 0) > 2
+		if msaaMayCrash and not msaaWarningPending then
+			msaaWarningPending = true
+			Spring.Echo(BAR.I18N("ui.settings.option.msaa_amd_warning"))
 		end
 	end
 

@@ -30,7 +30,7 @@ local function failMission(reason)
 	missionLoadError = "[Mission API] Mission not loaded: " .. reason .. " (see infolog)"
 end
 
-local objectivesController, stagesController, conditionsController, actionsController
+local objectivesController, stagesController, cutscenesController, conditionsController, actionsController
 
 local function setUpMissionAPI(gameSetup)
 	missionLoadStep = "loading the Mission API"
@@ -49,6 +49,7 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].areaNames = {}
 	GG["MissionAPI"].areaReshapes = {}
 	GG["MissionAPI"].effectNames = {}
+	GG["MissionAPI"].revealNames = {}
 	GG["MissionAPI"].markerNames = {}
 	GG["MissionAPI"].lineNames = {}
 	GG["MissionAPI"].unitMarkers = {}
@@ -61,7 +62,7 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].Modules = {}
 	GG["MissionAPI"].Modules.ParameterTypes = VFS.Include("luarules/mission_api/parameter_types.lua")
 	GG["MissionAPI"].Modules.ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua")
-	GG["MissionAPI"].Modules.Batch = VFS.Include("luarules/mission_api/batch.lua")
+	GG["MissionAPI"].Modules.Scheduler = VFS.Include("luarules/mission_api/scheduler.lua")
 	GG["MissionAPI"].Modules.Difficulty = VFS.Include("luarules/mission_api/difficulty.lua")
 	GG["MissionAPI"].Modules.Variables = VFS.Include("luarules/mission_api/variables.lua")
 	GG["MissionAPI"].Modules.PersistentVariables = VFS.Include("luarules/mission_api/persistent_variables.lua")
@@ -79,7 +80,9 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].Modules.AiRegions = VFS.Include("luarules/mission_api/ai_regions.lua")
 	GG["MissionAPI"].Modules.BuildAreas = VFS.Include("luarules/mission_api/build_areas.lua")
 	GG["MissionAPI"].Modules.BasePlans = VFS.Include("luarules/mission_api/base_plans.lua")
+	GG["MissionAPI"].Modules.AiSignals = VFS.Include("luarules/mission_api/ai_signals.lua")
 	GG["MissionAPI"].Modules.BattleLog = VFS.Include("luarules/mission_api/battle_log.lua")
+	GG["MissionAPI"].Modules.InputLock = VFS.Include("luarules/mission_api/input_lock.lua")
 	GG["MissionAPI"].Modules.Cutscenes = VFS.Include("luarules/mission_api/cutscenes.lua")
 	GG["MissionAPI"].Modules.Camera = VFS.Include("luarules/mission_api/camera.lua")
 	GG["MissionAPI"].Modules.Interface = VFS.Include("luarules/mission_api/interface.lua")
@@ -88,11 +91,13 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].Modules.SeismicContacts = VFS.Include("luarules/mission_api/seismic_contacts.lua")
 	GG["MissionAPI"].Modules.DetectionLevels = VFS.Include("luarules/mission_api/detection_levels.lua")
 	GG["MissionAPI"].Modules.Areas = VFS.Include("luarules/mission_api/areas.lua")
+	GG["MissionAPI"].Modules.CameraAreas = VFS.Include("luarules/mission_api/camera_areas.lua")
 	GG["MissionAPI"].Modules.AreaTracking = VFS.Include("luarules/mission_api/area_tracking.lua")
 	GG["MissionAPI"].Modules.Effects = VFS.Include("luarules/mission_api/effects.lua")
 
 	objectivesController = VFS.Include("luarules/mission_api/objectives_loader.lua")
 	stagesController = VFS.Include("luarules/mission_api/stages_loader.lua")
+	cutscenesController = VFS.Include("luarules/mission_api/cutscenes_loader.lua")
 
 	actionsController = VFS.Include("luarules/mission_api/actions_loader.lua")
 	GG["MissionAPI"].ActionDefinitions = actionsController.LoadActionDefinitions()
@@ -146,6 +151,14 @@ local function loadMission(gameSetup)
 	local rawTriggers = mission.Triggers or {}
 	local rawActions = mission.Actions or {}
 
+	-- Difficulties tables stay unresolved through validation so every difficulty's value is checked.
+	local difficultyController = GG["MissionAPI"].Modules.Difficulty
+	GG["MissionAPI"].Difficulty = difficultyController.FromName(gameSetup.difficulty)
+
+	GG["MissionAPI"].Cutscenes = mission.Cutscenes or {}
+	difficultyController.ResolveCutscenes(GG["MissionAPI"].Cutscenes)
+	cutscenesController.AddStepTriggers(GG["MissionAPI"].Cutscenes, rawTriggers)
+
 	GG["MissionAPI"].Stages = stagesController.ProcessRawStages(stages)
 	GG["MissionAPI"].Modules.Stages.SetInitialStage(initialStage)
 	GG["MissionAPI"].Objectives =
@@ -154,15 +167,10 @@ local function loadMission(gameSetup)
 	GG["MissionAPI"].Actions = actionsController.ProcessRawActions(rawActions)
 	GG["MissionAPI"].UnitLoadout = mission.UnitLoadout
 	GG["MissionAPI"].FeatureLoadout = mission.FeatureLoadout
-	GG["MissionAPI"].Cutscenes = mission.Cutscenes or {}
 
-	-- Difficulties tables stay unresolved through validation so every difficulty's value is checked.
-	local difficultyController = GG["MissionAPI"].Modules.Difficulty
-	GG["MissionAPI"].Difficulty = difficultyController.FromName(gameSetup.difficulty)
 	difficultyController.ResolveTriggers(GG["MissionAPI"].Triggers)
 	difficultyController.ResolveActions(GG["MissionAPI"].Actions)
 	difficultyController.ResolveObjectives(GG["MissionAPI"].Objectives)
-	difficultyController.ResolveCutscenes(GG["MissionAPI"].Cutscenes)
 
 	-- TODO: refactor loaders after merging loadouts
 	local parameterProcessing = VFS.Include("luarules/mission_api/parameter_processing.lua")
@@ -226,7 +234,7 @@ function gadget:GamePreload()
 		return
 	end
 
-	GG["MissionAPI"].Modules.Batch.Run(function()
+	GG["MissionAPI"].Modules.Scheduler.HandleEvent(function()
 		local loadoutModule = GG["MissionAPI"].Modules.Loadout
 		loadoutModule.SpawnUnitLoadout(GG["MissionAPI"].UnitLoadout)
 		loadoutModule.SpawnFeatureLoadout(GG["MissionAPI"].FeatureLoadout)
@@ -249,6 +257,7 @@ function gadget:GameFrame(frameNumber)
 	GG["MissionAPI"].Modules.Areas.UpdateReshapes(frameNumber)
 	GG["MissionAPI"].Modules.AreaTracking.UpdateTrackedAreas()
 	GG["MissionAPI"].Modules.Orders.UpdateWaits(frameNumber)
+	GG["MissionAPI"].Modules.Cutscenes.Update(frameNumber)
 	if frameNumber % MARCH_UPDATE_FRAMES == 0 then
 		GG["MissionAPI"].Modules.Marching.UpdateSpeeds()
 	end

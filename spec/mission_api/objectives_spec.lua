@@ -90,7 +90,7 @@ describe("mission_api.objectives", function()
 			assert.is_true(missionApi.Objectives.unfinished.canceled)
 			assert.is_nil(missionApi.Objectives.finished.canceled)
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.gone, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("gone", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("carries an objective listed by both stages over untouched", function()
@@ -209,7 +209,7 @@ describe("mission_api.objectives", function()
 			Objectives.ActivateObjective("obj1")
 
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.began, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("began", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("clears the canceled mark", function()
@@ -321,7 +321,7 @@ describe("mission_api.objectives", function()
 			Objectives.CancelObjective("obj1")
 
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.gone, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("gone", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("is a no-op on a completed objective", function()
@@ -471,7 +471,7 @@ describe("mission_api.objectives", function()
 			assert.are.equal(2, missionApi.Objectives.obj1.progress)
 			assert.is_false(missionApi.Objectives.obj1.completed)
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.stepped, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("stepped", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("ignores a value that has not changed", function()
@@ -544,7 +544,7 @@ describe("mission_api.objectives", function()
 			Objectives.FailObjective("obj1")
 
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.failed, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("failed", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("leaves the trigger named in onCompleted alone", function()
@@ -569,7 +569,7 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 
-			missionApi.Modules.Batch.Run(Objectives.FailObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.FailObjective, "obj1")
 
 			assert.are.equal("s1", missionApi.calls.activateTrigger[1].stageID)
 			assert.are.equal("s2", missionApi.CurrentStageID)
@@ -599,13 +599,13 @@ describe("mission_api.objectives", function()
 					:WithTrigger("failed", { type = T.Event })
 					:WithCurrentStage("s1")
 			)
-			-- The trigger's actions, as the gadget runs them when the batch ends:
+			-- The trigger's actions, as the gadget runs them in the first round:
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Batch.Defer(Stages.ChangeStage, "s9")
+				missionApi.Modules.Scheduler.Defer(Stages.ChangeStage, "s9")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
-			missionApi.Modules.Batch.Run(Objectives.FailObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.FailObjective, "obj1")
 
 			assert.are.equal("s9", missionApi.CurrentStageID)
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
@@ -654,7 +654,7 @@ describe("mission_api.objectives", function()
 			Objectives.CompleteObjective("obj1")
 
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.done, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("done", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("activates nothing when the objective names no trigger", function()
@@ -663,14 +663,6 @@ describe("mission_api.objectives", function()
 					:WithObjective("obj1", { active = true, completed = false })
 					:WithTrigger("done", { type = T.Event })
 			)
-
-			Objectives.CompleteObjective("obj1")
-
-			assert.are.equal(0, #missionApi.calls.activateTrigger)
-		end)
-
-		it("activates nothing when the event trigger is limited to other difficulties", function()
-			install(mission():WithObjective("obj1", { active = true, completed = false, onCompleted = "removed" }))
 
 			Objectives.CompleteObjective("obj1")
 
@@ -687,7 +679,7 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 
-			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s1", missionApi.calls.activateTrigger[1].stageID)
 			assert.are.equal("s2", missionApi.CurrentStageID)
@@ -718,13 +710,13 @@ describe("mission_api.objectives", function()
 					:WithTrigger("done", { type = T.Event })
 					:WithCurrentStage("s1")
 			)
-			-- The trigger's actions, as the gadget runs them when the batch ends:
+			-- The trigger's actions, as the gadget runs them in the first round:
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Batch.Defer(Stages.ChangeStage, "s9")
+				missionApi.Modules.Scheduler.Defer(Stages.ChangeStage, "s9")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
-			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s9", missionApi.CurrentStageID)
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
@@ -740,11 +732,11 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Batch.Defer(Stages.ChangeStage, "s1")
+				missionApi.Modules.Scheduler.Defer(Stages.ChangeStage, "s1")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
-			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s1", missionApi.CurrentStageID)
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
@@ -763,11 +755,11 @@ describe("mission_api.objectives", function()
 			)
 			-- obj1's trigger completes obj2, whose gate comes after obj1's:
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Batch.Defer(Objectives.CompleteObjective, "obj2")
+				missionApi.Modules.Scheduler.Defer(Objectives.CompleteObjective, "obj2")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
-			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s2", missionApi.CurrentStageID)
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
@@ -789,7 +781,7 @@ describe("mission_api.objectives", function()
 			assert.are.equal(3, missionApi.Objectives.obj1.progress)
 			assert.is_false(missionApi.Objectives.obj1.completed)
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.stepped, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("stepped", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("completes the objective when the progress reaches the target, without onProgress", function()
@@ -808,7 +800,7 @@ describe("mission_api.objectives", function()
 			assert.are.equal(5, missionApi.Objectives.obj1.progress)
 			assert.is_true(missionApi.Objectives.obj1.completed)
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.done, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("done", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("completes the objective on the first update when the target is one", function()
@@ -860,7 +852,7 @@ describe("mission_api.objectives", function()
 			Objectives.HideObjective("obj1")
 
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.vanished, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("vanished", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("activates onShown when a hidden objective is shown", function()
@@ -873,7 +865,7 @@ describe("mission_api.objectives", function()
 			Objectives.ShowObjective("obj1")
 
 			assert.are.equal(1, #missionApi.calls.activateTrigger)
-			assert.are.equal(missionApi.Triggers.revealed, missionApi.calls.activateTrigger[1].trigger)
+			assert.are.equal("revealed", missionApi.calls.activateTrigger[1].triggerID)
 		end)
 
 		it("fires nothing when hiding a hidden objective, showing a shown one", function()

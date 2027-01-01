@@ -53,6 +53,7 @@ function helper.mockEngineGlobals()
 	-- The named team and alliance of a single player start script.
 	missionAPI.Teams = { player = 0, [0] = "player" }
 	missionAPI.Alliances = { players = 0, [0] = "players" }
+	missionAPI.DummyTeams = {}
 	missionAPI.Variables = {}
 	missionAPI.GameSetupErrors = nil
 	env.Spring.GetAllyTeamList = function()

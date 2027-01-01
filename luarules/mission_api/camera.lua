@@ -3,7 +3,8 @@
 --- The actions send them through api_mission_camera.lua, unsynced, to LuaUI.
 ---
 
-local CAMERA_ACTION_ENDED_PATTERN = "^MissionCameraActionEnded:([1-9]%d*)$"
+local MESSAGE_TYPE = "MissionCameraActionEnded"
+local CAMERA_ACTION_ID_PATTERN = "^[1-9]%d*$"
 
 local cameraActionCount = 0
 local playingCameraActionID ---@type integer?
@@ -118,8 +119,8 @@ local function isCameraActionPlaying()
 end
 
 ---@return integer? cameraActionID `nil` unless a player sent the message
-local function readCameraActionEnded(message, playerID)
-	local cameraActionIDText = message:match(CAMERA_ACTION_ENDED_PATTERN)
+local function readCameraActionEnded(payload, playerID)
+	local cameraActionIDText = payload:match(CAMERA_ACTION_ID_PATTERN)
 	if not cameraActionIDText then
 		return
 	end
@@ -142,6 +143,7 @@ local function cameraActionChanged(callback)
 end
 
 return {
+	MessageType = MESSAGE_TYPE,
 	BuildTarget = buildTarget,
 	BuildKeyframes = buildKeyframes,
 	StartCameraAction = startCameraAction,

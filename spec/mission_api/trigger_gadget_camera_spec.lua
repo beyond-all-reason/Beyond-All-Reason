@@ -1,7 +1,7 @@
 ---
 --- Covers the camera control and camera action events as a mission sees them.
 ---
---- The camera module, batch module, conditions, and trigger gadget are the real files.
+--- The camera module, scheduler, conditions, and trigger gadget are the real files.
 --- Each test plays one mission pattern and asserts the order its triggers activate in.
 ---
 
@@ -13,11 +13,12 @@ local CAMERA_CONDITIONS = { "CameraControlStarted", "CameraControlEnded", "Camer
 
 local gadget ---@type Gadget
 local camera ---@type table
+local luaMsgReceivers ---@type table<string, fun(payload: string, playerID: integer)>
 local activated ---@type string[] the camera conditions whose triggers ran, in order
 local actions ---@type table<string, fun()> what each mission action does, by action ID
 
 local function loadMission()
-	activated, actions = {}, {}
+	luaMsgReceivers, activated, actions = {}, {}, {}
 
 	local env = MissionSpecEnv.new({
 		Spring = {
@@ -37,9 +38,12 @@ local function loadMission()
 			RemoveGadget = function() end,
 			RemoveCallIn = function() end,
 			UpdateCallIn = function() end,
+			RegisterLuaMsg = function(_, messageType, onMessage)
+				luaMsgReceivers[messageType] = onMessage
+			end,
 		},
 		includes = {
-			["luarules/mission_api/actions_dispatcher.lua"] = {
+			["luarules/mission_api/action_invoker.lua"] = {
 				Invoke = function(actionID)
 					actions[actionID]()
 				end,
@@ -58,10 +62,11 @@ local function loadMission()
 
 	local modules = MissionSpecEnv.registerModules(env)
 	modules.AreaTracking = { TrackUnitsInArea = function() end }
-	modules.Stages = { GetCurrentStageID = function() end }
+	modules.Stages = { GetCurrentStageID = function() end, StageChanged = function() end }
 	modules.Tracking = {}
 	modules.Camera = camera
-	modules.Cutscenes = { CutsceneChanged = function() end }
+	modules.Cutscenes = { CutsceneChanged = function() end, CutsceneTicked = function() end }
+	modules.CameraAreas = MissionSpecEnv.include(env, "luarules/mission_api/camera_areas.lua")
 
 	local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
 	local definitions = conditionsLoader.LoadConditionDefinitions()
@@ -88,10 +93,10 @@ local function loadMission()
 	gadget:Initialize()
 end
 
----Runs a step as the action of a trigger, which is the batch every mission action runs in.
+---Runs a step as the action of a trigger, so it runs in a round as every mission action does.
 local function runMissionAction(step)
 	actions.mission = step
-	GG["MissionAPI"].ActivateTrigger(GG["MissionAPI"].Triggers.mission)
+	GG["MissionAPI"].ActivateTrigger("mission")
 end
 
 ---@return integer cameraActionID
@@ -105,7 +110,7 @@ end
 
 ---The message a player's camera widget sends when the action is over.
 local function endCameraAction(cameraActionID, playerID)
-	return gadget:RecvLuaMsg("MissionCameraActionEnded:" .. cameraActionID, playerID or PLAYER_ID)
+	luaMsgReceivers.MissionCameraActionEnded(tostring(cameraActionID), playerID or PLAYER_ID)
 end
 
 ---Makes the mission react to the next activation of a camera condition, once.
@@ -227,7 +232,7 @@ describe("mission_api trigger gadget camera events", function()
 		playCameraAction()
 		activated = {}
 		for _, text in ipairs({ "1.0", "01", "0x1", " 1", "1 ", "1:1", "" }) do
-			gadget:RecvLuaMsg("MissionCameraActionEnded:" .. text, PLAYER_ID)
+			luaMsgReceivers.MissionCameraActionEnded(text, PLAYER_ID)
 		end
 
 		assert.are.same({}, activated)

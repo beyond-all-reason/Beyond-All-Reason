@@ -18,8 +18,8 @@ return {
 	},
 	callins = {
 		-- This additional `captured` argument is synthesized via the dispatch:
-		UnitTaken = function(trigger, triggerID, context, unitID, unitDefID, oldTeam, newTeam, captured)
-			local parameters = trigger.parameters
+		UnitTaken = function(condition, context, unitID, unitDefID, oldTeam, newTeam, captured)
+			local parameters = condition.parameters
 			-- By default, mission actions are ignored, so `nil` must compare as `true`:
 			if parameters.ignoreMissionActions ~= false and GG['MissionAPI'].transferringUnits then
 				return
@@ -41,7 +41,7 @@ return {
 			if parameters.newTeamName and parameters.newTeamName ~= newTeam then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

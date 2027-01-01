@@ -63,6 +63,9 @@ local spGetCameraDirection = Spring.GetCameraDirection
 local spIsGUIHidden = Spring.IsGUIHidden
 local spGetUnitTransporter = Spring.GetUnitTransporter
 
+-- older engines count the self-destruct time in half seconds
+local selfDUnitsPerSecond = Engine.FeatureSupport.selfDTimeInSeconds and 1 or 2
+
 local myPlayerID = spGetMyPlayerID()
 local spec, fullView = spGetSpectatingState()
 
@@ -226,7 +229,8 @@ function widget:DrawWorld()
 			local transporterID = spGetUnitTransporter(unitID)
 			if transporterID == nil or not isTransportDef[spGetUnitDefID(transporterID)] then
 				unitScale = unitConf[unitDefID]
-				countdown = math.ceil(selfDTime / 2)
+				-- the margin keeps float rounding from showing 6 for the first frame of a 5 second countdown
+				countdown = math.ceil(selfDTime / selfDUnitsPerSecond - 0.01)
 				if not drawLists[countdown] then
 					drawLists[countdown] = gl.CreateList(DrawIcon, countdown)
 				end
@@ -258,15 +262,11 @@ function widget:DrawWorld()
 	glDepthTest(true)
 end
 
-local ignoreQueueCmds = {
-	[CMD.INSERT] = true,
-	[CMD.REMOVE] = true,
-	[CMD.WAIT] = true,
-	[CMD.FIRE_STATE] = true,
-	[CMD.MOVE_STATE] = true,
-	[CMD.REPEAT] = true,
-	[CMD.ONOFF] = true,
-}
+local ignoreQueueCmds = require("common/stateCommandIDs")
+ignoreQueueCmds[CMD.INSERT] = true
+ignoreQueueCmds[CMD.REMOVE] = true
+ignoreQueueCmds[CMD.WAIT] = true
+ignoreQueueCmds[CMD.STOCKPILE] = true
 
 function widget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpts, cmdTag, playerID, fromSynced, fromLua)
 	if cmdID ~= CMD_SELFD then

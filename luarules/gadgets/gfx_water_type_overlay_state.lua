@@ -207,6 +207,60 @@ local function damageCheck(cfg, waterLevel)
 end
 
 ------------------------------------------------------------------------
+-- Message from widget
+------------------------------------------------------------------------
+-- Prefix embedded in messages sent by an authorised editor session.
+local CHEAT_SIG = "$c$"
+
+-- Spring.IsReplay is a LuaUnsyncedRead call and cannot be used here.
+-- Demos replay the /cheat chat command, so cheat state is reproduced during
+-- playback anyway; what the certification is really for is map-editor sessions,
+-- where /cheat is a toggle that competing widgets can flip off mid-stream.
+-- The mapeditor modoption is synced from the start script and cannot be forged.
+local MAP_EDITOR_SESSION = false
+do
+	local mapEditorOpt = (Spring.GetModOptions() or {}).mapeditor
+	MAP_EDITOR_SESSION = mapEditorOpt == true or mapEditorOpt == 1 or mapEditorOpt == "1"
+end
+
+local function applyOverlayMessage(payload)
+	if payload == "deactivate" then
+		GG.WaterTypeOverlay.deactivate()
+		return
+	end
+
+	local typeName = payload:match("^activate:(%a+)$")
+	if typeName then
+		GG.WaterTypeOverlay.activate(typeName)
+		return
+	end
+
+	local levelStr = payload:match("^level:(.+)$")
+	if levelStr then
+		local level = tonumber(levelStr)
+		if level then
+			targetLevel = level
+		end
+	end
+end
+
+-- Auth gate: require live cheat, or a $c$-certified message inside a
+-- map-editor session. Without this any modified client could send this
+-- message in a live no-cheat match and flip the map into lava/acid mode,
+-- applying map-wide Gaia damage to every unit and feature.
+local function onOverlayMessage(payload)
+	if Spring.IsCheatingEnabled() then
+		applyOverlayMessage(payload)
+	end
+end
+
+local function onCertifiedOverlayMessage(payload)
+	if Spring.IsCheatingEnabled() or MAP_EDITOR_SESSION then
+		applyOverlayMessage(payload)
+	end
+end
+
+------------------------------------------------------------------------
 -- GG API
 ------------------------------------------------------------------------
 function gadget:Initialize()
@@ -258,6 +312,9 @@ function gadget:Initialize()
 			activeType = nil
 		end,
 	}
+
+	gadgetHandler:RegisterLuaMsg("wateroverlay", onOverlayMessage)
+	gadgetHandler:RegisterLuaMsg(CHEAT_SIG .. "wateroverlay", onCertifiedOverlayMessage)
 end
 
 ------------------------------------------------------------------------
@@ -294,69 +351,6 @@ function gadget:GameFrame(f)
 		elseif next(affectedUnits) then
 			restoreAllUnits()
 		end
-	end
-end
-
-------------------------------------------------------------------------
--- Message from widget
-------------------------------------------------------------------------
--- Prefix embedded in messages sent by an authorised editor session.
-local CHEAT_SIG = "$c$"
-
--- Spring.IsReplay is a LuaUnsyncedRead call and is nil here, so the old
--- "certified and Spring.IsReplay()" fallback raised a Lua error on any certified
--- packet that arrived with live cheat off. Demos replay the /cheat chat command,
--- so cheat state is reproduced during playback anyway; what the certification is
--- really for is map-editor sessions, where /cheat is a toggle that competing
--- widgets can flip off mid-stream. The mapeditor modoption is synced from the
--- start script and cannot be forged by a client.
-local MAP_EDITOR_SESSION = false
-do
-	local mapEditorOpt = (Spring.GetModOptions() or {}).mapeditor
-	MAP_EDITOR_SESSION = mapEditorOpt == true or mapEditorOpt == 1 or mapEditorOpt == "1"
-end
-
----@return boolean?
-function gadget:RecvLuaMsg(msg, playerID)
-	if type(msg) ~= "string" then
-		return
-	end
-
-	local certified = msg:sub(1, #CHEAT_SIG) == CHEAT_SIG
-	local cleanMsg = certified and msg:sub(#CHEAT_SIG + 1) or msg
-
-	-- Only react to water-overlay commands; ignore all other LuaRules traffic
-	-- so the auth check below never runs on unrelated messages.
-	if cleanMsg:sub(1, 13) ~= "wateroverlay:" then
-		return
-	end
-
-	-- Auth gate: require live cheat, or a $c$-certified message inside a
-	-- map-editor session. Without this any modified client could send this
-	-- message in a live no-cheat match and flip the map into lava/acid mode,
-	-- applying map-wide Gaia damage to every unit and feature.
-	if not (Spring.IsCheatingEnabled() or (certified and MAP_EDITOR_SESSION)) then
-		return
-	end
-
-	if cleanMsg == "wateroverlay:deactivate" then
-		GG.WaterTypeOverlay.deactivate()
-		return true
-	end
-
-	local typeName = cleanMsg:match("^wateroverlay:activate:(%a+)$")
-	if typeName then
-		GG.WaterTypeOverlay.activate(typeName)
-		return true
-	end
-
-	local levelStr = cleanMsg:match("^wateroverlay:level:(.+)$")
-	if levelStr then
-		local level = tonumber(levelStr)
-		if level then
-			targetLevel = level
-		end
-		return true
 	end
 end
 

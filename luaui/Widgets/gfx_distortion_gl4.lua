@@ -18,6 +18,7 @@ end
 local mathMax = math.max
 local mathFloor = math.floor
 local mathCeil = math.ceil
+local mathSqrt = math.sqrt
 local stringFormat = string.format
 local pairs = pairs
 local ipairs = ipairs
@@ -35,6 +36,7 @@ local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
 local spIsUnitAllied = Spring.IsUnitAllied
 local spGetUnitPieceMap = Spring.GetUnitPieceMap
 local spGetUnitHeight = Spring.GetUnitHeight
+local spGetUnitRadius = Spring.GetUnitRadius
 local spGetUnitLosState = Spring.GetUnitLosState
 local spGetFeatureDefID = Spring.GetFeatureDefID
 local spGetFeaturePosition = Spring.GetFeaturePosition
@@ -146,7 +148,6 @@ local shaderConfig = {
 	USEQUATERNIONS = Engine.FeatureSupport.transformsInGL4 and "1" or "0",
 }
 
-local radiusMultiplier = 1.0
 local intensityMultiplier = 1.0
 
 -- the 3d noise texture used for this shader
@@ -278,6 +279,7 @@ local gameFrame = 0
 
 local trackedProjectiles = {} -- used or finding out which projectiles can be culled {projectileID = updateFrame, ...}
 local trackedProjectileTypes = {} -- we have to track the types [point, distortion, cone] of projectile distortions for efficient updates
+local culledProjectiles = {} -- tracked ones whose distortion was out of view so far, tested again until it is added {projectileID = radius to test, ...}
 local lastGameFrame = -2
 
 local LuaShader = gl.LuaShader
@@ -305,8 +307,6 @@ local distortionShaderSourceCache = {
 		--fadeDistance = 3000,
 		attachedtounitID = 0,
 		windXZ = { 0, 0 },
-		radiusMultiplier = 1.0,
-		intensityMultiplier = 1.0,
 	},
 }
 
@@ -336,7 +336,7 @@ local screenDistortionShaderSourceCache = {
 		distortionTexture = 1,
 	},
 	uniformFloat = {
-		distortionStrength = 1.0,
+		distortionOverallStrength = 1.0,
 	},
 }
 
@@ -674,12 +674,12 @@ local function AddStaticDistortionsForUnit(unitID, unitDefID, noUpload, reason)
 			unitDefDistortion.initComplete = true
 		end
 		for distortionname, distortionParams in pairs(unitDefDistortion) do
-			if distortionname ~= "initComplete" then
+			if
+				distortionname ~= "initComplete"
+				and (spec or distortionParams.alliedOnly ~= true or spIsUnitAllied(unitID) ~= false)
+			then
 				local targetVBO = unitDistortionVBOMap[distortionParams.distortionType]
 
-				if (not spec) and distortionParams.alliedOnly == true and spIsUnitAllied(unitID) == false then
-					return
-				end
 				AddDistortion(
 					stringFormat("%d%s", unitID, distortionname),
 					unitID,
@@ -883,6 +883,16 @@ function widget:BarrelfireBatch(barrelfires, count)
 	vbo.dirty = wasDirty
 end
 
+-- an effect lasting longer than this is added off screen too, the camera can reach the unit before it ends
+local LONG_EFFECT_FRAMES = 60
+
+local function isEventDistortionInView(unitID, distortionTable)
+	local px, py, pz = spGetUnitPosition(unitID)
+	-- the distortion starts anywhere on the unit, so its reach comes on top of the unit's size
+	return px ~= nil
+		and spIsSphereInView(px, py, pz, distortionTable.distortionParamTable[4] + (spGetUnitRadius(unitID) or 0))
+end
+
 local function UnitScriptDistortion(unitID, unitDefID, distortionIndex, param)
 	--spEcho("UnitSCriptDistortion", unitID, unitDefID, distortionIndex, param, visibleUnits[unitID] )
 	if
@@ -893,17 +903,18 @@ local function UnitScriptDistortion(unitID, unitDefID, distortionIndex, param)
 		and unitEventDistortions.UnitScriptDistortions[unitDefID][distortionIndex]
 	then
 		local distortionTable = unitEventDistortions.UnitScriptDistortions[unitDefID][distortionIndex]
-		if not distortionTable.alwaysVisible then
-			local px, py, pz = spGetUnitPosition(unitID)
-			if px == nil or spIsSphereInView(px, py, pz, distortionTable[4]) == false then
-				return
-			end
+		if not InitializeDistortion(distortionTable, unitID) then
+			return
+		end
+		if
+			not distortionTable.alwaysVisible
+			and distortionTable.distortionParamTable[18] <= LONG_EFFECT_FRAMES
+			and not isEventDistortionInView(unitID, distortionTable)
+		then
+			return
 		end
 		if (not spec) and distortionTable.alliedOnly == true and spIsUnitAllied(unitID) == false then
 			return
-		end
-		if distortionTable.initComplete == nil then
-			InitializeDistortion(distortionTable, unitID)
 		end
 		local instanceID =
 			stringFormat("%d_%s_UnitScriptDistortion%d_%s", unitID, unitName[unitDefID], distortionIndex, param)
@@ -1032,24 +1043,14 @@ local function eventDistortionSpawner(eventName, unitID, unitDefID, teamID)
 			local distortionList = unitEventDistortions[eventName][unitDefID] or unitEventDistortions[eventName].default
 			if distortionList then
 				for distortionname, distortionTable in pairs(distortionList) do
-					local visible = distortionTable.alwaysVisible
 					local px, py, pz = spGetUnitPosition(unitID)
-					if not visible then
-						if px and spIsSphereInView(px, py, pz, distortionTable[4]) then
-							visible = true
-						end
-					end
+					-- bail if unable to initialize distortion
+					local visible = InitializeDistortion(distortionTable, unitID)
+						and (distortionTable.alwaysVisible or isEventDistortionInView(unitID, distortionTable))
 
 					-- bail if only for allies
 					if (not spec) and distortionTable.alliedOnly == true and spIsUnitAllied(unitID) == false then
 						visible = false
-					end
-
-					-- bail if unable to initialize distortion
-					if not distortionTable.initComplete then
-						if not InitializeDistortion(distortionTable, unitID) then
-							visible = false
-						end
 					end
 
 					-- bail if invalid unitID wants a unit-attached distortion
@@ -1214,10 +1215,6 @@ end
 -- on the entire map regardless of camera view.
 local viewRectFrame = -1
 local viewRectMinX, viewRectMinZ, viewRectMaxX, viewRectMaxZ = 0, 0, mapSizeX, mapSizeZ
--- Previous view rect; used to detect camera movement so we can skip the entire
--- projectile update while paused with a static camera.
-local lastViewRectMinX, lastViewRectMinZ = -1, -1
-local lastViewRectMaxX, lastViewRectMaxZ = -1, -1
 local VIEW_RECT_PAD = 1500 -- padding for projectile arcs / effect radius slop
 local viewRectCornersX = { 0, 0, 0, 0 }
 local viewRectCornersY = { 0, 0, 0, 0 }
@@ -1226,10 +1223,12 @@ local viewRectCornersY = { 0, 0, 0, 0 }
 local lastCamPx, lastCamPy, lastCamPz = nil, nil, nil
 local lastCamDx, lastCamDy, lastCamDz = nil, nil, nil
 
+-- Returns whether the camera moved: the rect is clamped to the map, so it can stay
+-- the same while the view changes.
 local function updateViewGroundRect()
 	local drawFrame = Spring.GetDrawFrame and Spring.GetDrawFrame() or 0
 	if drawFrame == viewRectFrame then
-		return
+		return false
 	end
 	viewRectFrame = drawFrame
 
@@ -1245,7 +1244,7 @@ local function updateViewGroundRect()
 		and cdy == lastCamDy
 		and cdz == lastCamDz
 	then
-		return
+		return false
 	end
 	lastCamPx, lastCamPy, lastCamPz = cpx, cpy, cpz
 	lastCamDx, lastCamDy, lastCamDz = cdx, cdy, cdz
@@ -1282,7 +1281,7 @@ local function updateViewGroundRect()
 		-- Degenerate view (e.g. looking straight at the sky): fall back to whole map.
 		viewRectMinX, viewRectMinZ = 0, 0
 		viewRectMaxX, viewRectMaxZ = mapSizeX, mapSizeZ
-		return
+		return true
 	end
 	-- Also include camera position so projectiles next to/behind the camera
 	-- still get picked up if they're within the padded range.
@@ -1317,6 +1316,7 @@ local function updateViewGroundRect()
 		maxZ = mapSizeZ
 	end
 	viewRectMinX, viewRectMinZ, viewRectMaxX, viewRectMaxZ = minX, minZ, maxX, maxZ
+	return true
 end
 
 local function updateProjectileDistortions(newgameframe)
@@ -1324,22 +1324,16 @@ local function updateProjectileDistortions(newgameframe)
 	-- (spGetVisibleProjectiles misses them). Restrict the rectangle to the
 	-- camera-visible ground footprint (with padding) instead of the whole map,
 	-- so off-screen projectiles don't pay CPU+VBO cost every frame.
-	updateViewGroundRect()
+	local viewMoved = updateViewGroundRect()
 
 	local gf = spGetGameFrame()
 	local newgameframe = (gf ~= lastGameFrame)
 	-- Skip entirely if neither the game frame advanced nor the view changed:
 	-- projectiles haven't moved, no new ones can spawn, and the visible set
 	-- can't have changed. This is the dominant cost while paused.
-	local viewRectChanged = viewRectMinX ~= lastViewRectMinX
-		or viewRectMaxX ~= lastViewRectMaxX
-		or viewRectMinZ ~= lastViewRectMinZ
-		or viewRectMaxZ ~= lastViewRectMaxZ
-	if (not newgameframe) and not viewRectChanged then
+	if (not newgameframe) and not viewMoved then
 		return
 	end
-	lastViewRectMinX, lastViewRectMinZ = viewRectMinX, viewRectMinZ
-	lastViewRectMaxX, lastViewRectMaxZ = viewRectMaxX, viewRectMaxZ
 
 	local nowprojectiles =
 		spGetProjectilesInRectangle(viewRectMinX, viewRectMinZ, viewRectMaxX, viewRectMaxZ, false, true)
@@ -1355,7 +1349,8 @@ local function updateProjectileDistortions(newgameframe)
 	for i = 1, nowprojectilesLen do
 		local projectileID = nowprojectiles[i]
 		local trackedProjectile = trackedProjectiles[projectileID]
-		if trackedProjectile then
+		local culledRadius = trackedProjectile and culledProjectiles[projectileID]
+		if trackedProjectile and not culledRadius then
 			-- Already tracked: only do per-frame work on real game frames,
 			-- and only for movable types (beams have fixed endpoints; 'none'
 			-- means the projectile had no distortion to add in the first place).
@@ -1386,10 +1381,13 @@ local function updateProjectileDistortions(newgameframe)
 			-- When !newgameframe, the cleanup loop doesn't run, so no need
 			-- to touch trackedProjectiles[id] at all.
 		else
-			-- Untracked: need position for the add branch.
+			-- Untracked, or culled so far: need position for the add branch.
 			local px, py, pz = spGetProjectilePosition(projectileID)
-			if px then
+			if px and culledRadius and not spIsSphereInView(px, py, pz, culledRadius) then
+				trackedProjectiles[projectileID] = gameFrame -- still out of view
+			elseif px then
 				local distortionType = "none" -- 'none' = saw the projectile but added nothing
+				local newCulledRadius
 				local weapon, piece = spGetProjectileType(projectileID)
 				if piece then
 					-- Frustum-cull gibs whose effect sphere is outside the
@@ -1403,6 +1401,8 @@ local function updateProjectileDistortions(newgameframe)
 						gib[3] = pz
 						AddDistortion(projectileID, nil, nil, projectilePointDistortionVBO, gib, noUpload)
 						distortionType = "point"
+					else
+						newCulledRadius = gib[4]
 					end
 				else
 					local weaponDefID = spGetProjectileDefID(projectileID)
@@ -1454,6 +1454,11 @@ local function updateProjectileDistortions(newgameframe)
 								noUpload
 							)
 							distortionType = thisType
+						elseif thisType == "beam" and dx then
+							-- a sphere around the start that reaches past the end of the beam
+							newCulledRadius = cullRadius + mathSqrt(dx * dx + dy * dy + dz * dz)
+						else
+							newCulledRadius = cullRadius
 						end
 						--AddDistortion(projectileID, nil, nil, projectilePointDistortionVBO, distortionParamTable)
 					end
@@ -1464,6 +1469,7 @@ local function updateProjectileDistortions(newgameframe)
 				end
 				trackedProjectileTypes[projectileID] = distortionType
 				trackedProjectiles[projectileID] = gameFrame
+				culledProjectiles[projectileID] = newCulledRadius
 			end
 		end
 	end
@@ -1489,6 +1495,7 @@ local function updateProjectileDistortions(newgameframe)
 					end
 				end
 				trackedProjectileTypes[projectileID] = nil
+				culledProjectiles[projectileID] = nil
 			end
 		end
 	end -- newgameframe guard
@@ -1568,8 +1575,6 @@ local function DrawDistortionFunction2() -- For render-to-texture
 	glTexture(2, noisetex3dcube)
 
 	deferredDistortionShader:Activate()
-	deferredDistortionShader:SetUniformFloat("intensityMultiplier", intensityMultiplier)
-	deferredDistortionShader:SetUniformFloat("radiusMultiplier", radiusMultiplier)
 	deferredDistortionShader:SetUniformFloat("windXZ", windX, windZ)
 
 	-- Fixed worldpos distortions, cursors, projectiles, world distortions
@@ -1682,6 +1687,7 @@ function widget:DrawWorld() -- We are drawing in world space, probably a bad ide
 	glTexture(1, DistortionTexture)
 	screenDistortionShader:Activate()
 	screenDistortionShader:SetUniformFloat("inverseScreenResolution", invVsx, invVsy)
+	screenDistortionShader:SetUniformFloat("distortionOverallStrength", intensityMultiplier)
 	fullScreenQuadVAO:DrawArrays(GL.TRIANGLES)
 	screenDistortionShader:Deactivate()
 	glTexture(0, false)
@@ -1755,8 +1761,6 @@ function widget:Initialize()
 		return
 	end
 
-	local success, mapinfo = pcall(VFS.Include, "mapinfo.lua") -- load mapinfo.lua confs
-
 	if WG.unittrackerapi and WG.unittrackerapi.visibleUnits then
 		widget:VisibleUnitsChanged(WG.unittrackerapi.visibleUnits, nil)
 	end
@@ -1773,9 +1777,7 @@ function widget:Initialize()
 	WG.distortionsgl4.IntensityMultiplier = function(value)
 		intensityMultiplier = value
 	end
-	WG.distortionsgl4.RadiusMultiplier = function(value)
-		radiusMultiplier = value
-	end
+	WG.distortionsgl4.RadiusMultiplier = function() end -- never had an effect, kept for user widgets
 
 	widgetHandler:RegisterGlobal("AddDistortion", WG.distortionsgl4.AddDistortion)
 	widgetHandler:RegisterGlobal("RemoveDistortion", WG.distortionsgl4.RemoveDistortion)
@@ -1790,7 +1792,6 @@ end
 function widget:GetConfigData(_) -- Called by RemoveWidget
 	local savedTable = {
 		intensityMultiplier = intensityMultiplier,
-		radiusMultiplier = radiusMultiplier,
 	}
 	return savedTable
 end
@@ -1798,8 +1799,5 @@ end
 function widget:SetConfigData(data) -- Called on load (and config change), just before Initialize!
 	if data.intensityMultiplier ~= nil then
 		intensityMultiplier = data.intensityMultiplier
-	end
-	if data.radiusMultiplier ~= nil then
-		radiusMultiplier = data.radiusMultiplier
 	end
 end

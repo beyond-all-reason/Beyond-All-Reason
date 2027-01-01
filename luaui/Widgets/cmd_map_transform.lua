@@ -61,6 +61,7 @@ local glBlending = gl.Blending
 local glCulling = gl.Culling
 
 local MapTransform = VFS.Include("luaui/Include/map_transform.lua")
+local MapExport = VFS.Include("common/map_export.lua")
 
 local PROJECTS_DIR = "MapProjects/"
 -- Both live under one folder so a single delete cleans up, and the folder is
@@ -160,93 +161,16 @@ local function wipeDir(dir)
 end
 
 local function readLuaFile(path)
-	local raw = readFileBytes(path)
-	if not raw or raw == "" then
-		return nil, "empty"
-	end
-	raw = raw:gsub("^\239\187\191", "") -- a BOM would kill the 5.1 lexer
-	local chunk = loadstring(raw)
-	if not chunk then
-		return nil, "parse failed"
-	end
-	local ok, t = pcall(chunk)
-	if not ok or type(t) ~= "table" then
-		return nil, "not a table"
-	end
-	return t
+	return MapExport.loadTable(readFileBytes(path), "@" .. path)
 end
 
 ----------------------------------------------------------------
--- Generic Lua table serialization
---
 -- Every section file is a plain `return <table>`, so it can be walked without
--- knowing its format. The staging copy is thrown away after the load and the next
--- FILE > Save uses each tool's own writer, so only parseability matters here, not
--- the byte-stable output the real project files keep for git.
+-- knowing its format.
 ----------------------------------------------------------------
-
-local function fmtNumber(v)
-	if v ~= v or v == math.huge or v == -math.huge then
-		return "0"
-	end
-	if v == math.floor(v) and math.abs(v) < 1e15 then
-		return string.format("%d", v)
-	end
-	return string.format("%.4f", v)
-end
-
--- One recursive function rather than a mutually recursive pair: a forward
--- declaration would read as possibly-nil at every call site.
-local function serializeValue(v, indent, out)
-	local tv = type(v)
-	if tv == "string" then
-		out[#out + 1] = string.format("%q", v)
-		return
-	elseif tv == "number" then
-		out[#out + 1] = fmtNumber(v)
-		return
-	elseif tv == "boolean" then
-		out[#out + 1] = v and "true" or "false"
-		return
-	elseif tv ~= "table" then
-		out[#out + 1] = "nil"
-		return
-	end
-	local pad = string.rep("\t", indent)
-	out[#out + 1] = "{\n"
-	local n = 0
-	for i, item in ipairs(v) do
-		out[#out + 1] = pad .. "\t"
-		serializeValue(item, indent + 1, out)
-		out[#out + 1] = ",\n"
-		n = i
-	end
-	local keys = {}
-	for k in pairs(v) do
-		if not (type(k) == "number" and k >= 1 and k <= n and k == math.floor(k)) then
-			keys[#keys + 1] = k
-		end
-	end
-	table.sort(keys, function(a, b)
-		return tostring(a) < tostring(b)
-	end)
-	for _, k in ipairs(keys) do
-		if type(k) == "string" then
-			out[#out + 1] = pad .. "\t" .. k .. " = "
-		else
-			out[#out + 1] = pad .. "\t[" .. fmtNumber(k) .. "] = "
-		end
-		serializeValue(v[k], indent + 1, out)
-		out[#out + 1] = ",\n"
-	end
-	out[#out + 1] = pad .. "}"
-end
 
 local function writeLuaFile(path, t)
-	local out = { "return " }
-	serializeValue(t, 0, out)
-	out[#out + 1] = "\n"
-	return writeFileBytes(path, table.concat(out))
+	return writeFileBytes(path, "return " .. MapExport.serialize(t) .. "\n")
 end
 
 ----------------------------------------------------------------
@@ -425,18 +349,11 @@ end
 -- Shallow copy: records are flat field tables, except for the start box anchor
 -- list, which is copied element by element.
 local function copyRecord(rec, subKey)
-	local out = {}
-	for k, v in pairs(rec) do
-		out[k] = v
-	end
+	local out = table.shallowCopy(rec)
 	if subKey and type(rec[subKey]) == "table" then
 		local anchors = {}
 		for i, a in ipairs(rec[subKey]) do
-			local one = {}
-			for k, v in pairs(a) do
-				one[k] = v
-			end
-			anchors[i] = one
+			anchors[i] = table.shallowCopy(a)
 		end
 		out[subKey] = anchors
 	end
