@@ -210,6 +210,12 @@ return function(ai)
 		return best, best and factoryKind[best] or "none"
 	end
 
+	-- A team that gets to T2 alone takes no part in the plan of its side. Round 6, open: nobody makes such a plan.
+	---@return SimpleAIAdvancedPlan?
+	local function PlanOf(teamID)
+		return ai.soloPlans[teamID] or advancedPlans[allyTeamOf[teamID]]
+	end
+
 	local function EndPlan(allyTeamID, frames)
 		advancedPlans[allyTeamID], lookAt[allyTeamID] = nil, ai.slotFrame + frames
 	end
@@ -416,11 +422,11 @@ return function(ai)
 		elseif plan then
 			plan.makerOf[teamID] = nil
 		end
-		kept[teamID], upgrades[teamID] = nil, nil
+		kept[teamID], upgrades[teamID], ai.soloPlans[teamID] = nil, nil, nil
 	end
 
 	function ai.AdvancedTeamOf(teamID)
-		local plan = advancedPlans[allyTeamOf[teamID]]
+		local plan = PlanOf(teamID)
 		if plan then
 			local makerID = plan.makerOf[teamID]
 			return makerID, plan.kindOf[makerID]
@@ -428,7 +434,7 @@ return function(ai)
 	end
 
 	function ai.SavesForAdvanced(teamID)
-		local plan = advancedPlans[allyTeamOf[teamID]]
+		local plan = PlanOf(teamID)
 		if not plan or not plan.saves[teamID] or HasBaseAlarm(teamID) then
 			return false
 		end
@@ -592,4 +598,6 @@ return function(ai)
 		giftWalks[unitID] = { receiverID = receiverID, x = base.x, z = base.z, ends = ai.slotFrame + WALK.FRAMES }
 		return GoOn(unitID, true)
 	end
+
+	ai.AdvancedFactoryFor = AdvancedFactoryFor
 end

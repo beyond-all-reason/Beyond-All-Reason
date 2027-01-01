@@ -1,6 +1,6 @@
--- luarules/simpleai/army.lua: how the members of a wave stay together, march in lines at one pace, attack from the weaker
--- side and join each other, and what stays behind them. army_spec.lua has the rest. Each rule is off unless a case has its
--- dial.
+-- luarules/simpleai/army.lua and waves.lua: how the members of a wave stay together, march in lines at one pace, attack from
+-- the weaker side and join each other, and what stays behind them. army_spec.lua has the rest. Each rule is off unless a case
+-- has its dial.
 -- targets.lua knows one target. Units go nowhere by themselves.
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
@@ -39,7 +39,6 @@ describe("SimpleAI's squads", function()
 		route = 0,
 		fallback = 0,
 		guard = 0,
-		holdMend = 0,
 		retreat = 0,
 		scout = math.huge,
 		escorts = 0,

@@ -85,6 +85,38 @@ describe("The free places of SimpleAI's spec world", function()
 		assert.is_false(Spring.TestMoveOrder(TANK, 1000, 0, 4096))
 	end)
 
+	it("stop each kind of movement at its depth, and all but aircraft at a cliff", function()
+		-- 50 above the sea, then 10, 25 and 60 below it, each 1000 wide
+		local heights = { [0] = 50, -10, -25, -60 }
+		local Spring = SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = "" },
+			unitDefs = SimpleAISupport.SEA_DEFS,
+			cliffs = { { 0, 2000, 8192, 2100 } },
+			groundHeight = function(x)
+				return heights[math.min(math.floor(x / 1000), 3)]
+			end,
+		}).env.Spring
+		for unitDefID, expected in pairs({
+			[TANK] = { true, true, false, false },
+			[SimpleAISupport.HOVER_CONSTRUCTOR] = { true, true, true, true },
+			[SimpleAISupport.SHIP_CONSTRUCTOR] = { false, false, true, true },
+		}) do
+			local stands = {}
+			for i = 1, 4 do
+				stands[i] = Spring.TestMoveOrder(unitDefID, i * 1000 - 500, 0, 1000, 0, 0, 0, true, false)
+				assert.is_false(Spring.TestMoveOrder(unitDefID, i * 1000 - 500, 0, 2050, 0, 0, 0, true, false))
+			end
+			assert.are.same(expected, stands, unitDefID)
+		end
+	end)
+
+	it("are not asked for inside of Look, where the engine knows only what is in sight", function()
+		local Spring = newGame()
+		assert.has_error(function()
+			Spring.CallAsTeam(0, Spring.TestMoveOrder, TANK, 500, 50, 1000)
+		end)
+	end)
+
 	it("tell the facing of a building in sight only", function()
 		local Spring, game = newGame({
 			units = {
@@ -314,6 +346,73 @@ describe("The units of SimpleAI's spec world", function()
 		assert.are.same({ 4, 10 }, { game.env.Game.windMin, game.env.Game.windMax })
 	end)
 
+	it("move by themselves when the spec says how, also away from their goal at first", function()
+		local unit = { defID = TANK, team = 0, x = 1000, z = 1000 }
+		game.units[40] = unit
+		game.moves[40] = SimpleAISupport.along({ { x = 1000, z = 2000 }, { x = 3000, z = 2000 } }, 300)
+		local function runTo(last, x, z)
+			game.run(game.frame + 1, last)
+			assert.is_near(x, unit.x, 0.01)
+			assert.is_near(z, unit.z, 0.01)
+		end
+		game.run(0, 0)
+		unit.x, unit.z = 1000, 1000
+		runTo(50, 1000, 1500)
+		runTo(200, 2000, 2000)
+		runTo(400, 3000, 2000)
+
+		game.moves[40] = SimpleAISupport.wiggle(3000, 2000, 100, 60)
+		local least, most = unit.x, unit.x
+		for frame = 401, 600 do
+			game.run(frame, frame)
+			least, most = math.min(least, unit.x), math.max(most, unit.x)
+		end
+		assert.is_near(2900, least, 0.01)
+		assert.is_near(3100, most, 0.01)
+		assert.are.equal(2000, unit.z)
+		game.moves[40] = nil
+		local x = unit.x
+		game.run(601, 610)
+		assert.are.equal(x, unit.x)
+		game.units[40] = nil
+	end)
+
+	it("spend what the spec says, with the converters of their team", function()
+		assert.are.equal(0, (select(5, Spring.GetTeamResources(0, "energy"))))
+		assert.are.equal(0, Spring.GetTeamRulesParam(0, "mmUse"))
+		game.resources[0].energy.expense, game.rulesParams[0].mmUse = 90, 70
+		assert.are.equal(90, (select(5, Spring.GetTeamResources(0, "energy"))))
+		assert.are.equal(70, Spring.GetTeamRulesParam(0, "mmUse"))
+		assert.are.equal(0, Spring.GetTeamRulesParam(1, "mmUse"))
+	end)
+
+	it("go to sea with SEA_DEFS, on the map of seaSetup", function()
+		local setup = SimpleAISupport.seaSetup({ windMax = 10 })
+		local sea = SimpleAISupport.load(setup)
+		local ai, map = assert(sea.ai), sea.env.Spring
+		local kinds = {}
+		for _, name in ipairs({ "CONSTRUCTOR", "HOVER_CONSTRUCTOR", "SHIP_CONSTRUCTOR", "PLANE", "SHIPYARD" }) do
+			kinds[#kinds + 1] = ai.moveKindOf[SimpleAISupport[name]] or "none"
+		end
+		assert.are.same({ "land", "hover", "ship", "air", "none" }, kinds)
+		assert.is_true(ai.isAdvancedFactory[SimpleAISupport.ADVANCED_SHIPYARD])
+		local advanced = SimpleAISupport.ADVANCED_SHIP_CONSTRUCTOR
+		assert.are.equal(advanced, ai.constructorOf[SimpleAISupport.ADVANCED_SHIPYARD])
+		for _, name in ipairs({ "HOVER_CONSTRUCTOR", "SHIP_CONSTRUCTOR" }) do
+			local factories = ai.BuildOptions[SimpleAISupport[name]].factories
+			assert.is_true(table.contains(factories, SimpleAISupport.ADVANCED_SHIPYARD), name)
+		end
+		assert.are.equal(10, sea.env.Game.windMax)
+		-- The land constructor reaches three of the spots, the ship of the second level the other four.
+		local byLand, byShip = 0, 0
+		for _, spot in ipairs(setup.metalSpots) do
+			local land = map.TestMoveOrder(SimpleAISupport.CONSTRUCTOR, spot.x, 0, spot.z, 0, 0, 0, true, false)
+			local ship = map.TestMoveOrder(advanced, spot.x, 0, spot.z, 0, 0, 0, true, false)
+			byLand, byShip = byLand + (land and 1 or 0), byShip + (ship and 1 or 0)
+		end
+		assert.are.same({ 3, 4 }, { byLand, byShip })
+	end)
+
 	it("reach the second level with ADVANCED_DEFS", function()
 		local ai = assert(SimpleAISupport.load({
 			teams = { [0] = "SimpleAI", [1] = "" },
@@ -509,6 +608,19 @@ describe("The allies of SimpleAI's spec world", function()
 		assert.are.equal(0.6, (select(2, Spring.GetUnitIsBeingBuilt(FACTORY_ID))))
 		game.finish(FACTORY_ID)
 		assert.are.same({ false, 1 }, { Spring.GetUnitIsBeingBuilt(FACTORY_ID) })
+	end)
+
+	-- For what the army of an ally holds: read outside of Look, where only units of teams that SimpleAI plays and their
+	-- allies may be read without being in sight.
+	it("show the army of a human, as far as it is not hidden from their side", function()
+		game.units[20] = { defID = TANK, team = HUMAN, x = 3000, z = 1500 }
+		game.units[21] = { defID = TANK, team = ENEMY, x = 3100, z = 1500 }
+		assert.are.same({ FACTORY_ID, 20 }, Spring.GetTeamUnits(HUMAN))
+		assert.are.equal(TANK, Spring.GetUnitDefID(20))
+		assert.are.equal(3000, (Spring.GetUnitPosition(20)))
+		assert.has_error(function()
+			Spring.GetUnitPosition(21)
+		end)
 	end)
 
 	it("have dials of their own and come in the order of the setup", function()

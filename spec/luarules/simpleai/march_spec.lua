@@ -1,4 +1,4 @@
--- luarules/simpleai/army.lua: what a wave does about the enemies that it meets on its way, when it leaves, and where those
+-- luarules/simpleai/waves.lua: what a wave does about the enemies that it meets on its way, when it leaves, and where those
 -- that are beaten gather. squads_spec.lua has the rest of its march. Each rule is off unless a case has its dial.
 -- targets.lua knows one target. Units go nowhere by themselves, and no scan runs: the cases write what the last one saw.
 
@@ -30,7 +30,6 @@ describe("SimpleAI's marches", function()
 		route = 0,
 		fallback = 0,
 		guard = 0,
-		holdMend = 0,
 		retreat = 0,
 		scout = math.huge,
 		escorts = 0,
@@ -438,47 +437,24 @@ describe("SimpleAI's marches", function()
 		end
 	end)
 
-	it("keep their damaged units while they win a fight", function()
+	it("note whether they are in contact, also with enemies whom they cannot get to", function()
 		for name, case in pairs({
-			["a fight they win"] = { strength = 800, stays = true },
-			["a fight they lose"] = { strength = 801 },
+			["enemies in sight"] = { strength = 800, isInContact = true },
+			["ships"] = { strength = 800, z = 4500, isInContact = true },
 			["enemies that are gone"] = { strength = 800, age = 60 },
 			["enemies that are too few"] = { strength = 80 },
-			["without the dial"] = { strength = 800, holdMend = 0 },
 		}) do
-			launch(5, { holdMend = case.holdMend or 1, mend = 0.5, contact = 1 })
-			units[5].health = 40
-			scanAt(100, 3400, case.strength)
-			ai.viewOf[0].scannedAt = 100 + (case.age or 0)
-			turns()
-			assert.are.equal(case.stays or false, ai.inRepair[5] == nil, name)
-			if case.stays then
-				know(3400, Z, { mobile = 0 })
-				turns()
-				assert.is_not_nil(ai.inRepair[5]) -- after the fight it goes
-			end
-		end
-	end)
-
-	it("keep them against enemies whom they cannot get to, but not those that are away from the fight", function()
-		for name, case in pairs({
-			["ships"] = { z = 4500, x = 3000, stays = true },
-			["in the fight"] = { x = 3000, stays = true },
-			["far away"] = { x = 1000 },
-			["far away, without `regroup`"] = { x = 1000, regroup = 0, stays = true },
-		}) do
-			launch(5, { holdMend = 1, mend = 0.5, regroup = case.regroup or 1 }, {
+			launch(5, { leave = 0.1 }, {
 				groundHeight = function(_, z)
 					return z > 4400 and -50 or 50
 				end,
 			})
-			put(case.x, 5, 5)
-			turns(2)
-			units[5].health = 40
 			scanAt(100)
-			know(3200, case.z or Z, { mobile = 500, mobileX = 3200, mobileZ = case.z or Z, mobileAt = 100 })
+			local z = case.z or Z
+			know(3200, z, { mobile = case.strength, mobileX = 3200, mobileZ = z, mobileAt = 100 })
+			ai.viewOf[0].scannedAt = 100 + (case.age or 0)
 			turns()
-			assert.are.equal(case.stays or false, ai.inRepair[5] == nil, name)
+			assert.are.equal(case.isInContact or false, wave().isInContact, name)
 		end
 	end)
 
@@ -826,22 +802,6 @@ describe("SimpleAI's marches", function()
 			units[5] = away
 			assert.is_true(ai.RejoinGroup(5, TANK, front, true))
 			assert.is_true(ai.groupOf[5] == wave())
-		end)
-
-		it("keep their damaged units until they are at the point", function()
-			for holdMend, isAway in pairs({ [1] = false, [0] = true }) do
-				attack(5, table.merge(FALLBACK, { holdMend = holdMend, mend = 0.5 }))
-				-- repair.lua looks after a point itself with this dial, and finds nobody there.
-				local point = openPoint()
-				point.halfX, point.halfZ, point.neededAt = POINT, Z, 9999
-				empty()
-				units[5].health = 40
-				turns()
-				assert.are.equal(isAway, ai.inRepair[5] ~= nil)
-				put(POINT, 2, 5)
-				turns(2)
-				assert.is_not_nil(ai.inRepair[5])
-			end
 		end)
 	end)
 

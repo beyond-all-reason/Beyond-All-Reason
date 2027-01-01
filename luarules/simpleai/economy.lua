@@ -448,6 +448,7 @@ return function(ai)
 		has.energy = max(team.energyIncome, team.energyOutput * visit.energyBonus)
 		has.nano, has.converter, has.turret, has.radar = team.nanoTurrets, 0, team.turretMetal, team.radars
 		has.wreck, has.storage, has.metalStorage, has.mend, has.help = 0, team.energyStorages, team.metalStorages, 0, 0
+		has.outpost, wants.outpost = 0, 0 -- Round 6, open: no list of needs has it
 		for need, amount in pairs(team.planned) do
 			has[need] = has[need] + amount
 		end
@@ -459,7 +460,8 @@ return function(ai)
 		wants.help = visit.unfinishedID and SHARED.HELPERS or 0
 		wants.antiAir = min(antiAirWanted[teamID], ANTI_AIR.LEAST + floor(income / ANTI_AIR.INCOME))
 		-- An advanced constructor can still replace extractors when the others find no spot. It waits for itself alone.
-		local isWaiting = frame < team.noSpotUntil and not isAdvancedConstructor[visit.unitDefID]
+		local noSpotUntil = max(team.noSpotUntil, ai.noSpotUntil[visit.unitID] or 0)
+		local isWaiting = frame < noSpotUntil and not isAdvancedConstructor[visit.unitDefID]
 		wants.extractor = isWaiting and 0 or visit.isOpening and OPENING.EXTRACTORS or math_huge
 		local dgunEnergy = DgunEnergy(teamID)
 		local isShort = team.energyStock < dgunEnergy
@@ -641,7 +643,7 @@ return function(ai)
 				ai.NoticeUpgrade(visit.teamID, unitID, unitDefID)
 			end
 		else
-			local near = need == "nano" and { mainFactory[visit.teamID] } or nil
+			local near = need == "nano" and { ai.NanoFactory(visit.teamID) } or nil
 			isOrdered, isPlaced, x, z, facing = SimpleBuildOrder(unitID, unitDefID, visit.home, near, post)
 			if need == "factory" and isPlaced then
 				team.overflowSince = nil -- a new overflow must show that this one is not enough
@@ -712,6 +714,12 @@ return function(ai)
 		return ai.slotFrame < nextProject[builderID]
 	end
 
+	-- What the builder keeps in ai.storedJobs comes before the needs: `resumed`, then `followUp`. Round 6, open: none is done.
+	---@return boolean isGiven an order
+	local function StartStoredJob()
+		return false
+	end
+
 	-- Gives a builder the first need that is open, or the second one when it slips, but it never passes over energy. One on
 	-- area work or on guard goes on with it until there is something else to do.
 	function ai.SimpleConstructionProjectSelection(unitID, unitDefID, teamID)
@@ -739,6 +747,9 @@ return function(ai)
 		visit.isOpening = team.factories < 1
 		visit.leftOut = leftOutNeeds[unitID] or {}
 		CountNeeds()
+		if ai.storedJobs[unitID] and StartStoredJob() then
+			return
+		end
 
 		local slips = team.factories > 0 and Slips(teamID)
 		local needs = visit.isOpening and OPENING_NEEDS

@@ -54,6 +54,7 @@ return function(ai)
 	---@field x number[] place of the building with the most worth, while fixed + worth > 0
 	---@field z number[]
 	---@field lookedAt number[] start of the last scan that had it in sight, see IsInSight; -math.huge = never
+	---@field cover number[] threat of the armed units of its own side on the ground, which IsCovered reads. Round 6, open: 0
 	---@field known integer[] the cells in which something is known, in ascending order
 	---@field knownThreat number[] AreaThreat of each cell of that list
 	---@field knownStrength number threat of all that is known, together
@@ -159,6 +160,18 @@ return function(ai)
 		return threat
 	end
 
+	-- Goes through all cells, so not for every turn.
+	function ai.KnownMobile(teamID)
+		local view, threat, seenAt = viewOf[teamID], 0, -math.huge ---@type any, number, number
+		local remembered = levelOf[teamID].memory > 0 and view.remembered
+		for cell = 1, CELL_COUNT do
+			threat = threat + max(view.mobile[cell], remembered and remembered[cell] or 0)
+			local hasBuilding = view.fixed[cell] + view.worth[cell] > 0
+			seenAt = max(seenAt, view.mobileAt[cell], hasBuilding and view.lookedAt[cell] or -math.huge)
+		end
+		return threat, seenAt
+	end
+
 	-- Call it after every change of what the view knows.
 	local function ListKnown(view)
 		local mobile, mobileWorth, fixed, worth = view.mobile, view.mobileWorth, view.fixed, view.worth
@@ -216,6 +229,7 @@ return function(ai)
 			mobileAt = PerCell(-math.huge),
 			lookedAt = PerCell(-math.huge),
 			extractors = PerCell(0),
+			cover = PerCell(0),
 			turretRange = PerCell(0),
 			turretX = PerCell(0),
 			turretZ = PerCell(0),

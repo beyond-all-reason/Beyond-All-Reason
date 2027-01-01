@@ -62,9 +62,9 @@ return function(ai)
 	local spGetGroundHeight = Spring.GetGroundHeight
 
 	local levelOf, armies, groupOf, inRepair, sites = ai.levelOf, ai.armies, ai.groupOf, ai.inRepair, ai.sites
-	local arrivedAt = ai.arrivedAt
 	local canFly, metalCost, allyTeamOf, areaWorkEnds = ai.canFly, ai.metalCost, ai.allyTeamOf, ai.areaWorkEnds
 	local GiveOrderAt, IsReachable, GroundOf = ai.GiveOrderAt, ai.IsReachable, ai.GroundOf
+	local IsClosed = ai.IsClosed
 	local forwardPoints, commanderHome, aiCommanders = ai.forwardPoints, ai.commanderHome, ai.aiCommanders
 
 	local turretDefIDs = {} ---@type integer[]
@@ -324,9 +324,10 @@ return function(ai)
 		---@cast x number
 		---@cast z number
 		local point, post, isCommander = PointOf(teamID), posts[unitID], aiCommanders[unitID] ~= nil
-		if point and not IsReachable(GroundOf(unitDefID), x, z, point.x, point.z) then
-			point = nil
-		end
+		local canGo = point
+			and IsReachable(GroundOf(unitDefID), x, z, point.x, point.z)
+			and not IsClosed(teamID, unitDefID, point.x, point.z)
+		point = canGo and point or nil
 		if isCommander and not (point and MayCommanderGo(unitID, teamID, point, x, z)) then
 			return false
 		end
@@ -414,6 +415,7 @@ return function(ai)
 				and not IsNearBase(allyTeamID, site.x, site.z)
 				and ai.IsSafe(site.x, site.z, teamID)
 				and IsReachable(GroundOf(unitDefID), x, z, site.x, site.z)
+				and not IsClosed(teamID, unitDefID, site.x, site.z)
 			then
 				gunID, least = otherID, distance
 			end
@@ -494,16 +496,6 @@ return function(ai)
 		return true
 	end
 
-	-- With the dial `holdMend` damaged units stay in a fight that their group is winning, unless they are away from it, and one
-	-- that falls back to the forward point gets there whole.
-	local function StaysInGroup(unitID, teamID, group, army)
-		if levelOf[teamID].holdMend <= 0 or not group then
-			return false
-		end
-		local isInFight = group.holds and not ai.IsAwayFromWave(unitID)
-		return isInFight or (group == army.frontGroup and arrivedAt[unitID] ~= group.order)
-	end
-
 	-- At each visit to an army unit. Returns true while the unit is away for its repair, so that it gets no other order.
 	-- When that is over it is back in its attack group, or it has no group and joins those at home in the same visit.
 	function ai.SendToRepair(unitID, unitDefID, teamID)
@@ -520,8 +512,6 @@ return function(ai)
 		health = health / maxHealth
 		if trip then
 			return GoOn(unitID, unitDefID, teamID, trip, health)
-		elseif StaysInGroup(unitID, teamID, group, army) then
-			return false
 		end
 		local isAtHome, isMinor = group == army.home, health >= mend
 		if health >= max(mend, AT_HOME.HEALTH) or ai.armyOrdersLeft <= 0 then

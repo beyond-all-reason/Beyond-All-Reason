@@ -51,6 +51,7 @@ return function(ai)
 	local levelOf, GiveOrderAt = ai.levelOf, ai.GiveOrderAt
 	local commanderHome, commanderStart, menders = ai.commanderHome, ai.commanderStart, ai.menders
 	local CellCentre, IsReachable, IsFieldOpen = ai.CellCentre, ai.IsReachable, ai.IsFieldOpen
+	local IsClosed = ai.IsClosed
 
 	-- Trees and rocks do not come from a unit.
 	local isWreck = {} ---@type table<integer, true?> by featureDefID
@@ -133,6 +134,12 @@ return function(ai)
 		return (openMetal[teamID] or 0) / max(sharers, 1)
 	end
 
+	-- Round 6, open: no field is worth an army.
+	local noObjectives = {} ---@type SimpleAIFieldObjective[]
+	function ai.FieldObjectives()
+		return noObjectives
+	end
+
 	-- Metal per second out of wrecks: what the engine gives, and what unit_reclaim_fix.lua adds to it in every frame.
 	local isReworked = Spring.GetModOptions().proposed_unit_reworks == true
 	local function ReclaimRate(unitDef)
@@ -188,6 +195,7 @@ return function(ai)
 						and (claimant[firstClaim + cell] or unitID) == unitID
 						and (avoided[cell] or 0) <= ai.slotFrame
 						and IsReachable(ground, x, z, placeX, placeZ)
+						and not IsClosed(teamID, unitDefID, placeX, placeZ)
 						and IsFieldOpen(teamID, placeX, placeZ)
 					then
 						best, bestGain = cell, gain

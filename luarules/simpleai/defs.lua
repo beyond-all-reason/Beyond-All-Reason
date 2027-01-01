@@ -205,6 +205,20 @@ return function(ai)
 		return gap > GAP.LEAST and math.min(gap, GAP.MOST) or nil
 	end
 
+	---@return SimpleAIMoveKind?
+	local function MoveKindOf(unitDef)
+		if unitDef.canFly then
+			return "air"
+		elseif unitDef.isImmobile then
+			return nil
+		elseif unitDef.modCategories.hover then
+			return "hover"
+		elseif unitDef.minWaterDepth > 0 then
+			return "ship"
+		end
+		return (unitDef.moveDef and unitDef.moveDef.depth or 0) >= AMPHIBIOUS_DEPTH and "amphibious" or "land"
+	end
+
 	local function PowerOf(unitDef, guns)
 		return math.sqrt(guns.damage * unitDef.health)
 	end
@@ -304,6 +318,7 @@ return function(ai)
 		local isAmphibious = unitDef.modCategories.hover or (moveDef and moveDef.depth or 0) >= AMPHIBIOUS_DEPTH
 		standsOnLand[unitDefID] = unitDef.minWaterDepth <= 0 or nil
 		standsOnWater[unitDefID] = unitDef.minWaterDepth > 0 or isAmphibious or nil
+		ai.moveKindOf[unitDefID] = MoveKindOf(unitDef)
 
 		if
 			unitDef.customParams.modoption_blocked
@@ -394,6 +409,7 @@ return function(ai)
 				SimpleGeneratorDefs[unitDefID] = 1
 			elseif unitDef.customParams.energyconv_capacity and unitDef.customParams.energyconv_efficiency then
 				SimpleConverterDefs[unitDefID] = 1
+				ai.converterUse[unitDefID] = tonumber(unitDef.customParams.energyconv_capacity)
 			elseif unitDef.isBuilding and IsAntiAir(guns) then
 				SimpleAntiAirTurretDefs[unitDefID] = 1
 			elseif unitDef.isBuilding and guns.isTurret then

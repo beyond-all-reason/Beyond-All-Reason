@@ -105,7 +105,7 @@ return function(ai)
 	local sites, laneSites, NewSite, LaneOf, FRONTS = ai.sites, ai.laneSites, ai.NewSite, ai.LaneOf, ai.FRONTS
 	local SimpleFactoriesDefs, GiveOrderAt, IsNearHome = ai.SimpleFactoriesDefs, ai.GiveOrderAt, ai.IsNearHome
 	local mainFactory, blockOf, isTurret = ai.mainFactory, ai.blockOf, ai.isTurret
-	local groundRange, IsReachable, IsSafe = ai.groundRange, ai.IsReachable, ai.IsSafe
+	local groundRange, IsReachable, IsSafe, IsClosed = ai.groundRange, ai.IsReachable, ai.IsSafe, ai.IsClosed
 
 	local function IsWithin(place, x, z, radius)
 		return distance2d(place.x, place.z, x, z) <= radius
@@ -460,6 +460,7 @@ return function(ai)
 			local x, z, facing = ai.BlockPlace(cUnitID, building, home, function(slot)
 				return IsClearOf(planned, slot)
 					and IsClearOf(lanes, slot)
+					and not IsClosed(teamID, builderDefID, slot.x, slot.z)
 					and (crossesShore or not IsAcrossShore(builderDefID, fromX, fromZ, slot.x, slot.z))
 			end, function(slot) -- others can stand beside a block that has given its ground up
 				return KeepsItsGround(slot.block) or IsClear(slot, slot.block.gap, slot.block)
@@ -539,6 +540,7 @@ return function(ai)
 						-- The cheap tests first. Where the enemy is at an angle, the nearer axis can differ from place to place.
 						local isOpen = (not home or IsNearHome(home, x, z))
 							and (not isGun or IsGunPlace(at, building, x, z))
+							and not IsClosed(teamID, builderDefID, x, z)
 							and IsClearOf(planned, search, search.gap)
 							and not (isStraight and ai.EnemySide(teamID, x, z) ~= facing)
 						local isFree = isOpen
@@ -723,6 +725,7 @@ return function(ai)
 			local gunDefID = post.kind == "front" and frontGun or cheapGun
 			local isPossible = (post.kind ~= "front" or frontGun) and HasRoom(post) and FitsMap(post, gunDefID)
 			isPossible = isPossible and IsSafe(post.x, post.z, teamID)
+			isPossible = isPossible and not IsClosed(teamID, builderDefID, post.x, post.z)
 			if isPossible and IsReachable(ground, x, z, post.x, post.z) then
 				post.defID = gunDefID
 				return post
@@ -736,8 +739,17 @@ return function(ai)
 					and GunsNear(site.x, site.z, POST.GUARDED_RADIUS) == 0
 					and HasRoom(site)
 					and IsSafe(site.x, site.z, teamID)
+					and not IsClosed(teamID, builderDefID, site.x, site.z)
 			end)
 		return extractor and { kind = "outpost", x = extractor.x, z = extractor.z, defID = cheapGun } or nil
+	end
+
+	-- Round 6, open: no extractor wants one.
+	function ai.OutpostPost() end
+
+	-- Round 6, open: always the main factory.
+	function ai.NanoFactory(teamID)
+		return mainFactory[teamID]
 	end
 
 	local coverDefs = table.copy(turretDefs) ---@type integer[]
@@ -861,6 +873,7 @@ return function(ai)
 				and not HasRadar(site)
 				and IsReachable(ground, x, z, site.x, site.z)
 				and IsSafe(site.x, site.z, teamID)
+				and not IsClosed(teamID, builderDefID, site.x, site.z)
 			then
 				nearest, least, leastID = site, distance, siteID
 			end

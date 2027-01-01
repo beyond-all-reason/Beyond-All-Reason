@@ -15,7 +15,7 @@ return function(ai)
 	local FINISH = { LEAST_ARMY = 5000, LOOKED_LATELY = 3600 }
 	-- A march goes around turrets on its way past a place beside the middle of it, SIDE of the way off but at least LEAST_SIDE,
 	-- when that way leads through less than SHARE of the danger. A turret reaches MARGIN further than its range, as a wave is
-	-- wide, and more than where army.lua sees a wave meet it. UNIT_RANGE is for the units known beside the way.
+	-- wide, and more than where waves.lua sees a wave meet it. UNIT_RANGE is for the units known beside the way.
 	local ROUTE = { SIDE = 0.3, LEAST_SIDE = 900, SHARE = 0.7, MARGIN = 250, UNIT_RANGE = 500 }
 	local MIN_ENEMY_DISTANCE = 1000 -- elmos between starts: the mirrored one of an ally opposite would be the own start
 	local MAX_BOX_DISTANCE = 1000 -- elmos from a start box, of a mirrored start that still tells where in it an enemy starts
@@ -79,22 +79,30 @@ return function(ai)
 		return kind ~= "water" or height < -WATER_MIN_DEPTH
 	end
 
+	-- 0 for a team that had no turn yet.
+	local function ArmyStrength(teamID)
+		local army = armies[teamID] ---@type SimpleAIArmy?
+		local strength = army and army.home.threat or 0 ---@type number
+		strength = strength + (army and army.frontGroup and army.frontGroup.threat or 0)
+		for _, wave in ipairs(army and army.waves or {}) do
+			strength = strength + wave.threat
+		end
+		return strength
+	end
+
+	local function SideStrength(teamID)
+		local strength = 0 ---@type number
+		for _, otherID in ipairs(ai.SimpleAITeamIDs) do
+			strength = strength + (allyTeamOf[otherID] == allyTeamOf[teamID] and ArmyStrength(otherID) or 0)
+		end
+		return strength
+	end
+
 	-- Whether the armies of its side are the level's `finish` times as strong as all enemies that it knows.
 	local function IsFarAhead(teamID)
 		local finish = ai.levelOf[teamID].finish
-		if finish == math.huge then
-			return false
-		end
-		local strength = 0 ---@type number
-		for _, otherID in ipairs(ai.SimpleAITeamIDs) do
-			local army = allyTeamOf[otherID] == allyTeamOf[teamID] and armies[otherID]
-			strength = strength + (army and army.home.threat or 0)
-			strength = strength + (army and army.frontGroup and army.frontGroup.threat or 0)
-			for _, wave in ipairs(army and army.waves or {}) do
-				strength = strength + wave.threat
-			end
-		end
-		return strength >= max(FINISH.LEAST_ARMY, finish * viewOf[teamID].knownStrength)
+		return finish < math.huge
+			and SideStrength(teamID) >= max(FINISH.LEAST_ARMY, finish * viewOf[teamID].knownStrength)
 	end
 
 	-- The cell with the highest score, the lower one in a tie. One that holds only units counts for nearly nothing. A side
@@ -305,6 +313,6 @@ return function(ai)
 		return best
 	end
 
-	ai.IsReachable = IsReachable
-	ai.EnemyStarts = EnemyStarts
+	ai.IsReachable, ai.EnemyStarts = IsReachable, EnemyStarts
+	ai.ArmyStrength, ai.SideStrength = ArmyStrength, SideStrength
 end

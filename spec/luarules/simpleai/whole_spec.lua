@@ -346,8 +346,8 @@ describe("SimpleAI as a whole", function()
 			end
 		end
 
-		it("fights on with its damaged units, leaves a lost fight whole and goes again from the point", function()
-			start({ [HELPER] = { BOT, BASE } }, nil, { holdMend = 1 })
+		it("attacks whom it meets, leaves a lost fight whole and goes again from the point", function()
+			start({ [HELPER] = { BOT, BASE } })
 			play(250, function()
 				return wave.centre and wave.centre.x > 4300
 			end)
@@ -355,13 +355,9 @@ describe("SimpleAI as a whole", function()
 			local HURT = FIRST_TANK + 9
 			meet(3, 5000)
 			play(20, function()
-				return wave.holds
+				return wave.isInContact
 			end)
 			assert.are.same({ "attack", 5000 }, { wave.state, wave.target.x })
-			units[HURT].health = 40
-			turns(2)
-			assert.is_nil(ai.inRepair[HURT])
-			units[HURT].health = 100
 			killAll(5000)
 			play(100, function()
 				return wave.target.x == 6900 and wave.centre.x > 5600 and isStaffed()
@@ -376,14 +372,14 @@ describe("SimpleAI as a whole", function()
 			assert.are.equal("left", wave.endedBy)
 			local front, point = army.frontGroup, ai.forwardPoints[0]
 			assert.are.equal(members, front.count)
-			assert.is_true(ai.groupOf[HURT] == front) -- it walks with the others
+			assert.is_true(ai.groupOf[HURT] == front)
 			assert.is_true(point.x > BASE + 800 and point.x < x - 1000)
 
-			play(200, function()
+			play(5, function()
 				return ai.inRepair[HURT]
 			end)
-			assert.is_true(math.abs(units[HURT].x - point.x) < 600)
-			play(100, function()
+			assert.is_true(ai.inRepair[HURT].point == point)
+			play(200, function()
 				return not ai.inRepair[HURT] and ai.groupOf[HURT] == front
 			end)
 			assert.are.equal(100, units[HURT].health)

@@ -38,7 +38,7 @@ return function(ai)
 	local SimpleExtractorDefs, unreachableSpots = ai.SimpleExtractorDefs, ai.unreachableSpots
 	local teams, buildValue, allyTeamOf, isCommander = ai.teams, ai.buildValue, ai.allyTeamOf, ai.isCommander
 	local FitsDepth, IsAllowed, IsNearHome, IsSafe = ai.FitsDepth, ai.IsAllowed, ai.IsNearHome, ai.IsSafe
-	local Look = ai.Look
+	local Look, IsClosed = ai.Look, ai.IsClosed
 	local gaiaTeamID = Spring.GetGaiaTeamID()
 
 	-- The extractor on a metal spot, false without one, true for several. Kept until one comes or goes near the spot.
@@ -126,6 +126,7 @@ return function(ai)
 				not claims[spot]
 				and not (unreachable and unreachable[spot])
 				and (not home or IsNearHome(home, spot.x, spot.z))
+				and not IsClosed(teamID, builderDefID, spot.x, spot.z)
 				and (occupant == nil or CanTake(occupant, math_huge, teamID, isFull))
 			then
 				local dx, dz = x - spot.x, z - spot.z
@@ -189,6 +190,7 @@ return function(ai)
 						positionCheckLibrary.OccupancyCheck(x, y, z, 48)
 						and spTestBuildOrder(extractorDefID --[[@as integer]], x, y, z, 0) ~= 0
 						and IsSafe(x, z, teamID)
+						and not IsClosed(teamID, builderDefID, x, z)
 					then
 						return { x = x, y = y, z = z }, nil, extractorDefID
 					elseif ai.queriesLeft <= endsAt then
@@ -239,4 +241,8 @@ return function(ai)
 		return place, spot, extractorDefID
 	end
 
+	-- Round 6, open: none.
+	function ai.OpenSpotCount()
+		return 0
+	end
 end

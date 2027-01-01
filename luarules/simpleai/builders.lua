@@ -85,10 +85,15 @@ return function(ai)
 	end
 
 	-- Next to any known enemy building the other spots are likely taken as well.
-	function ai.IsSafe(x, z, teamID)
+	local function IsSafe(x, z, teamID)
 		return not IsMarked(x, z, teamID)
 			and viewOf[teamID].worth[ai.CellAt(x, z)] == 0
 			and ai.ThreatAt(teamID, x, z) == 0
+	end
+
+	-- Round 6, open: also where ai.IsCovered.
+	function ai.MayBuildAt(x, z, teamID)
+		return IsSafe(x, z, teamID)
 	end
 
 	-- Builders keep away from where an enemy destroyed one.
@@ -199,5 +204,5 @@ return function(ai)
 		end
 	end
 
-	ai.IsMarked, ai.ThreatNear, ai.FleeFrom = IsMarked, ThreatNear, FleeFrom
+	ai.IsMarked, ai.IsSafe, ai.ThreatNear, ai.FleeFrom = IsMarked, IsSafe, ThreatNear, FleeFrom
 end

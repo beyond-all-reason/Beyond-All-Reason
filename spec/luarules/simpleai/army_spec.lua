@@ -1,4 +1,4 @@
--- luarules/simpleai/army.lua: the groups of a team, its waves, the alarm at home and the scout.
+-- luarules/simpleai/army.lua and waves.lua: the groups of a team, its waves, the alarm at home and the scout.
 -- targets.lua is replaced: it knows one target of a chosen strength, and one place to look at.
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")

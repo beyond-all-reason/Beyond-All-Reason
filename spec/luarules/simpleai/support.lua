@@ -114,6 +114,8 @@ end
 ---A unit def with the fields that defs.lua reads, for unit types of a spec's own. With a maxWeaponRange its GUN has that range.
 ---An armed type gets a health for which the root of its health and the damage per second of one GUN is 1.58 times its
 ---strength by cost: twice the cost up to 450, or a third of it, for one that cannot move, else the cost.
+---One that moves on the ground gets a moveDef when it has none: of a ship with the least depth that it needs, of all others
+---with the most in which they can stand, 20 for those on land.
 function SimpleAISupport.unitDef(name, fields)
 	local def = {
 		name = name,
@@ -149,6 +151,10 @@ function SimpleAISupport.unitDef(name, fields)
 	end
 	def.canMove = def.speed > 0
 	def.isImmobile = def.speed == 0
+	if def.canMove and not def.canFly and not def.moveDef then
+		local isShip = def.minWaterDepth > 0
+		def.moveDef = { depth = isShip and def.minWaterDepth or def.modCategories.hover and 1e6 or 20 }
+	end
 	def.maxWeaponRange = fields.maxWeaponRange or #def.weapons > 0 and 300 or 0
 	if #def.weapons > 0 then
 		local cost, isGun = def.metalCost, def.weapons[1].weaponDef == GUN[1].weaponDef
@@ -600,6 +606,11 @@ end
 --   game.resources[2].metal.wasted                 -- 0
 --   game.refusesTransfer = true                    -- or function(unitID, fromTeam, toTeam) return ... end
 --   game.units[8] = { ..., team = 2, isBeingBuilt = true, progress = 0.6 }    -- a building of a human ally
+--
+-- What a team spends and what its converters take:
+--
+--   game.resources[0].energy.expense = 90                     -- per second, as GetTeamResources tells it, with the converters
+--   game.rulesParams[0].mmUse = 70                            -- energy per second of them, 0 by default
 
 local EVERY_BUILDING = {}
 SimpleAISupport.BUILDER_DEFS = table.shallowCopy(SimpleAISupport.UNIT_DEFS)
@@ -695,9 +706,146 @@ for unitDefID, more in pairs({
 	SQUAD_DEFS[unitDefID] = def
 end
 
+-- SQUAD_DEFS and what a team builds at sea, with the depths of the real types. Both T1 constructors can begin either T2
+-- factory. Only the T2 constructor of the shipyard builds the DEEP_MEX, which needs deeper water than a CONSTRUCTOR can
+-- stand in; the plain MEX stands at any depth.
+SimpleAISupport.SEA_DEFS = table.shallowCopy(SQUAD_DEFS)
+local SEA_DEFS = SimpleAISupport.SEA_DEFS
+local DEEP = 10e6
+for i, entry in ipairs({
+	{ "HOVER_FACTORY", { isBuilding = true, isFactory = true, metalCost = 670, maxWaterDepth = 0 } },
+	{ "SHIPYARD", { isBuilding = true, isFactory = true, metalCost = 450, minWaterDepth = 30 } },
+	{ "ADVANCED_SHIPYARD", { isBuilding = true, isFactory = true, metalCost = 2600, minWaterDepth = 30 } },
+	{
+		"HOVER_CONSTRUCTOR",
+		{ speed = 60, metalCost = 200, isBuilder = true, maxWaterDepth = 0, modCategories = HOVERS },
+	},
+	{ "SHIP_CONSTRUCTOR", { speed = 60, metalCost = 200, isBuilder = true, minWaterDepth = 15 } },
+	{ "ADVANCED_SHIP_CONSTRUCTOR", { speed = 60, metalCost = 700, isBuilder = true, minWaterDepth = 20 } },
+	{ "DEEP_MEX", { isBuilding = true, metalCost = 640, extractsMetal = 0.004, minWaterDepth = 15 } },
+	{ "BATTLESHIP", { speed = 50, metalCost = 900, minWaterDepth = 15, weapons = GUN, maxWeaponRange = 600 } },
+	{ "TIDAL", { isBuilding = true, metalCost = 90, tidalGenerator = 1, minWaterDepth = 15 } },
+}) do
+	local unitDefID, fields = #SQUAD_DEFS + i, entry[2] ---@type integer, any
+	SimpleAISupport[entry[1]] = unitDefID
+	fields.maxWaterDepth = fields.maxWaterDepth or DEEP
+	fields.customParams = entry[1]:find("^ADVANCED") and ADVANCED or nil
+	SEA_DEFS[unitDefID] = SimpleAISupport.unitDef(entry[1]:lower(), fields)
+end
+local SEA_BUILDINGS = table.shallowCopy(EVERY_BUILDING)
+table.append(SEA_BUILDINGS, { SimpleAISupport.HOVER_FACTORY, SimpleAISupport.SHIPYARD, SimpleAISupport.TIDAL })
+local SEA_PROJECTS = table.shallowCopy(SEA_BUILDINGS)
+table.append(SEA_PROJECTS, { SimpleAISupport.ADVANCED_FACTORY, SimpleAISupport.ADVANCED_SHIPYARD })
+for name, buildOptions in pairs({
+	COMMANDER = SEA_BUILDINGS,
+	HOVER_CONSTRUCTOR = SEA_PROJECTS,
+	SHIP_CONSTRUCTOR = SEA_PROJECTS,
+	ADVANCED_SHIP_CONSTRUCTOR = {
+		SimpleAISupport.DEEP_MEX,
+		SimpleAISupport.ADVANCED_SHIPYARD,
+		SimpleAISupport.SHIPYARD,
+	},
+	HOVER_FACTORY = { SimpleAISupport.HOVER_CONSTRUCTOR, SimpleAISupport.HOVER },
+	SHIPYARD = { SimpleAISupport.SHIP_CONSTRUCTOR, SimpleAISupport.SHIP },
+	ADVANCED_SHIPYARD = { SimpleAISupport.ADVANCED_SHIP_CONSTRUCTOR, SimpleAISupport.BATTLESHIP },
+}) do
+	local def = table.shallowCopy(SEA_DEFS[SimpleAISupport[name]])
+	def.buildOptions = buildOptions
+	SEA_DEFS[SimpleAISupport[name]] = def
+end
+
+---A map for them: a round island in the west with a shore, deep water around, 2 metal spots on land, 1 on the shore and 4
+---under deep water. The other keys of a setup are added, or replace what is here.
+---@param more table?
+---@return SimpleAISpecSetup
+function SimpleAISupport.seaSetup(more)
+	local ISLAND = { x = 2000, z = 4000, land = 700, shore = 900 }
+	local setup ---@type SimpleAISpecSetup
+	setup = {
+		teams = { [0] = "SimpleAI", [1] = "" },
+		unitDefs = SEA_DEFS,
+		groundExtremes = { -60, 50 },
+		startPositions = { [0] = { x = ISLAND.x, z = ISLAND.z } },
+		groundHeight = function(x, z)
+			local distance = math.sqrt((x - ISLAND.x) ^ 2 + (z - ISLAND.z) ^ 2)
+			return distance <= ISLAND.land and 50 or distance <= ISLAND.shore and -10 or -60
+		end,
+		metalSpots = {
+			{ x = 2000, y = 50, z = 3600 },
+			{ x = 1600, y = 50, z = 4000 },
+			{ x = 2800, y = -10, z = 4000 },
+			{ x = 3200, y = -60, z = 4000 },
+			{ x = 3400, y = -60, z = 4400 },
+			{ x = 3400, y = -60, z = 3600 },
+			{ x = 6000, y = -60, z = 4000 },
+		},
+	}
+	return table.merge(setup, more or {}) --[[@as SimpleAISpecSetup]]
+end
+
+-- Units that move, for what looks at their way ----------------------------------------------------------------------------
+--
+--   game.moves[7] = SimpleAISupport.along({ { x = 1000, z = 3000 }, { x = 5000, z = 1000 } }, 60)
+--   game.moves[8] = SimpleAISupport.wiggle(3000, 2000, 100, 300)
+--
+-- game.run moves them before each frame, whatever their orders are. They stand still again with game.moves[7] = nil.
+
+---Along a way of these places, at so many elmos per second, to the last one.
+---@param places { x: number, z: number }[]
+---@return fun(unit: SimpleAISpecWorldUnit)
+function SimpleAISupport.along(places, speed)
+	local at = 1
+	return function(unit)
+		local left = speed / 30
+		while places[at] and left > 0 do
+			local goal = places[at] --[[@as { x: number, z: number }]]
+			local way = math.sqrt((goal.x - unit.x) ^ 2 + (goal.z - unit.z) ^ 2)
+			if way <= left then
+				unit.x, unit.z, left, at = goal.x, goal.z, left - way, at + 1
+			else
+				unit.x, unit.z = unit.x + (goal.x - unit.x) * left / way, unit.z + (goal.z - unit.z) * left / way
+				left = 0
+			end
+		end
+	end
+end
+
+---To and fro along x, up to `reach` from the place, once in so many frames.
+---@return fun(unit: SimpleAISpecWorldUnit, frame: integer)
+function SimpleAISupport.wiggle(x, z, reach, frames)
+	return function(unit, frame)
+		local share = frame % frames / frames
+		unit.x, unit.z = x + reach * (1 - 4 * math.abs(share - 0.5)), z
+	end
+end
+
+-- The dials of round 6 without their rules, for cases about older ones: dials = table.merge(SimpleAISupport.ROUND_6_OFF, own).
+SimpleAISupport.ROUND_6_OFF = {
+	nanoPerFactory = 0,
+	expand = 0,
+	outposts = 0,
+	cover = 0,
+	mendInFight = 1,
+	fieldMend = 0,
+	marchOdds = 0,
+	loot = 0,
+	fieldWorth = 0,
+	hold = 0,
+	siege = 0,
+	spread = 0,
+	alarmOdds = 0,
+	leadT2 = 0,
+}
+
 ---Adds what the builder specs read and change to the game, and returns more functions of Spring.
 local function builderFunctions(setup, game, allyTeamOf)
 	game.blockedDefs, game.deadTeams, game.awayTeams, game.transfers = {}, {}, {}, {}
+	game.rulesParams = setmetatable({}, {
+		__index = function(params, teamID)
+			params[teamID] = { mmUse = 0 } -- of game_energy_conversion.lua
+			return params[teamID]
+		end,
+	})
 	local function newEntry(income)
 		return { stock = 500, storage = 1000, income = income, spent = 0, sent = 0, received = 0, wasted = 0 }
 	end
@@ -775,7 +923,8 @@ local function builderFunctions(setup, game, allyTeamOf)
 		-- The stock stays as it is, so all that comes in is spent. The last number is the share slider of the team.
 		GetTeamResources = function(teamID, resource)
 			local entry = game.resources[teamID][resource]
-			return entry.stock, entry.storage, 0, entry.income, 0, resource == "metal" and 0.99 or 0.95
+			local slider = resource == "metal" and 0.99 or 0.95
+			return entry.stock, entry.storage, 0, entry.income, entry.expense or 0, slider
 		end,
 		-- used, produced, excess, received, sent
 		GetTeamResourceStats = function(teamID, resource)
@@ -829,7 +978,7 @@ local function builderFunctions(setup, game, allyTeamOf)
 		end,
 		-- game.awayTeams: nobody plays them at the moment. Nothing for the others, as in single player.
 		GetTeamRulesParam = function(teamID, name)
-			return name == "numActivePlayers" and game.awayTeams[teamID] and 0 or nil
+			return name == "numActivePlayers" and game.awayTeams[teamID] and 0 or game.rulesParams[teamID][name]
 		end,
 		-- setup.incomeMultiplier by teamID, the bonus of the lobby: 1 = none.
 		GetTeamInfo = function(teamID, getTeamKeys)
@@ -1087,6 +1236,20 @@ local function featureFunctions(setup, game, allyTeamOf, testBuildOrder)
 		return half % 16 == 8 and math.floor(place / 16) * 16 + 8 or math.floor((place + 8) / 16) * 16
 	end
 
+	local function isPassable(unitDefID, def, x, z)
+		for _, cliff in ipairs(setup.cliffs or {}) do
+			if x >= cliff[1] and x <= cliff[3] and z >= cliff[2] and z <= cliff[4] then
+				return false
+			end
+		end
+		local depth, limit = -game.env.Spring.GetGroundHeight(x, z), def.moveDef and def.moveDef.depth
+		local isShip = def.minWaterDepth > 0
+		if limit and (isShip and depth < limit or not isShip and depth > limit) then
+			return false
+		end
+		return not (setup.isImpassableAt and setup.isImpassableAt(unitDefID, x, z))
+	end
+
 	local functions ---@type table<string, function>
 	functions = {
 		GetFeatureDefID = reader(function(feature)
@@ -1125,14 +1288,16 @@ local function featureFunctions(setup, game, allyTeamOf, testBuildOrder)
 			end
 			return status, featureID
 		end,
-		-- setup.isImpassableAt(unitDefID, x, z): its ground. False for aircraft and for what cannot move, as in the engine.
+		-- False for aircraft and for what cannot move, as in the engine. The ground is the depth that the moveDef allows,
+		-- setup.cliffs and setup.isImpassableAt(unitDefID, x, z). The engine answers false for all that the reading team does
+		-- not see, so a call inside of Look is an error.
 		TestMoveOrder = function(unitDefID, x, y, z, _, _, _, testTerrain, testObjects)
 			assert(not game.readTeam, "TestMoveOrder sees only what is in sight inside of Look")
 			assert(type(x) == "number" and type(y) == "number" and type(z) == "number", "no place")
 			local def, map = setup.unitDefs[unitDefID], game.env.Game
 			if not def.canMove or def.canFly or x < 0 or z < 0 or x >= map.mapSizeX or z >= map.mapSizeZ then
 				return false
-			elseif testTerrain ~= false and setup.isImpassableAt and setup.isImpassableAt(unitDefID, x, z) then
+			elseif testTerrain ~= false and not isPassable(unitDefID, def, x, z) then
 				return false
 			end
 			return testObjects == false or not isFixedNear(def, x, z, 0, 0)
@@ -1207,6 +1372,8 @@ end
 ---@field units table<integer, SimpleAISpecWorldUnit>?
 ---@field sight table<integer, { x: number, z: number, radius: number }[]>? allyTeamID -> circles in which it sees the ground
 ---@field groundHeight number|fun(x: number, z: number): number? 50 by default
+---@field groundExtremes { [1]: number, [2]: number }? the lowest and the highest ground, 0 and 100 by default; with -11 or less the map has water for defs.lua
+---@field cliffs { [1]: number, [2]: number, [3]: number, [4]: number }[]? x1, z1, x2, z2 of ground that is too steep for all but aircraft
 ---@field income number? metal per second of every team
 ---@field startBoxes table<integer, { x: number, z: number, halfX: number?, halfZ: number? }>? allyTeamID -> centre and half the size, 0 by default; sides without one have no box
 ---@field startPositions table<integer, { x: number, z: number }>? teamID -> place, readable for the sides of SimpleAI only
@@ -1242,6 +1409,7 @@ end
 ---@field stock number 500 by default
 ---@field storage number 1000 by default
 ---@field income number per second, spent at once
+---@field expense number? per second, only what GetTeamResources tells of it, 0 by default
 ---@field spent number besides that, so far
 ---@field sent number? to allies so far
 ---@field received number? from allies so far
@@ -1264,6 +1432,8 @@ end
 ---@field lookCount integer calls of CallAsTeam
 ---@field sightQueries integer calls of IsPosInLos
 ---@field run fun(first: integer, last: integer) GameFrame of these frames
+---@field moves table<integer, fun(unit: SimpleAISpecWorldUnit, frame: integer)?> by unitID, moves the unit before each of them, see SimpleAISupport.along
+---@field rulesParams table<integer, table<string, any>> those of the teams: teamID -> name -> value
 ---@field resources table<integer, table<string, SimpleAISpecResource>> teamID -> "metal" or "energy"
 ---@field transfers table[] resources and units that teams gave each other: from, to, frame, and resource, amount or unitID
 ---@field refusesTransfer (boolean|fun(unitID: integer, from: integer, to: integer): boolean?)? of units
@@ -1283,10 +1453,15 @@ function SimpleAISupport.load(setup)
 	local game = { files = {}, units = setup.units or {}, sight = setup.sight or {}, orders = {} }
 	game.frame, game.lookCount, game.sightQueries = 0, 0, 0
 	game.features, game.featureQueries = setup.features or {}, 0
-	game.wind = ((setup.windMin or 0) + (setup.windMax or 20)) / 2
+	game.wind, game.moves = ((setup.windMin or 0) + (setup.windMax or 20)) / 2, {}
 	function game.run(first, last)
 		for frame = first, last do
 			game.frame = frame
+			for unitID, move in pairs(game.moves) do -- the order does not matter
+				if game.units[unitID] then
+					move(game.units[unitID], frame)
+				end
+			end
 			game.gadget:GameFrame(frame)
 		end
 	end
@@ -1411,7 +1586,8 @@ function SimpleAISupport.load(setup)
 				return table.merge(defaults, setup.modOptions or {})
 			end,
 			GetGroundExtremes = function()
-				return 0, 100, 0, 100
+				local lowest, highest = unpack(setup.groundExtremes or { 0, 100 })
+				return lowest, highest, lowest, highest
 			end,
 		},
 	})

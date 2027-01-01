@@ -20,8 +20,11 @@ return function(ai)
 		pause = { easy = 300, normal = 120, hard = 0 },
 		-- Share of the metal spots per living team that it takes.
 		extractors = { easy = 0.25, normal = 1, hard = math.huge },
-		-- Metal per second for each construction turret.
+		-- Metal per second for each construction turret, and how many it wants for each factory at least.
 		nano = { easy = math.huge, normal = 12, hard = 12 },
+		nanoPerFactory = { easy = 0, normal = 0, hard = 0 },
+		-- Constructors at most that it may have more while metal spots are free.
+		expand = { easy = 0, normal = 0, hard = 0 },
 		-- Metal of its turrets for each metal of all the army units it has built, give or take 20%.
 		defence = { easy = 0.6, normal = 0.35, hard = 0.25 },
 		-- Frames between a danger and the answer to it, give or take 30%.
@@ -43,17 +46,28 @@ return function(ai)
 		-- Gun turrets around the main factory of a rich team, math.huge = no limit, and those that a poor one has as well.
 		baseTurrets = { easy = 5, normal = 6, hard = 8 },
 		leastTurrets = { easy = 0, normal = 4, hard = 4 },
+		-- Gun turrets for each extractor far from the base, 0 = none.
+		outposts = { easy = 0, normal = 0, hard = 0 },
 		-- Metal in stock above half of the storage counts as income, spread over so many seconds, math.huge = none.
 		stockSeconds = { easy = math.huge, normal = math.huge, hard = 60 },
 		-- Resurrection bots at most, and how far from the base they go for wrecks, 0 = they only repair.
 		bots = { easy = 0, normal = 0, hard = 5 },
 		botRange = { easy = 0, normal = 0, hard = 6000 },
+		-- Resurrection bots at most of a SimpleDefenderAI, which only repair.
+		defenderBots = { easy = 0, normal = 0, hard = 5 },
 		-- Share of the way to the enemy up to which builders go for wrecks without cover, 1 = no line.
 		front = { easy = 0.4, normal = 0.5, hard = 0.6 },
+		-- Strength of allied units at a place for each strength known there that opens it to builders, and lets those that fled
+		-- go on there, 0 = no place is opened.
+		cover = { easy = 0, normal = 0, hard = 0 },
 		-- Constructors far from the base that get a guard, 0 = none.
 		escorts = { easy = 1, normal = 1, hard = 2 },
 		-- Share of its health below which an army unit goes away for its repair, 0 = never.
 		mend = { easy = 0, normal = 0, hard = 0.7 },
+		-- The same while its wave is in contact with enemies. The lower one of both counts, 1 = always that of `mend`.
+		mendInFight = { easy = 1, normal = 1, hard = 1 },
+		-- Share of its health below which a wave that won a fight waits there for its repair, 0 = never.
+		fieldMend = { easy = 0, normal = 0, hard = 0 },
 		-- How many times all known enemies the armies of a side must be to attack its base first, math.huge = never.
 		finish = { easy = math.huge, normal = 4, hard = 3 },
 		-- Radars at most, for a team whose income pays for so many, and mobile ones.
@@ -77,14 +91,25 @@ return function(ai)
 		regroup = { easy = 0, normal = 1, hard = 1 },
 		-- 1 = a wave that meets enemies on its march attacks them there.
 		contact = { easy = 0, normal = 0, hard = 1 },
+		-- Its strength for each strength known around it from which on it does that, 0 = always. The attack itself goes on
+		-- until `leave`. Round 6, open: `leave` decides about both.
+		marchOdds = { easy = 0, normal = 0, hard = 0.7 },
+		-- So near to its centre a marching wave takes known extractors first, 0 = it passes them.
+		loot = { easy = 0, normal = 0, hard = 0 },
+		-- Worth as a target of each metal in a rich field of wrecks that reclaimers can get to, 0 = it is none.
+		fieldWorth = { easy = 0, normal = 0, hard = 0 },
+		-- 1 = a wave without a target holds the outer metal spots, 0 = it falls back.
+		hold = { easy = 0, normal = 0, hard = 0 },
+		-- 1 = units that reach further than gun turrets stop at their range from a known one, and the others wait for them.
+		siege = { easy = 0, normal = 0, hard = 0 },
+		-- 1 = members of one line stand side by side and the toughest ones before them, 0 = all go to the same place.
+		spread = { easy = 0, normal = 0, hard = 0 },
 		-- Strength of a wave for each strength known around it below which all of it leaves, 0 = never, only by `retreat`.
 		leave = { easy = 0, normal = 0, hard = 0.7 },
 		-- 1 = a wave marches around the range of known turrets.
 		route = { easy = 0, normal = 0, hard = 1 },
 		-- 1 = a wave that is beaten or has no target waits at the forward point of its team, 0 = it goes home.
 		fallback = { easy = 0, normal = 0, hard = 1 },
-		-- 1 = damaged units stay in a wave that fights enemies who are not stronger than it, 0 = they go to their repair.
-		holdMend = { easy = 0, normal = 0, hard = 0 },
 		-- Frames in which an army forgets the enemy units that it has seen, 0 = it knows only what the side sees or saw there.
 		memory = { easy = 0, normal = 0, hard = 7200 },
 		-- Strength that a wave needs for each strength of units and of buildings known at its target, 0 = any target.
@@ -92,11 +117,15 @@ return function(ai)
 		marginFixed = { easy = 0, normal = 0.9, hard = 1.5 },
 		-- 1 = a side that is far ahead keeps as much at home as is known near its base, 0 = a fixed share.
 		guard = { easy = 0, normal = 0, hard = 1 },
+		-- Strength of all at home whom an alarm calls for each strength of the danger from which on they go there, 0 = always.
+		alarmOdds = { easy = 0, normal = 0, hard = 0 },
 		-- Share of its metal income that a team sends to the one that builds the T2 factory of the side, 0 = it takes no part
 		-- in that: it sends nothing, is never that one and gets no constructor from it.
 		fund = { easy = 0, normal = 0.25, hard = 0.25 },
 		-- 1 = a team with a T2 factory gives a human ally without one a T2 constructor.
 		gift = { easy = 1, normal = 1, hard = 1 },
+		-- How many times all known enemy units the army of a team must be to go to T2 alone after one factory, 0 = never.
+		leadT2 = { easy = 0, normal = 0, hard = 0 },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel
@@ -143,6 +172,7 @@ return function(ai)
 			-- Its army stays near the turrets that repair, and all of its resurrection bots do nothing else.
 			local mend = math.max(levelOf[teamID].mend, 0.35)
 			local own = { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend, menders = 0, mobileRadars = 0 }
+			own.bots = levelOf[teamID].defenderBots
 			levelOf[teamID] = table.merge(levelOf[teamID], own)
 		end
 		if ai.isDefenderAI[teamID] or ai.isConstructorAI[teamID] or isAdopted[teamID] then

@@ -25,6 +25,7 @@ local LONG_SEARCH = 15
 ---@field tested { x: number, z: number }[] all that were ever tested
 ---@field blocked table<number, boolean> x of the positions that are never free
 ---@field queries integer those that the budget counts
+---@field stands integer calls of TestMoveOrder
 ---@field radii number[] of the circles asked for
 ---@field builders integer[] those that got a build order in this frame
 ---@field orders { x: number, team: integer, slotTeam: integer }[] build orders
@@ -41,6 +42,7 @@ local LONG_SEARCH = 15
 function BudgetWorld.newGame(teams, freeAt)
 	local world = { units = {}, freeAt = freeAt or LONG_SEARCH, tests = 0, blocked = {}, queries = 0, radii = {} }
 	world.builders, world.orders, world.projects, world.sent, world.tested = {}, {}, 0, {}, {}
+	world.stands = 0
 	local game ---@type SimpleAIBudgetGame
 
 	local function unitsWhere(test)
@@ -145,6 +147,11 @@ function BudgetWorld.newGame(teams, freeAt)
 				world.queries = world.queries + 1
 				return {}
 			end,
+			-- Counted apart, as no search of today asks for it.
+			TestMoveOrder = function()
+				world.stands = world.stands + 1
+				return true
+			end,
 			TestBuildOrder = function(_, x, _, z)
 				world.queries, world.tests = world.queries + 1, world.tests + 1
 				world.tested[#world.tested + 1] = { x = x, z = z }
@@ -175,6 +182,8 @@ function BudgetWorld.newGame(teams, freeAt)
 	ai.actingDefs[CONSTRUCTOR], ai.actingDefs[TANK] = true, true
 	ai.SimpleConstructorDefs[CONSTRUCTOR], ai.SimpleUndefinedUnitDefs[TANK] = true, true
 	ai.fixedSize[SOLAR], ai.buildDistance[CONSTRUCTOR] = { x = 16, z = 16 }, 128
+	ai.moveKindOf[CONSTRUCTOR], ai.moveKindOf[TANK] = "land", "land"
+	ai.speedOf[CONSTRUCTOR], ai.speedOf[TANK] = 40, 60
 	function ai.EnemySide()
 		return 0, 0, 1
 	end

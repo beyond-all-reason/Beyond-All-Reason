@@ -112,7 +112,9 @@ require("luarules/simpleai/type_report")(ai)
 require("luarules/simpleai/orders")(ai)
 require("luarules/simpleai/sight")(ai)
 require("luarules/simpleai/targets")(ai)
+require("luarules/simpleai/failures")(ai)
 require("luarules/simpleai/army")(ai)
+require("luarules/simpleai/waves")(ai)
 require("luarules/simpleai/repair")(ai)
 require("luarules/simpleai/commander")(ai)
 require("luarules/simpleai/builders")(ai)
@@ -395,6 +397,9 @@ function gadget:GameFrame(n)
 	firstOrders.left = firstOrders.UNITS_PER_FRAME
 	ai.queriesLeft, ai.armyOrdersLeft = n == 0 and BUDGET.FIRST_FRAME or BUDGET.QUERIES, BUDGET.ARMY_ORDERS
 	ai.StepScan(n)
+	if ai.reactsInContact then
+		ai.ReactInContact(n)
+	end
 	-- The last team can be released earlier in the frame.
 	local slotFrame = n % SLOT_FRAMES
 	if slotFrame == 0 and ai.SimpleAITeamIDsCount > 0 then

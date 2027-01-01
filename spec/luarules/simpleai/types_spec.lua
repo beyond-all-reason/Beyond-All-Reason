@@ -49,6 +49,25 @@ describe("SimpleAI's unit types", function()
 		end
 	end)
 
+	it("move in one of five ways, or not at all", function()
+		for kind, fields in pairs({
+			land = { speed = 60, moveDef = { depth = 22 } },
+			amphibious = { speed = 60, moveDef = { depth = 5000 }, maxWaterDepth = 5000 },
+			hover = { speed = 60, modCategories = { hover = true, notsub = true } },
+			ship = { speed = 60, minWaterDepth = 10 },
+			air = { speed = 60, canFly = true },
+			none = { isBuilding = true },
+		}) do
+			assert.are.equal(kind, loadType(fields).moveKindOf[1] or "none")
+		end
+	end)
+
+	it("convert as much energy as their type says", function()
+		local converter = { energyconv_capacity = "70", energyconv_efficiency = "0.01" }
+		local ai = loadType({ isBuilding = true, customParams = converter }, { unitDef("other", {}) })
+		assert.are.same({ 70 }, ai.converterUse)
+	end)
+
 	describe("have a threat by the root of damage per second and health", function()
 		-- The middle one of three army types of T1 factories has a root of 100 for a cost of 100, so roots are threats.
 		local MIDDLE, FACTORY, T2_FACTORY, T2_ARMY = { speed = 60, metalCost = 100, health = 100 }, 3, 4, 5

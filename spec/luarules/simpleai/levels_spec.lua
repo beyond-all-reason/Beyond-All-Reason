@@ -56,18 +56,25 @@ describe("SimpleAI's levels", function()
 		pause = { 300, 120, 0 },
 		extractors = { 0.25, 1, HUGE },
 		nano = { HUGE, 12, 12 },
+		nanoPerFactory = { 0, 0, 0 },
+		expand = { 0, 0, 0 },
 		defence = { 0.6, 0.35, 0.25 },
 		harvest = { 0, 0, 3 },
 		harvestRange = { 0, 1500, 6000 },
 		storeIncome = { 600, 400, 250 },
 		baseTurrets = { 5, 6, 8 },
 		leastTurrets = { 0, 4, 4 },
+		outposts = { 0, 0, 0 },
 		stockSeconds = { HUGE, HUGE, 60 },
 		bots = { 0, 0, 5 },
 		botRange = { 0, 0, 6000 },
+		defenderBots = { 0, 0, 5 },
 		front = { 0.4, 0.5, 0.6 },
+		cover = { 0, 0, 0 },
 		escorts = { 1, 1, 2 },
 		mend = { 0, 0, 0.7 },
+		mendInFight = { 1, 1, 1 },
+		fieldMend = { 0, 0, 0 },
 		finish = { HUGE, 4, 3 },
 		radars = { 2, 5, 8 },
 		mobileRadars = { 0, 0, 1 },
@@ -80,16 +87,23 @@ describe("SimpleAI's levels", function()
 		flank = { 0, 0, 0.3 },
 		regroup = { 0, 1, 1 },
 		contact = { 0, 0, 1 },
+		marchOdds = { 0, 0, 0.7 },
+		loot = { 0, 0, 0 },
+		fieldWorth = { 0, 0, 0 },
+		hold = { 0, 0, 0 },
+		siege = { 0, 0, 0 },
+		spread = { 0, 0, 0 },
 		leave = { 0, 0, 0.7 },
 		route = { 0, 0, 1 },
 		fallback = { 0, 0, 1 },
-		holdMend = { 0, 0, 0 },
 		memory = { 0, 0, 7200 },
 		marginMobile = { 0, 0.9, 1.3 },
 		marginFixed = { 0, 0.9, 1.5 },
 		guard = { 0, 0, 1 },
+		alarmOdds = { 0, 0, 0 },
 		fund = { 0, 0.25, 0.25 },
 		gift = { 1, 1, 1 },
+		leadT2 = { 0, 0, 0 },
 	}) do
 		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
 			local rows = loadTeam("SimpleAI").LEVELS
@@ -154,12 +168,12 @@ describe("SimpleAI's levels", function()
 		assert.are.same({}, ai.seesAll)
 	end)
 
-	it("give a SimpleDefenderAI more turrets, no wrecks and no units that only repair or see", function()
+	it("give a SimpleDefenderAI more turrets, its own number of bots, no wrecks and nobody that only sees", function()
 		for name, harvest in pairs({ easy = 0, normal = 0, hard = 3 }) do
 			local ai = loadTeam("SimpleDefenderAI", name)
 			local mend = name == "hard" and 0.7 or 0.35
 			local own = { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend, menders = 0, mobileRadars = 0 }
-			own.fund, own.gift = 0, 0
+			own.fund, own.gift, own.bots = 0, 0, ai.LEVELS[name].defenderBots
 			assert.are.same(table.merge(ai.LEVELS[name], own), ai.levelOf[1])
 			assert.are.equal(harvest, ai.LEVELS[name].harvest) -- the other teams of its level keep theirs
 			assert.is_false(ai.harvesting)

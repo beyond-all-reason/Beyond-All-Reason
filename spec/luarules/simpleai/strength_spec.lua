@@ -249,6 +249,34 @@ describe("SimpleAI's army", function()
 		end
 	end)
 
+	it("counts all groups of a team, and those of its allies for the side", function()
+		load({}, {}, {
+			teams = { [0] = "SimpleAIHard", [1] = "", [2] = "SimpleAIHard" },
+			allyTeams = { [0] = 0, [1] = 1, [2] = 0 },
+		})
+		assert.are.same({ 0, 0 }, { ai.ArmyStrength(0), ai.ArmyStrength(2) })
+		local army = ai.armies[0]
+		army.home.threat, army.waves, army.frontGroup = 100, { { threat = 20 }, { threat = 3 } }, { threat = 4000 }
+		ai.armies[2] = { home = { threat = 50000 }, waves = {} }
+		assert.are.same({ 4123, 54123, 54123 }, { ai.ArmyStrength(0), ai.SideStrength(0), ai.SideStrength(2) })
+	end)
+
+	it("knows how strong the units are that its side knows, and when it saw any enemy last", function()
+		load({ memory = MEMORY })
+		assert.are.same({ 0, -math.huge }, { ai.KnownMobile(0) })
+		local units = { [1] = enemy(TANK, CENTRE), [2] = enemy(TANK, OTHER_CENTRE), [3] = enemy(TURRET, CENTRE) }
+		load({ memory = MEMORY }, units)
+		scan()
+		local threat, seenAt = ai.KnownMobile(0)
+		assert.are.equal(400, threat)
+		assert.are.equal(view.mobileAt[ai.CellAt(CENTRE, CENTRE)], seenAt)
+		game.units[2].seenBy[0] = nil
+		watch(CENTRE, OTHER_CENTRE)
+		scan()
+		threat = ai.KnownMobile(0)
+		assert.is_true(threat > 390 and threat < 400) -- it remembers the second one, a little less
+	end)
+
 	describe("finds a way around turrets", function()
 		local TURRET_RANGE = 400
 

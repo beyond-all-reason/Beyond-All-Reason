@@ -24,7 +24,6 @@ local QUIET = {
 	route = 0,
 	fallback = 0,
 	guard = 0,
-	holdMend = 0,
 	memory = 0,
 }
 
