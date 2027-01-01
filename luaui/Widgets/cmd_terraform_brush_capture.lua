@@ -134,9 +134,7 @@ local function base64(data)
 	return s
 end
 
-local function xmlEscape(s)
-	return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"))
-end
+local xmlEscape = string.escapeXml
 
 --------------------------------------------------------------------------------
 -- Shaders

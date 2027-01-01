@@ -21,6 +21,8 @@ end
 ]]
 
 local MESSAGE_CHECK_END = "gameEndChanged"
+local MESSAGE_PREGAME_HEARTBEAT = "pc" -- also read by game_draft_spawn_order
+local PREGAME_HEARTBEAT_INTERVAL = 3 -- in seconds
 
 if gadgetHandler:IsSyncedCode() then
 	local sharedDynamicAllianceVictory = Spring.GetModOptions().shareddynamicalliancevictory
@@ -38,8 +40,7 @@ if gadgetHandler:IsSyncedCode() then
 	local allyteamList = Spring.GetAllyTeamList()
 	local teamList = Spring.GetTeamList()
 	for i = 1, #teamList do
-		local luaAI = Spring.GetTeamLuaAI(teamList[i])
-		if luaAI and (luaAI:find("Raptors") or luaAI:find("Scavengers")) then
+		if BAR.Utilities.IsPvETeam(teamList[i]) then
 			ignoredTeams[teamList[i]] = true
 
 			-- ignore all other teams in this allyteam as well
@@ -82,7 +83,6 @@ if gadgetHandler:IsSyncedCode() then
 	local EMPTY_TABLE = {}
 
 	local playerQuitIsDead = true -- gets turned off for 1v1's
-	local oneTeamWasActive = false
 	local teamToAllyTeam = { [gaiaTeamID] = gaiaAllyTeamID }
 	local playerIDtoAIs = {}
 	local playerInfoCache = {}
@@ -92,6 +92,11 @@ if gadgetHandler:IsSyncedCode() then
 	local killTeamQueue = {}
 	local isFFA = BAR.Utilities.Gametype.IsFFA()
 	local isGamePaused = false
+
+	local pregameAbsenceLimit = 60 / PREGAME_HEARTBEAT_INTERVAL -- in heartbeats of a single client
+	local pregameAbsence = {} -- [playerID] = heartbeats received since a player was last seen
+	local playerWasPresent = false -- players who are still loading are not listed as active
+	local gameStarted = GetGameFrame() > 0
 
 	local gameoverFrame
 	local gameoverWinners
@@ -115,6 +120,7 @@ if gadgetHandler:IsSyncedCode() then
 					unitCount,
 					dead,
 					isAI,
+					isLuaAI,
 					isControlled,
 				},
 			},
@@ -133,8 +139,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		local wipeout = true
 		local allyTeamInfo = allyTeamInfos[allyTeamID]
+		local playsWithoutHost = GG.playsWithoutHost or EMPTY_TABLE -- set by the Take Manager
 		for teamID, team in pairs(allyTeamInfo.teams) do
-			wipeout = wipeout and (team.dead or (playerQuitIsDead and not team.isControlled or not team.hasLeader))
+			local isAbandoned = playerQuitIsDead and not team.isControlled or not team.hasLeader
+			wipeout = wipeout and (team.dead or (isAbandoned and not playsWithoutHost[teamID]))
 		end
 		if wipeout and not allyTeamInfos[allyTeamID].dead then
 			if isFFA and gf < earlyDropGrace then
@@ -191,7 +199,12 @@ if gadgetHandler:IsSyncedCode() then
 			if not team.dead and allResigned then
 				killTeamQueue[teamID] = gf
 			else
-				if not team.hasLeader and not team.dead then
+				-- The engine takes the leader from an AI team when its host quits. Lua AIs play on, and SimpleAI plays for
+				-- the AIs that the Take Manager lists and for the teams that the dev command gave it.
+				local playsOn = team.isLuaAI
+					or (GG.playingAiTeams or EMPTY_TABLE)[teamID]
+					or (GG.SimpleAI and GG.SimpleAI.isAdopted[teamID])
+				if not team.hasLeader and not playsOn and not team.dead then
 					if not killTeamQueue[teamID] then
 						killTeamQueue[teamID] = gf + (Game.gameSpeed * (isFFA and 20 or 12)) -- add a grace period before killing the team
 					end
@@ -304,6 +317,7 @@ if gadgetHandler:IsSyncedCode() then
 					local luaAi = GetTeamLuaAI(teamID)
 					if luaAi and luaAi ~= "" then
 						teamInfo.isAI = true
+						teamInfo.isLuaAI = true
 						teamInfo.isControlled = true
 					end
 
@@ -547,32 +561,42 @@ if gadgetHandler:IsSyncedCode() then
 	end
 	gadget.UnitTaken = gadget.UnitDestroyed
 
+	function gadget:GameStart()
+		gameStarted = true
+	end
+
+	local function isAnyPlayerPresent()
+		local connected = GetPlayerList(true)
+		for i = 1, #connected do
+			local _, _, spectator = GetPlayerInfo(connected[i], false)
+			if not spectator then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- synced code has no clock before the first frame, so absence is timed by each client's own heartbeats
+	local function checkPregameAbandoned(senderID)
+		if isAnyPlayerPresent() then
+			playerWasPresent = true
+			pregameAbsence = {}
+			return
+		end
+		if not playerWasPresent then
+			return
+		end
+		pregameAbsence[senderID] = (pregameAbsence[senderID] or 0) + 1
+		if pregameAbsence[senderID] > pregameAbsenceLimit then
+			GameOver({})
+		end
+	end
+
 	function gadget:RecvLuaMsg(msg, playerID)
 		if msg == MESSAGE_CHECK_END then
 			checkGameEnd()
-			return
-		end
-		-- detect when no players are ingame (thus only specs remain) and shutdown the game
-		if GetGameFrame() == 0 and string.byte(msg, 1) == 112 and string.byte(msg, 2) == 99 then -- 'p'=112, 'c'=99
-			local activeTeams = 0
-			local leaderPlayerID, isDead, isAiTeam, active, spec
-			for _, teamID in ipairs(teamList) do
-				if teamID ~= gaiaTeamID then
-					leaderPlayerID, isDead, isAiTeam = GetTeamInfo(teamID, false)
-					if isDead == 0 and not isAiTeam then
-						_, active, spec = GetPlayerInfo(leaderPlayerID, false)
-						if active and not spec then
-							activeTeams = activeTeams + 1
-						end
-					end
-				end
-			end
-			if activeTeams > 0 then
-				oneTeamWasActive = true
-			end
-			if oneTeamWasActive and activeTeams == 0 then
-				GameOver({})
-			end
+		elseif msg == MESSAGE_PREGAME_HEARTBEAT and not gameStarted then
+			checkPregameAbandoned(playerID)
 		end
 	end
 else -- Unsynced
@@ -583,9 +607,9 @@ else -- Unsynced
 	function gadget:Update(dt)
 		if Spring.GetGameFrame() == 0 then
 			sec = sec + Spring.GetLastUpdateSeconds()
-			if sec > 3 then
+			if sec > PREGAME_HEARTBEAT_INTERVAL then
 				sec = 0
-				Spring.SendLuaRulesMsg("pc")
+				Spring.SendLuaRulesMsg(MESSAGE_PREGAME_HEARTBEAT)
 			end
 		end
 	end

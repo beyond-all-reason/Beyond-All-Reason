@@ -94,6 +94,9 @@ local function loadWidgets(withWall, wallOnly)
 			end
 			return x / #units, 0, 0
 		end,
+		IsSphereInView = function()
+			return true
+		end,
 		WorldToScreenCoords = function(x, _, z)
 			return x, z
 		end,

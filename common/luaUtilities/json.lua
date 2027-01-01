@@ -13,6 +13,7 @@
 --     Returns the table / string / boolean / number / nil / json.null value as a JSON-encoded string.
 --   decode(json_string)
 --     Returns a Lua object populated with the data encoded in the JSON string json_string.
+--     null is decoded to nil, never to json.null.
 --
 -- REQUIREMENTS:
 --   compat-5.1 if using Lua 5.0
@@ -76,8 +77,16 @@ local function encode(v)
 		return '"' .. encodeString(v) .. '"' -- Need to handle encoding in string
 	end
 
+	if vtype == "number" then
+		-- JSON has no inf or nan
+		if v ~= v or v == math.huge or v == -math.huge then
+			return "null"
+		end
+		return base.tostring(v)
+	end
+
 	-- Handle booleans
-	if vtype == "number" or vtype == "boolean" then
+	if vtype == "boolean" then
 		return base.tostring(v)
 	end
 
@@ -199,11 +208,7 @@ end
 --- Decodes a JSON string and returns the decoded value as a Lua data structure / value.
 -- @param s The string to scan.
 -- @return Lua objectthat was scanned, as a Lua table / string / number / boolean or nil.
-local function decode(s)
-	-- Function is re-defined below after token and other items are created.
-	-- Just defined here for code neatness.
-	return null
-end
+local decode
 
 -----------------------------------------------------------------------------
 -- Internal, PRIVATE functions.
@@ -279,10 +284,6 @@ do
 	local type = base.type
 	local error = base.error
 	local assert = base.assert
-	local print = base.print
-	if Spring and Spring.Echo then
-		print = Spring.Echo
-	end
 	local tonumber = base.tonumber
 	-- initialize some values to be used in decoding function
 
@@ -319,29 +320,17 @@ do
 	local tt_object_key, tt_object_colon, tt_object_value, tt_doublequote_string, tt_singlequote_string, tt_array_value, tt_array_separator, tt_numeric, tt_boolean, tt_null, tt_comment_start, tt_comment_middle, tt_ignore --< tt_ignore is special - marked tokens will be tt_ignored
 		=
 			{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
-	--= {myname = "tt_object_key"},{myname = "tt_object_colon"},{myname = "tt_object_value"},{myname = "tt_doublequote_string"},{myname = "tt_singlequote_string"},{myname = "tt_array_value"},{myname = "tt_array_separator"},{myname = "tt_numeric"},{myname = "tt_boolean"},{myname = "tt_null"},{myname = "tt_comment_start"},{myname = "tt_comment_middle"},{myname = "tt_ignore"}
 
 	-- strings to be used in certain token tables
 	local strchars = "" -- all valid string characters (all except newlines)
 	local allchars = "" -- all characters that are valid in comments
-	--local escapechar = {}
 	for i = 0, 0xff do
 		local c = string.char(i)
 		if c ~= "\n" and c ~= "\r" then
 			strchars = strchars .. c
 		end
 		allchars = allchars .. c
-		--escapechar[i] = "\\" .. string.char(i)
 	end
-
-	--[[	
-	charstounescape = "\"\'\\bfnrt/";
-	unescapechars = "\"'\\\b\f\n\r\t\/";
-	for i=1,#charstounescape do
-		escapechar[ charstounescape:byte(i) ] = unescapechars:sub(i,i)
-	end
-]]
-	--
 
 	-- obj key reader, expects the end of the object or a quoted string as key
 	init_token_table(tt_object_key)("tt_object_key: object (' or \" or } or , expected)")
@@ -441,7 +430,7 @@ do
 		:to("]")
 
 	-- valid number tokens
-	init_token_table(tt_numeric)("tt_numeric: number"):link(tt_ignore):to("0123456789.-Ee")
+	init_token_table(tt_numeric)("tt_numeric: number"):link(tt_ignore):to("0123456789.+-Ee")
 
 	-- once a comment has been started with /, a * is expected
 	init_token_table(tt_comment_start)("comment start (* expected)"):link(tt_comment_middle):to("*")
@@ -472,7 +461,7 @@ do
 	}
 
 	function decode(js_string)
-		local pos = 1 -- position in the string
+		local pos = strfind(js_string, "^\239\187\191") and 4 or 1 -- position in the string, past a byte order mark
 		local len = #js_string
 
 		-- read the next byte value
@@ -494,11 +483,6 @@ do
 			end
 			return "Line " .. line .. " character " .. lpos
 		end
-
-		-- debug func
-		--local function status (str)
-		--	print(str.." ("..s:sub(math.max(1,p-10),p+10)..")")
-		--end
 
 		-- read the next token, according to the passed token table
 		local function next_token(tok)
@@ -544,7 +528,6 @@ do
 			end
 
 			local rewrite = false
-			--local returnString = {}
 			repeat
 				local t = next_token(tok)
 				if t == c_esc then
@@ -556,10 +539,7 @@ do
 					if e == 117 or e == 47 then
 						rewrite = true
 					end
-					--table.insert(returnString, js_string:sub(start, pos-2))
-					--table.insert(returnString, escapechar[ js_string:byte(pos) ])
 					pos = pos + 1
-					--start = pos
 				end -- jump over escaped chars, no matter what
 			until t == true
 			local literal = js_string:sub(start - 1, pos - 1)
@@ -567,24 +547,18 @@ do
 				literal = rewriteJsonOnlyEscapes(literal)
 			end
 			return (base.loadstring("return " .. literal)())
-
-			-- We consider the situation where no escaped chars were encountered separately,
-			-- and use the fastest possible return in this case.
-
-			--if 0 == #returnString then
-			--	return js_string:sub(start,pos-2)
-			--else
-			--	table.insert(returnString, js_string:sub(start,pos-2))
-			--	return table.concat(returnString,"");
-			--end
-			--return js_string:sub(start,pos-2)
 		end
 
 		local function read_num()
 			local start = pos
 			-- stops at the first byte not in tt_numeric
-			pos = strfind(js_string, "[^0-9%.%-Ee]", pos) or len + 1
-			return tonumber(strsub(js_string, start - 1, pos - 1))
+			pos = strfind(js_string, "[^0-9%.%+%-Ee]", pos) or len + 1
+			local number = tonumber(strsub(js_string, start - 1, pos - 1))
+			if not number then
+				pos = start - 1
+				error("Invalid number at " .. location())
+			end
+			return number
 		end
 
 		-- read_bool and read_null are both making an assumption that I have not tested:
@@ -671,7 +645,6 @@ do
 
 		-- read arrays, empty array expected as o arg
 		function read_array(o, i)
-			--if not i then status "arr open" end
 			i = i or 1
 			-- loop until ...
 			while true do
@@ -688,7 +661,6 @@ do
 					t = read_comment(tt_array_value)
 				end
 				if t == true then -- ... we found a terminator token
-					--status "arr close"
 					return o
 				end
 				i = i + 1
@@ -727,24 +699,21 @@ do
 		end
 
 		-- now let's read data from our string and pretend it's an object value
-		local r = read_object_value()
-		if pos <= #js_string then
-			-- not sure about what to do with dangling characters
-			--error("Dangling characters in JSON code ("..location()..")")
-		end
-
-		return r
+		-- text after the value is ignored; camera_joystick relies on it when socket packets coalesce
+		return read_object_value()
 	end
 
 	instrumentedDecode = function(js_string)
-		if tracy then
-			tracy.ZoneBeginN("Json:Decode")
+		if not tracy then
+			return decode(js_string)
 		end
-		local localret = decode(js_string)
-		if tracy then
-			tracy.ZoneEnd()
+		tracy.ZoneBeginN("Json:Decode")
+		local ok, result = pcall(decode, js_string)
+		tracy.ZoneEnd()
+		if not ok then
+			error(result, 0)
 		end
-		return localret
+		return result
 	end
 end
 

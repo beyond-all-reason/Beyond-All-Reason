@@ -32,8 +32,9 @@ if gadgetHandler:IsSyncedCode() then
 	local GetUnitIsCloaked = Spring.GetUnitIsCloaked
 
 	function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams)
+		local nParams = #cmdParams
 		if
-			(#cmdParams == 1)
+			(nParams == 1 or nParams == 5)
 			and GetUnitIsCloaked(cmdParams[1])
 			and (GetUnitAllyTeam(unitID) ~= GetUnitAllyTeam(cmdParams[1]))
 			and not IsUnitInRadar(cmdParams[1], GetUnitAllyTeam(unitID))

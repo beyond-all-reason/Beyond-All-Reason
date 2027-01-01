@@ -1367,25 +1367,17 @@ if gadgetHandler:IsSyncedCode() then
 		--tracy.ZoneEnd()
 	end
 
-	function gadget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions, cmdTag)
-		if cmdID == CMD_STOP and setTargetData[unitID] then
+	function gadget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions, cmdTag, _, _, _, fromInsert)
+		if
+			cmdID == CMD_STOP
+			and setTargetData[unitID]
+			and (not fromInsert or Game.Commands.IsEnqueuedFirst(unitID, cmdID, cmdTag, cmdOptions, fromInsert))
+		then
 			removeWithStop(unitID)
 		end
 	end
 
-	function gadget:AllowCommand(
-		unitID,
-		unitDefID,
-		teamID,
-		cmdID,
-		cmdParams,
-		cmdOptions,
-		cmdTag,
-		playerID,
-		fromSynced,
-		fromLua,
-		fromInsert
-	)
+	function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions)
 		-- Accepts: CMD_UNIT_SET_TARGET_NO_GROUND, CMD_UNIT_SET_TARGET, CMD_UNIT_SET_TARGET_RECTANGLE, CMD_UNIT_CANCEL_TARGET.
 		--tracy.ZoneBeginN(string.format("AllowCommand %s %s", tostring(fromSynced), tostring(fromLua)))
 		--tracy.Message(string.format("Allowcommand params %s %s", table.toString(cmdOptions), table.toString(cmdParams)))
