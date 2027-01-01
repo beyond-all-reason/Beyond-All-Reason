@@ -27,10 +27,14 @@ return function(ai)
 		return home / max(home + enemy, 1)
 	end
 
+	-- With the dial `cover` also where allied units hold the place.
 	function ai.IsFieldOpen(teamID, x, z)
-		if IsSafe(x, z, teamID) then
-			local front = levelOf[teamID].front
-			return front >= 1 or PositionOf(teamID, x, z) <= front or CoverAt(teamID, x, z) > 0
+		local level, isSafe = levelOf[teamID], IsSafe(x, z, teamID)
+		local isOpen = isSafe and (level.front >= 1 or PositionOf(teamID, x, z) <= level.front)
+		if isOpen or (level.cover > 0 and ai.IsCovered(x, z, teamID)) then
+			return true
+		elseif isSafe then
+			return CoverAt(teamID, x, z) > 0
 		end
 		local cover = IsMarked(x, z, teamID) and 0 or CoverAt(teamID, x, z)
 		return cover > 0 and cover >= COVER_FOR_ENEMIES * ThreatAt(teamID, x, z)

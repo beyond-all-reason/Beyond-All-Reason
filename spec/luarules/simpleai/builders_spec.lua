@@ -223,6 +223,277 @@ describe("A place where SimpleAI lost a unit to an enemy", function()
 	end)
 end)
 
+describe("SimpleAI's builder on its way", function()
+	local STOP, REPAIR, RECLAIM, GUARD, MEX = 0, 40, 90, 25, SimpleAISupport.MEX
+	local COMMANDER, NANO_TURRET = SimpleAISupport.COMMANDER, SimpleAISupport.NANO_TURRET
+	local X, Z = 4000, 4000 -- where it starts, with 40 per second
+	local game, ai, builder ---@type SimpleAIBuildersGame, SimpleAIContext, SimpleAISpecWorldUnit
+
+	local function load(isBlocked)
+		game = SimpleAISupport.load({
+			teams = { [TEAM] = "SimpleAI", [ENEMY] = "" },
+			unitDefs = SimpleAISupport.BUILDER_DEFS,
+			units = { [BUILDER] = { defID = CONSTRUCTOR, team = TEAM, x = X, z = Z } },
+			metalSpots = {},
+			isBlockedAt = function()
+				return isBlocked or false
+			end,
+		}) --[[@as SimpleAIBuildersGame]]
+		game.gadget:Initialize()
+		ai, builder = game.ai, game.units[BUILDER]
+		ai.slotTeamID = TEAM
+	end
+
+	before_each(function()
+		load()
+	end)
+
+	local function sendTo(x, z)
+		ai.GiveOrderAt(BUILDER, -MEX, x, 50, z, 0, 0)
+		ai.SetPlan(BUILDER, TEAM, "extractor", 1, MEX, nil, x, z, 0)
+	end
+
+	---Visits it every 15 frames and moves it in between.
+	---@param move fun(unit: table, frame: integer)?
+	---@param most integer? frames
+	---@return integer? frame in which it was stopped
+	local function visit(move, most)
+		local first = ai.slotFrame
+		for frame = first, first + (most or 6000) do
+			if move then
+				move(builder, frame)
+			end
+			if frame % 15 == 0 then
+				ai.slotFrame = frame
+				ai.ReleaseStuckBuilder(BUILDER)
+				local last = game.orders[#game.orders]
+				if last and last.cmdID == STOP then
+					game.orders = {}
+					return frame
+				end
+			end
+		end
+	end
+
+	local function isClosed(x, z)
+		return ai.IsClosed(TEAM, CONSTRUCTOR, x, z)
+	end
+
+	it("is stopped after 300 frames without a step, and all of its side leave the place alone", function()
+		sendTo(5000, 4000)
+		assert.are.equal(300, visit())
+		assert.is_nil(ai.plans[BUILDER])
+		assert.are.equal(0, builder.commands)
+		assert.is_true(isClosed(5000, 4000))
+		assert.is_false(ai.IsClosed(TEAM, MEX, 5000, 4000, "room"))
+	end)
+
+	it("is stopped when it only goes to and fro, after 450 frames without getting nearer", function()
+		sendTo(5000, 4000)
+		local stop = assert(visit(SimpleAISupport.wiggle(X, Z, 100, 300))) -- in the first half of it gets nearer
+		assert.is_true(stop >= 450 and stop <= 600)
+		assert.is_true(isClosed(5000, 4000))
+	end)
+
+	it("is stopped after twice as long when the goal is more than 1500 away", function()
+		sendTo(5600, 4000)
+		local stop = assert(visit(SimpleAISupport.wiggle(X, Z, 90, 300)))
+		assert.is_true(stop >= 900 and stop <= 1050)
+	end)
+
+	it("goes on along a way that first leads away from its goal", function()
+		sendTo(5000, 4000)
+		local way = { { x = 2500, z = 4000 }, { x = 2500, z = 6000 }, { x = 5000, z = 6000 }, { x = 5000, z = 4100 } }
+		local goAlong = SimpleAISupport.along(way, 120)
+		assert.is_nil(visit(goAlong, 1950)) -- 7900 at 120 per second take 1975 frames
+		assert.is_false(isClosed(5000, 4000))
+	end)
+
+	it("is stopped after three times what the straight way takes, and 450 frames more", function()
+		sendTo(4800, 4000)
+		local function goRound(unit, frame)
+			unit.x, unit.z = X + 400 * math.sin(frame / 100), Z + 400 * math.cos(frame / 100)
+		end
+		assert.are.equal(2475, visit(goRound)) -- it starts 894 away, which takes 671 frames
+	end)
+
+	it("goes on as long as it gets 48 nearer in that time", function()
+		for speed, expected in pairs({ [0.15] = 2700, [0.05] = 450 }) do -- 2700 is the end for a way of 750 frames
+			load()
+			ai.GiveOrderAt(BUILDER, CMD_MOVE, 5000, 50, 4000, nil, 0)
+			assert.are.equal(
+				expected,
+				visit(function(unit, frame)
+					unit.x = X + speed * frame
+				end)
+			)
+		end
+	end)
+
+	it("has as much time again after another order", function()
+		ai.GiveOrderAt(BUILDER, CMD_MOVE, 5000, 50, 4000, nil, 0)
+		assert.is_nil(visit(nil, 300))
+		ai.GiveOrderAt(BUILDER, CMD_MOVE, 5000, 50, 5000, nil, 0)
+		assert.are.equal(750, visit())
+	end)
+
+	it("is not stopped while it works or is stunned", function()
+		sendTo(4100, 4000)
+		builder.isWorking = true
+		assert.is_nil(visit(nil, 1200))
+		builder.isWorking, builder.isParalysed = nil, true
+		assert.is_nil(visit(nil, 1200))
+		builder.isParalysed = nil
+		local now = ai.slotFrame
+		assert.are.equal(now + 300, visit())
+	end)
+
+	it("tells that a building has no room where it stands beside the place without beginning it", function()
+		sendTo(4140, 4000)
+		assert.are.equal(300, visit())
+		assert.is_true(ai.IsClosed(TEAM, MEX, 4140, 4000, "room"))
+		assert.is_false(isClosed(4140, 4000))
+	end)
+
+	it("is also watched on a walk and on the way to something to repair", function()
+		ai.GiveOrderAt(BUILDER, CMD_MOVE, 5000, 50, 4000, nil, 0)
+		ai.areaWorkEnds[BUILDER] = 99999
+		assert.are.equal(450, visit())
+		assert.is_nil(ai.areaWorkEnds[BUILDER])
+		assert.is_true(isClosed(5000, 4000))
+
+		load()
+		game.add(5, { defID = NANO_TURRET, team = TEAM, x = 5000, z = 4000, health = 50 })
+		game.env.Spring.GiveOrderToUnit(BUILDER, REPAIR, 5, 0)
+		assert.are.equal(450, visit())
+		assert.is_true(isClosed(5000, 4000))
+
+		load() -- a unit that moves tells nothing of the place
+		game.add(5, { defID = TANK, team = TEAM, x = 5000, z = 4000, health = 50 })
+		game.env.Spring.GiveOrderToUnit(BUILDER, REPAIR, 5, 0)
+		assert.are.equal(450, visit())
+		assert.is_false(isClosed(5000, 4000))
+	end)
+
+	it("is left alone while it repairs around a place, guards a factory or retreats", function()
+		ai.GiveOrderAt(BUILDER, REPAIR, 5000, 50, 4000, 500, 128)
+		assert.is_nil(visit(nil, 1200))
+		game.add(5, { defID = SimpleAISupport.FACTORY, team = TEAM, x = 5000, z = 4000 })
+		game.env.Spring.GiveOrderToUnit(BUILDER, GUARD, 5, 0)
+		assert.is_nil(visit(nil, 1200))
+		builder.repairs = 5 -- the engine puts that before the guard
+		assert.is_nil(visit(nil, 1200))
+		builder.repairs, builder.defID, ai.commanderRetreats[BUILDER] = nil, COMMANDER, true
+		ai.GiveOrderAt(BUILDER, CMD_MOVE, 5000, 50, 4000, nil, 0)
+		assert.is_nil(visit(nil, 1200))
+	end)
+
+	it("may take its time inside of a field of wrecks, as long as it does not stand still", function()
+		ai.GiveOrderAt(BUILDER, RECLAIM, 4200, 50, 4000, 400, 64)
+		assert.is_nil(visit(SimpleAISupport.wiggle(X, Z, 90, 300), 1800))
+		game.units[BUILDER].x = 3000
+		ai.GiveOrderAt(BUILDER, RECLAIM, 5000, 50, 4000, 400, 64)
+		assert.is_not_nil(visit(SimpleAISupport.wiggle(3000, Z, 90, 300)))
+		assert.is_true(isClosed(5000, 4000))
+	end)
+
+	it("does not tell of the place to which it fled, nor where a commander walks", function()
+		game.units[11] = { defID = TANK, team = ENEMY, x = 4300, z = 4000, seenBy = { [0] = "los" } }
+		ai.DefendConstructor(BUILDER)
+		game.units[11] = nil
+		local flight = assert(game.orders[1])
+		assert.are.equal(CMD_MOVE, flight.cmdID)
+		assert.are.equal(450, visit())
+		assert.is_false(isClosed(flight.params[1], flight.params[3]))
+
+		builder.defID = COMMANDER
+		ai.GiveOrderAt(BUILDER, CMD_MOVE, 5000, 50, 4000, nil, 0)
+		assert.is_not_nil(visit())
+		assert.is_false(isClosed(5000, 4000))
+	end)
+
+	it("closes only the first place when it is shut in, and others again once it came out", function()
+		for i, x in ipairs({ 5000, 6000, 7000 }) do
+			sendTo(x, 4000)
+			visit()
+			assert.are.equal(i == 1, isClosed(x, 4000))
+		end
+		builder.x = X + 400
+		sendTo(6000, 4000)
+		visit()
+		assert.is_true(isClosed(6000, 4000))
+	end)
+
+	it("is not shut in when it failed there more than 3,600 frames ago", function()
+		for frames, expected in pairs({ [3600] = false, [3615] = true }) do
+			load()
+			sendTo(5000, 4000)
+			local first = assert(visit())
+			ai.slotFrame = first + frames - 300
+			sendTo(6000, 4000)
+			assert.are.equal(first + frames, visit())
+			assert.are.equal(expected, isClosed(6000, 4000))
+		end
+	end)
+
+	it("leaves the need out for 900 frames when it fails again where it did before", function()
+		for i, leftOutUntil in ipairs({ false, 1500 }) do
+			ai.GiveOrderAt(BUILDER, -SimpleAISupport.SOLAR, 4000 + 1000 * i, 50, 4000, 0, 0)
+			ai.SetPlan(BUILDER, TEAM, "energy", 20, SimpleAISupport.SOLAR, nil, 4000 + 1000 * i, 4000, 0)
+			assert.are.equal(300 * i, visit())
+			assert.are.equal(leftOutUntil, ai.leftOutNeeds[BUILDER] and ai.leftOutNeeds[BUILDER].energy or false)
+		end
+		sendTo(7000, 4000)
+		assert(ai.plans[BUILDER]).spot = { x = 7000, z = 4000 } -- an extractor can stand on other ones
+		visit()
+		assert.is_nil(assert(ai.leftOutNeeds[BUILDER]).extractor)
+	end)
+
+	describe("whose order the engine ended", function()
+		-- Without a building, as when it finds no way.
+		local function endOrder()
+			builder.commands = 0
+			ai.ReleaseStuckBuilder(BUILDER)
+			assert.are.same({}, ai.plans)
+			return { isClosed(5000, 4000), ai.IsClosed(TEAM, MEX, 5000, 4000, "room") }
+		end
+
+		it("did not get to the place, or found no room there", function()
+			sendTo(5000, 4000)
+			assert.are.same({ true, false }, endOrder())
+
+			load(true)
+			sendTo(5000, 4000)
+			assert.are.same({ false, true }, endOrder())
+
+			load()
+			sendTo(5000, 4000)
+			builder.x = 4900
+			assert.are.same({ false, true }, endOrder())
+		end)
+
+		it("has not failed when the building was begun, nor as a commander", function()
+			sendTo(5000, 4000)
+			ai.StartPlan(BUILDER, MEX)
+			assert.are.same({ false, false }, endOrder())
+			builder.defID = COMMANDER
+			sendTo(5000, 4000)
+			builder.commands = 0
+			ai.ReleaseStuckBuilder(BUILDER)
+			assert.is_not_nil(ai.plans[BUILDER]) -- which ends as before
+			assert.is_false(isClosed(5000, 4000))
+		end)
+
+		it("has not failed with work without a building", function()
+			ai.GiveOrderAt(BUILDER, RECLAIM, 5000, 50, 4000, 400, 64)
+			ai.SetPlan(BUILDER, TEAM, "wreck", 1)
+			builder.commands = 0
+			ai.ReleaseStuckBuilder(BUILDER)
+			assert.is_false(isClosed(5000, 4000))
+		end)
+	end)
+end)
+
 describe("SimpleAI's construction turret", function()
 	it("works in its reach for good, at once or after the orders that it has", function()
 		local game = newMeeting({})

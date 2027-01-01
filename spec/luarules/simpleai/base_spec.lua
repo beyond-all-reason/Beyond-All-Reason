@@ -326,6 +326,65 @@ describe("SimpleAI's search for a place", function()
 			end
 		end
 	end)
+
+	it("leaves out ground that builders like it did not get to, or that had no room for the building", function()
+		for _, failure in ipairs({
+			{ CONSTRUCTOR, "reach", isLeftOut = true },
+			{ SOLAR, "room", isLeftOut = true },
+			{ STORE, "room", isLeftOut = false },
+		}) do
+			local game = newGame()
+			stand(game, { { SOLAR, 4000, 4000 }, { SOLAR, 4700, 4000 } })
+			for _, x in ipairs({ 3900, 4000, 4100 }) do
+				for _, z in ipairs({ 3900, 4000, 4100 }) do
+					game.ai.LogFailure(TEAM, failure[1], x, z, failure[2])
+				end
+			end
+			local found = assert(place(game, SOLAR, 4000, 4100))
+			assert.are.equal(failure.isLeftOut, found[1] > 4600)
+		end
+	end)
+
+	it("leaves out ground near which the builder cannot stand, which others may use", function()
+		-- Cliffs around the nearest building, further than its reach.
+		local game = newGame({ cliffs = { { 3800, 3800, 4200, 4200 } } })
+		stand(game, { { SOLAR, 4000, 4000 }, { SOLAR, 4700, 4000 } })
+		assert.is_true(assert(place(game, SOLAR, 4000, 4300))[1] > 4600)
+		assert.is_nil(next(assert(game.ai.sites[11]).taken or {}))
+		game.units[BUILDER].defID = AIR_CONSTRUCTOR
+		assert.is_true(assert(place(game, SOLAR, 4000, 4300))[1] < 4200)
+	end)
+
+	it("is across the water only for a builder that goes there", function()
+		for defID, isAcross in pairs({ [SimpleAISupport.HOVER_CONSTRUCTOR] = true, [CONSTRUCTOR] = false }) do
+			local game = newGame({
+				unitDefs = table.merge(SimpleAISupport.SEA_DEFS, { [SOLAR] = DEFS[SOLAR] }),
+				groundHeight = function(x)
+					return x > 4200 and -60 or 50
+				end,
+			})
+			game.units[BUILDER].defID = defID
+			stand(game, { { SOLAR, 4500, 4000 }, { SOLAR, 3500, 4000 } })
+			assert.are.equal(isAcross, assert(place(game, SOLAR, 4190, 4000))[1] > 4200)
+		end
+	end)
+
+	it("finds open water up to 1800 from a base on land for a factory that needs it", function()
+		local sea = SimpleAISupport.seaSetup({ teams = { [TEAM] = "SimpleAI", [ALLY] = "", [ENEMY] = "" } }) ---@type any
+		local YARD, HOVER = SimpleAISupport.ADVANCED_SHIPYARD, SimpleAISupport.HOVER_CONSTRUCTOR
+		for shore, isFound in pairs({ [900] = true, [1700] = true, [1900] = false }) do
+			sea.groundHeight = function(x, z)
+				return (x - 2000) ^ 2 + (z - 4000) ^ 2 > shore ^ 2 and -60 or 50
+			end
+			sea.units = { [BUILDER] = { defID = HOVER, team = TEAM, x = 2200, z = 4000 } }
+			local game = newGame(sea)
+			stand(game, { { SimpleAISupport.HOVER_FACTORY, 2000, 4000, WEST }, { SOLAR, 2300, 4300 } })
+			local found = place(game, YARD, 2200, 4000)
+			assert.are.equal(isFound, found ~= nil)
+			assert.is_true(not found or sea.groundHeight(found[1], found[2]) < 0)
+			assert.is_nil(next(game.ai.searchRing))
+		end
+	end)
 end)
 
 describe("The lane in front of a factory of SimpleAI", function()

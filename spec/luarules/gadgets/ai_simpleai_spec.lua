@@ -158,6 +158,7 @@ end
 ---@field unseen boolean? neither in sight nor on radar of its enemies
 
 ---@class SimpleAISpecWorld
+---@field frame integer? 0 by default
 ---@field synced boolean
 ---@field units table<integer, SimpleAISpecUnit>
 ---@field aiTeams integer
@@ -449,7 +450,7 @@ local function loadGadget(world)
 				return world.modOptions
 			end,
 			GetGameFrame = function()
-				return 0
+				return world.frame or 0
 			end,
 			GetMapStartPositions = function()
 				return {}
@@ -875,6 +876,7 @@ describe("SimpleAI builders", function()
 		local gadget = loadGadget(world)
 		runTurn(gadget, 1)
 		assert.are.same({ 4000, 50, 4080, 1 }, buildOrders(world, SOLAR)[1].params)
+		gadget:UnitCreated(5, SOLAR, 0, 2)
 		world.orders = {}
 		addUnit(world, 4, NANO_TURRET, 0, 4000, 4144)
 		gadget:MetaUnitAdded(4, NANO_TURRET, 0)
@@ -1085,7 +1087,7 @@ describe("SimpleAI builders", function()
 
 		gadget:MetaUnitRemoved(2, CONSTRUCTOR, 0) -- the next builder has the same ID
 		world.orders, world.units[2].commands = {}, 0
-		runTurn(gadget, 63) -- 300 frames after no spot was left
+		runTurn(gadget, 150) -- long after no spot was left
 		assert.are.equal(4200, buildOrders(world, MEX)[1].params[1])
 	end)
 
@@ -2264,7 +2266,7 @@ describe("SimpleAI anti-air", function()
 		end
 	end
 
-	-- What the builders order in these turns. Anti-air turrets stand at the end of the turn.
+	-- What the builders order in these turns. They begin it, and anti-air turrets stand at the end of the turn.
 	local function projects(first, last)
 		local ordered = {}
 		for turn = first, last do
@@ -2274,6 +2276,7 @@ describe("SimpleAI anti-air", function()
 				local defID = -order.cmdID
 				if defID > 0 then
 					ordered[#ordered + 1] = defID
+					gadget:UnitCreated(200 + turn, defID, world.units[order.unitID].team, order.unitID)
 				end
 				if defID == ANTI_AIR then
 					local team = world.units[order.unitID].team
@@ -2712,6 +2715,7 @@ describe("SimpleAI teams that join during the game", function()
 	end)
 
 	it("make the gadget count the units of all teams once", function()
+		world.dials = { cover = 0, alarmOdds = 0 } -- or a scan reads those of its own side, too
 		load()
 		adopt(0)
 		play(1, 1)
@@ -3316,9 +3320,24 @@ describe("SimpleAI's log", function()
 		for unitID = 1, 3 do
 			gadget:MetaUnitAdded(unitID, world.units[unitID].defID, unitID % 2)
 		end
-		assert.are.equal(2, #world.echoes)
+		-- Each line takes longer than the rest of its frame, so they wait for one each after the start.
+		for frame = 0, 60 do
+			gadget:GameFrame(frame)
+			local expected = frame < 35 and 0 or frame == 35 and 1 or 2
+			assert.are.equal(expected, #world.echoes, frame)
+		end
 		assert.are.equal("[SimpleAI] com reaches", (world.echoes[1] or ""):sub(1, 22))
 		assert.are.equal("[SimpleAI] com2 reaches", (world.echoes[2] or ""):sub(1, 23))
+	end)
+
+	it("has none for a commander that comes later", function()
+		local world = newWorld()
+		addUnit(world, 1, COMMANDER, 0)
+		local gadget = loadGadget(world)
+		world.echoes, world.frame = {}, 60
+		gadget:MetaUnitAdded(1, COMMANDER, 0)
+		gadget:GameFrame(61)
+		assert.are.same({}, world.echoes)
 	end)
 end)
 
@@ -3374,10 +3393,11 @@ describe("SimpleAI factory count", function()
 		assert.are.equal(1, factoriesOrdered(2))
 	end)
 
-	it("lets a team without a factory order one again when the first order was lost", function()
+	it("lets a team without a factory order one again when the first one was lost", function()
 		world.units[2] = nil
 		gadget = loadGadget(world)
 		assert.are.equal(1, factoriesOrdered(1))
+		gadget:UnitCreated(4, FACTORY, 0, 3)
 		assert.are.equal(1, factoriesOrdered(2))
 	end)
 

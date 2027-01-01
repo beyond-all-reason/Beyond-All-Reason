@@ -117,7 +117,7 @@ describe("SimpleAI's metal spots", function()
 		end)
 	end
 
-	it("are free again 300 frames after the builder that planned on them came to a stop on its way", function()
+	it("are left out for 60 seconds after the builder that planned on them came to a stop on its way", function()
 		local game, open = newGame({ metalSpots = { near } })
 		game.add(3, { defID = SimpleAISupport.FACTORY, team = TEAM, x = 500, z = 500, queue = 2 })
 		game.resources[TEAM].energy.income = 1000
@@ -126,8 +126,11 @@ describe("SimpleAI's metal spots", function()
 		assert.are.equal(-MEX, game.orders[#game.orders].cmdID)
 		game.add(OTHER_BUILDER, { defID = CONSTRUCTOR, team = TEAM, x = 5000, z = 5000, commands = 1 })
 		game.run(15, 314)
-		assert.is_nil(open(OTHER_BUILDER))
+		assert.is_not_nil(game.ai.claims[TEAM][near])
 		game.run(315, 329)
+		assert.is_nil(game.ai.claims[TEAM][near])
+		assert.is_nil(open(OTHER_BUILDER))
+		game.ai.slotFrame = 315 + 1800
 		assert.are.equal(near, select(2, open(OTHER_BUILDER)))
 		assert.is_nil(open()) -- the one that got stuck does not try again
 	end)
@@ -144,6 +147,7 @@ describe("SimpleAI's metal spots", function()
 			SimpleAISupport.unitDef("weak", { isBuilding = true, extractsMetal = 0.001, maxWaterDepth = 1000 })
 		defs[ADVANCED_CONSTRUCTOR] = table.shallowCopy(defs[CONSTRUCTOR])
 		defs[ADVANCED_CONSTRUCTOR].buildOptions = { WEAK_FLOATING, STEEP, ADVANCED_MEX, FLOATING }
+		defs[ADVANCED_CONSTRUCTOR].moveDef = { depth = 1000 }
 		local game, open = newGame({
 			unitDefs = defs,
 			groundHeight = function()
@@ -168,25 +172,26 @@ describe("SimpleAI's metal spots", function()
 		assert.is_nil(open())
 	end)
 
-	it("stop the search of the whole team for 300 frames once a constructor finds none", function()
+	it("stop the search of a constructor that finds none for 300 frames, and no other one's", function()
 		local game, open = newGame({ metalSpots = {} })
 		game.ai.slotFrame = 15
 		game.add(OTHER_BUILDER, { defID = COMMANDER, team = TEAM, x = 1000, z = 1000 })
 		assert.is_nil(open(OTHER_BUILDER)) -- it looks at those near its home only
-		assert.are.equal(0, game.ai.teams[TEAM].noSpotUntil)
+		assert.are.same({}, game.ai.noSpotUntil)
 		assert.is_nil(open())
-		assert.are.equal(315, game.ai.teams[TEAM].noSpotUntil)
+		assert.are.same({ [BUILDER] = 315 }, game.ai.noSpotUntil)
+		assert.are.equal(0, game.ai.teams[TEAM].noSpotUntil)
 
 		game, open = newGame()
 		open()
-		assert.are.equal(0, game.ai.teams[TEAM].noSpotUntil)
+		assert.are.same({}, game.ai.noSpotUntil)
 	end)
 
 	it("are no matter for a builder without extractors", function()
 		local game, open = newGame()
 		game.ai.BuildOptions[CONSTRUCTOR].extractors = {}
 		assert.is_nil(open())
-		assert.are.equal(0, game.ai.teams[TEAM].noSpotUntil)
+		assert.are.same({}, game.ai.noSpotUntil)
 	end)
 end)
 
@@ -333,6 +338,207 @@ describe("SimpleAI's knowledge of dangerous metal spots", function()
 			game.ai.armies[TEAM] = { alarm = alarm } --[[@as SimpleAIArmy]]
 			assert.are.equal(case.expected, select(2, open()), name)
 		end
+	end)
+end)
+
+describe("SimpleAI's metal spots under water", function()
+	-- The island of seaSetup: 2 spots on land, 1 on the shore, and the nearest of 4 under deep water 1200 from its middle.
+	local SHORE, DEEP = { x = 2800, y = -10, z = 4000 }, { x = 3200, y = -60, z = 4000 }
+	local HOVER = SimpleAISupport.HOVER_CONSTRUCTOR
+
+	local function newSea(setup)
+		local sea = SimpleAISupport.seaSetup() ---@type any
+		sea.unitDefs, sea.metalSpots = table.shallowCopy(sea.unitDefs), { DEEP, SHORE }
+		sea.unitDefs[MEX] = table.merge(sea.unitDefs[MEX], { maxWaterDepth = 10e6 }) -- as the real ones
+		sea.units = { [BUILDER] = { defID = CONSTRUCTOR, team = TEAM, x = 2850, z = 4000 } }
+		for name, value in pairs(setup or {}) do
+			sea[name] = value
+		end
+		return newGame(sea)
+	end
+
+	it("are for builders that can stand near them", function()
+		local game, open = newSea()
+		assert.are.equal(SHORE, select(2, open()))
+		game.ai.claims[0][SHORE] = OTHER_BUILDER
+		assert.is_nil(open()) -- nor the next deep spot, for no builder of its kind
+		game.add(OTHER_BUILDER, { defID = HOVER, team = TEAM, x = 2850, z = 4000 })
+		assert.are.equal(DEEP, select(2, open(OTHER_BUILDER)))
+		assert.are.same({ [BUILDER] = 300 }, game.ai.noSpotUntil) -- the hover goes on
+	end)
+
+	it("are like steep ground where there is metal everywhere", function()
+		for _, cliffs in ipairs({ {}, { { 0, 0, 2000, 2000 } } }) do
+			local _, open = newGame({ metalSpots = false, cliffs = cliffs })
+			assert.are.equal(cliffs[1] == nil, open() ~= nil)
+		end
+	end)
+
+	it("are also closed by failures there", function()
+		local game, open = newGame({ metalSpots = false })
+		for x = 128, game.env.Game.mapSizeX, 256 do
+			for z = 128, game.env.Game.mapSizeZ, 256 do
+				game.ai.LogFailure(TEAM, CONSTRUCTOR, x, z, "reach")
+			end
+		end
+		assert.is_nil(open())
+	end)
+
+	it("are left out on the land behind the water", function()
+		local behind = { x = 6000, y = 50, z = 4000 }
+		local _, open = newSea({
+			metalSpots = { behind },
+			groundHeight = function(x)
+				return x > 3500 and x < 5000 and -60 or 50
+			end,
+		})
+		assert.is_nil(open())
+	end)
+end)
+
+describe("SimpleAI's failures at metal spots", function()
+	it("close them for builders of the same kind, and for an extractor without room there", function()
+		local game, open = newGame()
+		game.add(OTHER_BUILDER, { defID = CONSTRUCTOR, team = TEAM, x = 1000, z = 1000 })
+		game.ai.LogFailure(TEAM, CONSTRUCTOR, near.x, near.z, "reach")
+		assert.are.equal(far, select(2, open(OTHER_BUILDER)))
+		game, open = newGame()
+		game.ai.LogFailure(TEAM, SOLAR, near.x, near.z, "room")
+		assert.are.equal(near, select(2, open()))
+		game.ai.LogFailure(TEAM, MEX, near.x, near.z, "room")
+		assert.are.equal(far, select(2, open()))
+	end)
+end)
+
+describe("SimpleAI's choice between metal spots", function()
+	---Loses an extractor of the team on the spot to an enemy, unless nobody is named.
+	local function lose(game, spot, attacker)
+		game.add(7, { defID = MEX, team = TEAM, x = spot.x + 8, z = spot.z })
+		game.remove(7, attacker)
+	end
+
+	it("takes one that the side lost at 60% of its distance", function()
+		for x, expected in pairs({ [2000] = 1, [2030] = 2 }) do -- 600 against 600 or 618
+			local lost, other = { x = x, y = 50, z = 1000 }, { x = 1000, y = 50, z = 1610 }
+			local game, open = newGame({
+				metalSpots = { lost, other },
+				allyTeams = { [TEAM] = 1, [ALLY] = 1, [ENEMY] = 0 },
+			})
+			assert.are.equal(other, select(2, open()))
+			lose(game, lost)
+			assert.are.equal(other, select(2, open())) -- replaced, or reclaimed by its team
+			lose(game, lost, ENEMY)
+			assert.are.equal(({ lost, other })[expected], select(2, open()))
+		end
+	end)
+
+	it("keeps away from that one while it is not safe", function()
+		local game, open = newGame()
+		lose(game, near, ENEMY)
+		game.ai.danger[0][1] = { x = near.x, z = 1000, ends = 100 }
+		assert.are.equal(far, select(2, open()))
+		game.ai.slotFrame = 100
+		assert.are.equal(near, select(2, open()))
+	end)
+
+	it("remembers where that was, for all of its side", function()
+		local game = newGame({ metalSpots = false })
+		lose(game, near, ENEMY)
+		for x, expected in pairs({ [near.x + 130] = true, [near.x + 140] = false }) do
+			assert.are.equal(expected, game.ai.WasLost(TEAM, x, 1000))
+			assert.are.equal(expected, game.ai.WasLost(ALLY, x, 1000))
+		end
+		assert.is_false(game.ai.WasLost(ENEMY, near.x, 1000))
+	end)
+
+	it("remembers the last hundred", function()
+		local game = newGame({ metalSpots = false })
+		for i = 0, 100 do
+			lose(game, { x = 300 + 300 * (i % 20), z = 2000 + 300 * math.floor(i / 20) }, ENEMY)
+		end
+		assert.is_false(game.ai.WasLost(TEAM, 300, 2000))
+		assert.is_true(game.ai.WasLost(TEAM, 600, 2000))
+	end)
+
+	it("prefers one with others around it that are free, 10% for each of up to three", function()
+		-- The other way the spots stand alone: 1000 to the lone one and 1000 / 0.9 or 1000 / 0.7 to the group.
+		for name, case in pairs({
+			["one neighbour"] = { 1, 1100, true },
+			["one neighbour, too far"] = { 1, 1125, false },
+			["three neighbours"] = { 3, 1420, true },
+			["three neighbours, too far"] = { 3, 1435, false },
+			["five neighbours count as three"] = { 5, 1435, false },
+		}) do
+			local lone, first = { x = 1000, y = 50, z = 2000 }, { x = 1000 + case[2], y = 50, z = 1000 }
+			local metalSpots = { lone, first }
+			for i = 1, case[1] do
+				metalSpots[#metalSpots + 1] = { x = first.x + 680, y = 50, z = 1000 + 10 * i }
+			end
+			local game, open = newGame({ metalSpots = metalSpots })
+			assert.are.equal(case[3] and first or lone, select(2, open()), name)
+			if case[3] then
+				for i = 3, #metalSpots do
+					game.ai.claims[0][metalSpots[i]] = OTHER_BUILDER
+				end
+				assert.are.equal(lone, select(2, open()), name)
+			end
+		end
+	end)
+
+	it("counts only those within 700", function()
+		for distance, isFirst in pairs({ [690] = true, [710] = false }) do
+			local lone, first = { x = 1000, y = 50, z = 2000 }, { x = 2100, y = 50, z = 1000 }
+			local _, open = newGame({ metalSpots = { lone, first, { x = 2100 + distance, y = 50, z = 1000 } } })
+			assert.are.equal(isFirst and first or lone, select(2, open()))
+		end
+	end)
+end)
+
+describe("SimpleAI's count of free metal spots", function()
+	it("has those that a builder from the base could take now, and is renewed every 450 frames", function()
+		local game = newGame({ metalSpots = spotsInARow(8, 600), startPositions = { [TEAM] = { x = 1000, z = 1000 } } })
+		local ai, spots = game.ai, game.env.GG.resource_spot_finder.metalSpotsList
+		local function count(unitDefID)
+			ai.slotFrame, ai.queriesLeft = ai.slotFrame + 450, 100
+			return ai.OpenSpotCount(TEAM, unitDefID or CONSTRUCTOR)
+		end
+		assert.are.equal(8, count())
+		game.add(7, { defID = MEX, team = TEAM, x = spots[1].x, z = 1000 })
+		assert.are.equal(8, ai.OpenSpotCount(TEAM, CONSTRUCTOR))
+		assert.are.equal(7, count())
+		ai.claims[0][spots[2]] = BUILDER
+		assert.are.equal(6, count())
+		ai.LogFailure(TEAM, CONSTRUCTOR, spots[3].x, 1000, "reach")
+		assert.are.equal(5, count())
+		ai.danger[0][1] = { x = spots[8].x, z = 1700, ends = 99999 }
+		assert.are.equal(4, count())
+		ai.BuildOptions[CONSTRUCTOR].extractors = {}
+		assert.are.equal(0, count())
+	end)
+
+	it("ends at 40, and after 100 queries", function()
+		for taken, expected in pairs({ [0] = 40, [90] = 10, [120] = 0 }) do
+			local metalSpots = {} ---@type table<string, number>[]
+			for i = 0, 149 do
+				metalSpots[i + 1] = { x = 300 + 300 * (i % 20), y = 50, z = 300 + 300 * math.floor(i / 20) }
+			end
+			local game = newGame({ metalSpots = metalSpots })
+			for i = 1, taken do
+				local spot = assert(metalSpots[i])
+				game.add(100 + i, { defID = MEX, team = TEAM, x = spot.x, z = spot.z })
+			end
+			assert.are.equal(expected, game.ai.OpenSpotCount(TEAM, CONSTRUCTOR))
+		end
+	end)
+
+	it("leaves out what the type cannot get to, and is 0 on a metal map", function()
+		local sea = SimpleAISupport.seaSetup() ---@type any
+		sea.unitDefs = table.shallowCopy(sea.unitDefs)
+		sea.unitDefs[MEX] = table.merge(sea.unitDefs[MEX], { maxWaterDepth = 10e6 })
+		local game = newGame(sea)
+		assert.are.equal(3, game.ai.OpenSpotCount(TEAM, CONSTRUCTOR))
+		assert.are.equal(7, game.ai.OpenSpotCount(TEAM, SimpleAISupport.HOVER_CONSTRUCTOR))
+		assert.are.equal(0, newGame({ metalSpots = false }).ai.OpenSpotCount(TEAM, CONSTRUCTOR))
 	end)
 end)
 

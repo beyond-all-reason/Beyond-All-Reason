@@ -130,14 +130,16 @@ return function(allyTeamOf)
 	---@field ForgetSpotsNear fun(extractorID: integer)
 	---@field OpenSpot fun(teamID: integer, builderID: integer): table?, table?, integer? place, spot (nil on a metal map), extractorDefID
 	---@field OpenSpotCount fun(teamID: integer, builderDefID: integer): integer free metal spots that a builder of the type could take for the team now
+	---@field RememberLostSpot fun(extractorID: integer, teamID: integer) of one that an enemy destroyed
+	---@field WasLost fun(teamID: integer, x: number, z: number): boolean did its side lose an extractor there
 	--- blocks.lua
-	---@field BlockPlace fun(unitID: integer, unitDefID: integer, home: table?, IsOpen: (fun(slot: table): boolean), HasGap: (fun(slot: table): boolean)): number?, number?, integer? x, z, facing
+	---@field BlockPlace fun(unitID: integer, unitDefID: integer, home: table?, IsOpen: (fun(slot: table): boolean), HasGap: (fun(slot: table): boolean), nanoSite: SimpleAISite?): number?, number?, integer? x, z, facing
 	---@field StartBlock fun(teamID: integer, unitDefID: integer, x: number, z: number, facing: integer)
 	--- places.lua
 	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?, at: (SimpleAIPlace|SimpleAIPost)?): boolean, boolean?, number?, number?, integer? is an order given, one to build, its x, z, facing
 	---@field GunPost fun(teamID: integer, unitID: integer, frontGun: integer?, cheapGun: integer?): SimpleAIPost? for a builder with these gun turrets
 	---@field OutpostPost fun(teamID: integer, unitID: integer, gunDefID: integer, extractor: SimpleAIPlace?): SimpleAIPost? on the enemy's side of that extractor, or of the nearest own one far from the base that should have a gun; nil for none, with the dial `outposts`
-	---@field NanoFactory fun(teamID: integer): integer? the factory beside which the next turret for construction belongs, nil when all have enough
+	---@field NanoFactory fun(teamID: integer, most: integer): integer? the factory beside which the next turret for construction belongs, nil when all have `most`
 	---@field ClosePost fun(post: SimpleAIPlace|SimpleAIPost) no builder looks for a place there for a while
 	---@field RadarPost fun(teamID: integer, unitID: integer, isIdle: boolean?): number?, number? x, z where the builder should build a radar
 	---@field UncoveredCount fun(teamID: integer): integer how many things without a radar near them its last look found
@@ -272,7 +274,7 @@ return function(allyTeamOf)
 		unreachableSpots = {}, ---@type table<integer, table<table, true?>?> spots it was sent to in vain
 		noSpotUntil = {}, ---@type table<integer, integer?> frame until which it looks for no metal spot, after a search without one
 		storedJobs = {}, ---@type table<integer, SimpleAIStoredJobs?> what it builds before it looks at the needs of its team
-		buildWaits = {}, ---@type table<integer, table?> where and since when it stands without work
+		buildWaits = {}, ---@type table<integer, table?> how it gets on with its way, see SimpleAIBuilderWay in builders.lua
 		giftWalks = {}, ---@type table<integer, SimpleAIGiftWalk?> of a T2 constructor on its way to a human ally
 
 		-- By commanderID
@@ -463,6 +465,11 @@ return function(allyTeamOf)
 		---@field fullSince integer? frame since which its metal storage is nearly full
 		---@field pastAlarm SimpleAIAlarm? the last one that is over, nil once a builder went there
 		---@field energyUse number? energy per second that it spends without its converters, the mean of a while
+		--- Gun turrets before extractors far from the base, which the need "turret" and the limit of a commander leave out:
+		---@field outpostGuns table<integer, true?>? by unitID
+		---@field outposts integer? how many
+		---@field outpostMetal number?
+		---@field outpostBuilder integer? gets the order for one at the moment
 		local team = {
 			constructors = 0,
 			advancedConstructors = 0, -- of these

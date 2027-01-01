@@ -12,8 +12,7 @@ local PLANT, BUILDER, FIRST_TANK = 1, 2, 11
 local BASE = 1500 -- x of the factory. Everything is at a z of 4000, and the enemy should have started at 6692.
 local Z = 4000
 
-local UNIT_DEFS = table.shallowCopy(SimpleAISupport.SQUAD_DEFS)
-UNIT_DEFS[NANO_TURRET] = table.merge(UNIT_DEFS[NANO_TURRET], { buildDistance = 400 })
+local UNIT_DEFS = SimpleAISupport.SQUAD_DEFS
 -- Those of a team that can make no resurrection bots.
 local DEFS_WITHOUT_BOTS = table.shallowCopy(UNIT_DEFS)
 DEFS_WITHOUT_BOTS[FACTORY] = SimpleAISupport.BUILDER_DEFS[FACTORY]
@@ -139,6 +138,66 @@ describe("SimpleAI as a whole", function()
 		assert.is_true(distance(radars[1], units[3]) <= 1250)
 	end)
 
+	-- The builder is there and the extractor stands, and then the builder has nothing to do.
+	local function buildAt(unitID, order)
+		local x, z = order.params[1], order.params[3]
+		units[BUILDER].x, units[BUILDER].z = x - 60, z
+		game.add(unitID, { defID = -order.cmdID, team = 0, x = x, z = z }, BUILDER)
+		units[BUILDER].commands = 0
+	end
+
+	it("has a gun before every second extractor far away, on the enemy's side of it", function()
+		local others = { [BUILDER] = { CONSTRUCTOR, BASE + 200 } }
+		for unitID = 3, 7 do
+			others[unitID] = { MEX, BASE, { z = Z + 120 * unitID } }
+		end
+		others[8], others[9] = { RADAR, BASE }, { RADAR, 4200, { z = Z + 400 } }
+		load(0, { units = others, metalSpots = { { x = 3800, y = 50, z = Z }, { x = 4600, y = 50, z = Z } } })
+		ai.CountUnits()
+		ai.teams[0].nanoTurrets = 4 -- as many as it may have
+		local order = turns(1, BUILDER)[1]
+		assert.are.same({ -MEX, 3800 }, { order.cmdID, order.params[1] })
+		buildAt(100, order)
+		local gun = turns(3, BUILDER)[1]
+		assert.is_true(GUNS[-gun.cmdID])
+		local ahead = gun.params[1] - 3800
+		assert.is_true(ahead >= 100 and distance({ x = ahead, z = gun.params[3] }, { x = 0, z = Z }) <= 300)
+		assert.are.equal("outpost", ai.plans[BUILDER].need)
+		buildAt(101, gun)
+		order = turns(3, BUILDER)[1]
+		assert.are.same({ -MEX, 4600 }, { order.cmdID, order.params[1] })
+		buildAt(102, order)
+		for _, later in ipairs(turns(3, BUILDER)) do
+			assert.is_nil(GUNS[-later.cmdID])
+		end
+	end)
+
+	it("sends a builder back to the metal spot that it fled from, once its army holds the place", function()
+		local spot = { x = 4500, y = 50, z = Z }
+		load(10, {
+			units = { [BUILDER] = { CONSTRUCTOR, 4200 }, [50] = { TANK, 7800, { team = 1 } } },
+			metalSpots = { spot },
+		})
+		turns(1)
+		assert.are.equal(-MEX, units[BUILDER].orders[1].cmdID)
+		units[50].x, units[50].seenBy = 4650, { [0] = "los" }
+		turns(4)
+		assert.are.equal(MOVE, units[BUILDER].orders[1].cmdID)
+		assert.are.equal(spot, ai.storedJobs[BUILDER].resumed.spot)
+		units[BUILDER].commands = 0 -- it got away
+		for _, order in ipairs(turns(8, BUILDER)) do
+			assert.are_not.equal(-MEX, order.cmdID)
+		end
+		for unitID = FIRST_TANK, FIRST_TANK + 9 do
+			units[unitID].x = 4500
+		end
+		turns(8) -- until they are counted there
+		units[BUILDER].commands = 0
+		local order = turns(1, BUILDER)[1]
+		assert.are.same({ -MEX, 4500 }, { order.cmdID, order.params[1] })
+		assert.are.same({}, turns(8, BUILDER)) -- though the enemy is still beside it
+	end)
+
 	it("goes on to the next post when there is no room before the base", function()
 		load(0, {
 			units = { [BUILDER] = { CONSTRUCTOR, 4500 }, [3] = { MEX, 5000 } },
@@ -154,7 +213,7 @@ describe("SimpleAI as a whole", function()
 	it("lets a builder that does not get to the place for a gun do other things before it tries again", function()
 		load(0, { units = { [BUILDER] = { CONSTRUCTOR, BASE + 200 } } }) -- the units of this world never move
 		ai.CountUnits()
-		ai.teams[0].armyMetalBuilt = 100000
+		ai.teams[0].armyMetalBuilt, ai.teams[0].nanoTurrets = 100000, 4 -- as many as it may have
 		local needs = {}
 		for _, order in ipairs(turns(150, BUILDER)) do
 			if order.cmdID < 0 then
@@ -403,6 +462,40 @@ describe("SimpleAI as a whole", function()
 			assert.is_true(wave.goal.x > point.x and wave.target.x == 6900)
 		end)
 
+		it("is repaired where it won a fight by the bot that follows it, and then goes on", function()
+			start({ [HELPER] = { BOT, BASE }, [5] = { BOT, BASE } })
+			play(250, function()
+				return wave.centre and wave.centre.x > 4300
+			end)
+			units[HELPER].x, units[5].x = 3900, 3900 -- as if it had gathered on its way
+			meet(3, 5000)
+			play(20, function()
+				return wave.isInContact
+			end)
+			for unitID = FIRST_TANK + 5, FIRST_TANK + 9 do
+				units[unitID].health = 50 -- enough to go on fighting
+			end
+			killAll(5000)
+			play(5, function()
+				return wave.mendsUntil
+			end)
+			local x, members = wave.centre.x, wave.count
+			assert.are.same({ "hold", {} }, { wave.state, ai.inRepair })
+			play(40, function()
+				return not wave.mendsUntil
+			end)
+			local health = 0 ---@type number
+			for unitID = FIRST_TANK + 5, FIRST_TANK + 9 do
+				health = health + units[unitID].health
+			end
+			assert.is_true(health >= 450, health)
+			assert.is_true(math.abs(wave.centre.x - x) <= 200)
+			play(100, function()
+				return wave.target.x == 6900 and wave.centre.x > 5600
+			end)
+			assert.are.equal(members, wave.count)
+		end)
+
 		it("gets a radar at its forward point, by a constructor from the base", function()
 			start({ [HELPER] = { BOT, BASE }, [BUILDER] = { CONSTRUCTOR, BASE + 200, { commands = 1 } } })
 			game.add(5, { defID = RADAR, team = 0, x = BASE, z = Z })
@@ -452,6 +545,111 @@ describe("SimpleAI as a whole", function()
 	end)
 end)
 
+-- An island around 2000, 4000 with a shore at 2700 and deep water from 2900 on.
+describe("SimpleAI on an island", function()
+	local HOVER, LAB = SimpleAISupport.HOVER_CONSTRUCTOR, SimpleAISupport.ADVANCED_SHIPYARD
+	local BUILDER_SHIP, DEEP_MEX = SimpleAISupport.ADVANCED_SHIP_CONSTRUCTOR, SimpleAISupport.DEEP_MEX
+	local PLANT_X, FIRST, SECOND = 2000, 2, 3
+	local game ---@type SimpleAISpecGame
+
+	local DEFS = table.shallowCopy(SimpleAISupport.SEA_DEFS)
+	DEFS[MEX] = table.merge(DEFS[MEX], { maxWaterDepth = 10e6 }) -- as in the game
+
+	-- At 5 metal per second it wants no turret for construction.
+	local function load(units, metalIncome, energyIncome)
+		game = SimpleAISupport.load(SimpleAISupport.seaSetup({
+			teams = { [0] = "SimpleAIHard", [1] = "" },
+			unitDefs = DEFS,
+			units = units,
+			buildingsBlock = true,
+			dials = { scout = math.huge, firstWave = 1e9, radars = 0 },
+		}))
+		game.gadget:Initialize()
+		local metal, energy = game.resources[0].metal, game.resources[0].energy
+		metal.stock, metal.income, energy.income = 0, metalIncome or 5, energyIncome or 200
+	end
+
+	-- The first place where the unit should build the type in so many frames. Without `isBusy` it is free all the time.
+	local function placeOf(unitID, defID, frames, isBusy)
+		for _ = 1, math.ceil(frames / TURN) do
+			local unit, before = game.units[unitID], #game.orders ---@type any, integer
+			unit.commands = isBusy and unit.commands or 0
+			game.run(game.frame, game.frame + TURN - 1)
+			game.frame = game.frame + 1
+			for i = before + 1, #game.orders do
+				local order = game.orders[i] --[[@as table]]
+				if order.unitID == unitID and order.cmdID == MOVE then
+					unit.x, unit.z = order.params[1], order.params[3] -- first across the shore
+				elseif order.unitID == unitID and order.cmdID == -defID then
+					return order.params
+				end
+			end
+		end
+	end
+
+	local function builder(defID, x, z)
+		return { defID = defID, team = 0, x = x, z = z or Z, commands = 1 }
+	end
+
+	it("keeps builders on land away from metal under deep water, which a hovercraft takes", function()
+		load({
+			[PLANT] = { defID = FACTORY, team = 0, x = PLANT_X, z = Z, queue = 5 },
+			[FIRST] = builder(CONSTRUCTOR, 2650),
+			[SECOND] = builder(HOVER, 2650),
+			[4] = { defID = MEX, team = 0, x = 2000, z = 3600 },
+			[5] = { defID = MEX, team = 0, x = 1600, z = Z },
+		})
+		local shore = assert(placeOf(FIRST, MEX, 150))
+		assert.are.equal(2800, shore[1])
+		game.add(6, { defID = MEX, team = 0, x = 2800, z = Z }, FIRST)
+		assert.is_nil(placeOf(FIRST, MEX, 900))
+		game.units[FIRST].commands = 1
+		assert.are.equal(3200, assert(placeOf(SECOND, MEX, 150))[1])
+	end)
+
+	it("sends nobody of the same kind where a builder did not get to, but a hovercraft", function()
+		local near, far = { x = 2000, y = 50, z = 3600 }, { x = 2300, y = 50, z = 4200 }
+		local farther = { x = 1500, y = 50, z = Z }
+		load({
+			[PLANT] = { defID = FACTORY, team = 0, x = PLANT_X, z = Z, queue = 5 },
+			[FIRST] = builder(CONSTRUCTOR, 2000, 3800),
+			[SECOND] = builder(CONSTRUCTOR, 2000, 3800),
+			[4] = builder(HOVER, 2000, 3800),
+		})
+		local spots = game.env.GG.resource_spot_finder.metalSpotsList
+		for i = #spots, 1, -1 do
+			spots[i] = nil
+		end
+		table.append(spots, { near, far, farther })
+		assert.are.equal(near.z, assert(placeOf(FIRST, MEX, 150))[3])
+		assert.are.equal(far.z, assert(placeOf(FIRST, MEX, 600, true))[3]) -- it stood still for 300 frames
+		assert.are.equal(farther.x, assert(placeOf(SECOND, MEX, 150))[1])
+		assert.are.equal(near.z, assert(placeOf(4, MEX, 150))[3])
+	end)
+
+	it("goes to tech level 2 with a hovercraft, a shipyard and its ship, for metal under the sea", function()
+		local units = {
+			[PLANT] = { defID = SimpleAISupport.HOVER_FACTORY, team = 0, x = PLANT_X, z = Z, queue = 5 },
+			[20] = builder(NANO_TURRET, 2100, 4100),
+		}
+		for i = 1, 4 do
+			units[10 + i] = builder(HOVER, 2200, Z + 50 * i)
+		end
+		load(units, 30, 900)
+		for _, resource in pairs(game.resources[0]) do
+			resource.stock, resource.storage = 3000, 4000
+		end
+		local place = assert(placeOf(11, LAB, 1200))
+		assert.is_true(game.env.Spring.GetGroundHeight(place[1], place[3]) <= -30)
+		game.add(90, { defID = LAB, team = 0, x = place[1], z = place[3], isBeingBuilt = true, queue = 0 }, 11)
+		game.finish(90)
+		assert.is_not_nil(placeOf(90, BUILDER_SHIP, 150, true))
+		game.add(91, { defID = BUILDER_SHIP, team = 0, x = place[1], z = place[3] + 200 })
+		local spot = assert(placeOf(91, DEEP_MEX, 300))
+		assert.is_true(game.env.Spring.GetGroundHeight(spot[1], spot[3]) <= -30)
+	end)
+end)
+
 -- Teams 0 and 2 are played, their ally 3 is a human without a factory. Each case goes the whole way to tech level 2.
 describe("SimpleAI's side as a whole", function()
 	local HUMAN, ENEMY = 3, 1
@@ -468,6 +666,8 @@ describe("SimpleAI's side as a whole", function()
 		types.constructor = ai.constructorOf[types.factory]
 		local options = ai.BuildOptions[types.constructor]
 		types.nano, types.extractor = options.nanoTurrets[1], options.extractors[1]
+		types.army = ai.BuildOptions[types.factory].army[1]
+		types.armyUnits = math.ceil(1000 / ai.threat[types.army]) -- for which a side dares to save
 		return types
 	end
 
@@ -487,6 +687,10 @@ describe("SimpleAI's side as a whole", function()
 				spots[#spots + 1] = { x = x, y = 50, z = Z + 300 + 300 * i }
 			end
 		end
+		for unitID = FIRST[2] + 31, FIRST[2] + 30 + types.armyUnits do
+			units[unitID] = { defID = types.army, team = 2, x = 2300, z = Z }
+		end
+		units[50] = { defID = types.army, team = ENEMY, x = 7500, z = Z, seenBy = { [0] = "los", [2] = "los" } }
 		local game = SimpleAISupport.load(table.merge({
 			teams = { [0] = "SimpleAIHard", [ENEMY] = "", [2] = "SimpleAIHard", [HUMAN] = "" },
 			allyTeams = { [0] = 0, [ENEMY] = 1, [2] = 0, [HUMAN] = 0 },
@@ -494,7 +698,7 @@ describe("SimpleAI's side as a whole", function()
 			units = units,
 			metalSpots = spots,
 			income = 40,
-			dials = { scout = math.huge, firstWave = 1e9 },
+			dials = { scout = math.huge, firstWave = 1e9, bots = 0 },
 		}, setup))
 		local ai = game.ai --[[@as any]]
 		units = game.units -- the merge made a copy

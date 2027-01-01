@@ -348,14 +348,68 @@ describe("A block of SimpleAI", function()
 		assert.are.same({ 96, 96 }, { spread(places, 24) })
 	end)
 
-	it("of turrets for construction is not begun out of their reach of the main factory", function()
-		local game = newGame({
-			isBlockedAt = function(_, x, z)
-				return math.max(math.abs(x - 4000), math.abs(z - 4000)) < 500
+	-- They reach 400, so they stand up to 370 from the middle of their factory.
+	it("of turrets for construction is not begun out of their reach of the main factory, nor one alone", function()
+		for limit, isPlaced in pairs({ [300] = true, [500] = false }) do
+			local game = newGame({
+				isBlockedAt = function(_, x, z)
+					return math.max(math.abs(x - 4000), math.abs(z - 4000)) < limit
+				end,
+			}, { { FACTORY, 4000, 4000, WEST }, { RADAR, 4000, 4250 }, { RADAR, 4000, 4700 } })
+			local place = plan(game, NANO_TURRET, 4000, 4800)
+			assert.are.equal(isPlaced, place ~= nil)
+			if place then
+				assert.is_true((place[1] - 4000) ^ 2 + (place[2] - 4000) ^ 2 <= 370 ^ 2)
+			else
+				assert.are.equal(0, #game.ai.teams[TEAM].blocks)
+			end
+		end
+	end)
+
+	it("is left where such a building or its builder failed, and where the builder cannot stand", function()
+		for i, fail in ipairs({
+			function() end,
+			function(ai, x, z)
+				ai.LogFailure(TEAM, WIND, x, z, "room")
 			end,
-		}, { { FACTORY, 4000, 4000, WEST }, { RADAR, 4000, 4700 } })
-		assert.is_not_nil(plan(game, NANO_TURRET, 4000, 4800))
-		assert.are.equal(0, #game.ai.teams[TEAM].blocks)
+			function(ai, x, z)
+				ai.LogFailure(TEAM, CONSTRUCTOR, x, z, "reach")
+			end,
+			function(ai, x, z)
+				function ai.CanStandNear(_, placeX, placeZ)
+					return math.max(math.abs(placeX - x), math.abs(placeZ - z)) > 300
+				end
+			end,
+		}) do
+			local game = newGame(nil, { { RADAR, 4000, 4000 }, { RADAR, 4800, 4300 } })
+			local first = build(game, WIND, 4000, 4300)
+			for column = -1, 1 do
+				for row = -1, 1 do
+					fail(game.ai, first[1] + 256 * column, first[2] + 256 * row)
+				end
+			end
+			fail(game.ai, first[1], first[2])
+			local place = assert(plan(game, WIND, first[1] + 60, first[2]))
+			local isBeside = math.max(math.abs(place[1] - first[1]), math.abs(place[2] - first[2])) < 256
+			assert.are.equal(i == 1, isBeside)
+		end
+	end)
+
+	it("of turrets for construction is left where it gets out of reach of their factory", function()
+		local game = newGame({
+			isBlockedAt = function(_, x)
+				return x < 4200
+			end,
+		}, { { FACTORY, 4000, 4000, WEST }, { RADAR, 4150, 4000 } })
+		for i = 1, 20 do
+			local place = plan(game, NANO_TURRET, 4324, 4100)
+			if not place then
+				assert.is_true(i > 2)
+				return
+			end
+			assert.is_true((place[1] - 4000) ^ 2 + (place[2] - 4000) ^ 2 <= 370 ^ 2)
+			game.add(100 + i, { defID = NANO_TURRET, team = TEAM, x = place[1], z = place[2] })
+		end
 	end)
 
 	it("can begin where a single building found no room", function()

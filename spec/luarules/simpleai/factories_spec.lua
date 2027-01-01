@@ -321,6 +321,33 @@ describe("SimpleAI's constructors", function()
 		end)
 	end
 
+	-- Six by the level. It has an income for more.
+	it("are one more for 6 free metal spots besides the first 6, up to those of the dial", function()
+		for free, more in pairs({ [11] = 0, [12] = 1, [23] = 2, [24] = 3, [60] = 3 }) do
+			local world = newWorld({ income = 100, dials = { menders = 0, expand = 3 } })
+			function world.ai.OpenSpotCount(teamID, builderDefID)
+				assert.are.same({ 0, CONSTRUCTOR }, { teamID, builderDefID })
+				return free
+			end
+			for count = 6, 6 + more do
+				world.ai.teams[0].constructors, world.ai.sinceConstructor[FACTORY_ID] = count, 1
+				assert.are.equal(count < 6 + more, visitFactory(world)[1] == CONSTRUCTOR, free)
+			end
+		end
+	end)
+
+	it("do not ask for free spots without that dial, or with an income for less", function()
+		for _, case in ipairs({ { 100, 0, 6 }, { 19, 3, 5 } }) do
+			local world = newWorld({ income = case[1], dials = { menders = 0, expand = case[2] } })
+			function world.ai.OpenSpotCount()
+				error("nobody needs to know")
+			end
+			add(world, CONSTRUCTOR, case[3])
+			world.queue = 1
+			visitFactory(world)
+		end
+	end)
+
 	it("have no limit for a SimpleConstructorAI, which makes nothing else while it can", function()
 		local world = newWorld({ luaAI = "SimpleConstructorAI", level = "easy" })
 		world.slipRoll = 0
@@ -445,13 +472,17 @@ describe("SimpleAI's unit mix", function()
 		end)
 	end
 
-	it("has no resurrectors on normal and easy", function()
-		for _, level in ipairs({ "normal", "easy" }) do
+	it("has two resurrectors on normal and none on easy", function()
+		for level, bots in pairs({ normal = 2, easy = 0 }) do
 			local world = armyWorld({ level = level })
 			world.ai.FieldMetal = function()
 				return 1e6
 			end
 			add(world, HAMMER, 100)
+			for _ = 1, bots do
+				assert.are.equal(RECTOR, visitFactory(world)[1])
+				add(world, RECTOR)
+			end
 			assert.are_not.equal(RECTOR, visitFactory(world)[1])
 		end
 	end)
@@ -930,6 +961,29 @@ describe("SimpleAI's first advanced factory", function()
 		assert.are.equal(WARRIOR, visitFactory(world, SECOND_FACTORY_ID, ADVANCED_LAB)[1])
 		add(world, ADVANCED_CONSTRUCTOR, -1)
 		assert.are.equal(ADVANCED_CONSTRUCTOR, visitFactory(world, SECOND_FACTORY_ID, ADVANCED_LAB)[1])
+	end)
+
+	it("gets no more of its constructors for free metal spots", function()
+		local world = newWorld({ unitDefs = ADVANCED_DEFS, income = 100, dials = { expand = 3 } })
+		function world.ai.OpenSpotCount()
+			return 60
+		end
+		add(world, ADVANCED_CONSTRUCTOR, 6) -- by the level
+		world.ai.teams[0].constructorsOrdered = 9
+		assert.are.equal(CONSTRUCTOR, visitFactory(world)[1])
+		assert.are.equal(WARRIOR, visitFactory(world, SECOND_FACTORY_ID, ADVANCED_LAB)[1])
+	end)
+
+	-- Six of both by the level.
+	it("has constructors that come on top of the others, but no more of them for those that are missing", function()
+		for plain, expected in pairs({ [5] = CONSTRUCTOR, [6] = WARRIOR }) do
+			local world = newWorld({ unitDefs = ADVANCED_DEFS, income = 100 })
+			add(world, CONSTRUCTOR, plain)
+			add(world, ADVANCED_CONSTRUCTOR, 2)
+			world.ai.teams[0].constructorsOrdered = 9
+			assert.are.equal(expected, visitFactory(world)[1])
+			assert.are.equal(WARRIOR, visitFactory(world, SECOND_FACTORY_ID, ADVANCED_LAB)[1])
+		end
 	end)
 end)
 

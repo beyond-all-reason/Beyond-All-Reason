@@ -43,7 +43,7 @@ local function newGame(setup)
 	for key, value in pairs(setup) do
 		world[key] = value
 	end
-	world.dials = table.merge(DIALS, setup.dials or {})
+	world.dials = table.merge(table.merge(SimpleAISupport.ROUND_6_OFF, DIALS), setup.dials or {})
 	local game = SimpleAISupport.load(world)
 	game.gadget:Initialize()
 	return game, assert(game.ai)
@@ -270,6 +270,14 @@ describe("SimpleAI's best wreck field", function()
 		game.features[1] = nil
 		scan(ai)
 		assert.is_nil(best(BUILDER, FAR, SHIP_BUILDER))
+	end)
+
+	it("is none that a unit of its side and its kind of movement did not get to", function()
+		loadTwo({ startPositions = { [0] = { x = 7000, z = 7000 } } })
+		ai.LogFailure(2, CONSTRUCTOR, NEAR, 2000, "reach")
+		assert.are.equal(SECOND, best())
+		assert.are.equal(NEAR, best(BUILDER, FAR, PLANE_BUILDER))
+		assert.are.equal(NEAR, best(ENEMY))
 	end)
 
 	describe("with claims", function()
@@ -605,6 +613,7 @@ describe("SimpleAI's resurrection bots", function()
 		assert.are.same({ SECOND, REPAIR }, { orders[2][1], orders[2][2] })
 		assert.are.same(reclaimAt(3000), orders[3])
 		game.units[FIRST].task = RECLAIM
+		game.units[SECOND].x, game.units[SECOND].z, game.units[SECOND].commands = 2000, 2600, 1 -- it has arrived
 		for frame = TURN, 600, TURN do
 			assert.are.same({}, turn(frame))
 		end

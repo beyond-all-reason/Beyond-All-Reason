@@ -6,7 +6,7 @@ local HOME, Z = 1000, 4096 -- the base of team 0, whose enemy should have starte
 local MIDDLE, BEYOND = 4096, 4200
 
 -- Whether a field at x is open. The case says what is known there and how strong the own waves near it are.
----@param case table front, cover, facts (of a SimpleAIView), marked, alarm
+---@param case table front, cover, facts (of a SimpleAIView), marked, alarm, held with the dial for that
 ---@return boolean isOpen
 ---@return integer asked how often it asked for the cover
 ---@return SimpleAIContext ai
@@ -16,9 +16,12 @@ local function isOpen(x, z, case)
 		teams = { [0] = "SimpleAI", [1] = "", [2] = "" },
 		allyTeams = { [2] = case.ally and 0 or 1 },
 		startPositions = { [0] = { x = HOME, z = Z }, [2] = case.ally },
-		dials = { front = case.front or 0.5 },
+		dials = { front = case.front or 0.5, cover = case.held or 0 },
 		afterFile = {
 			["army.lua"] = function(ai)
+				function ai.IsCovered()
+					return true
+				end
 				function ai.CoverAt(teamID, placeX, placeZ)
 					assert.are.same({ 0, x, z }, { teamID, placeX, placeZ })
 					asked = asked + 1
@@ -65,6 +68,10 @@ describe("SimpleAI's front", function()
 		["closes a field near a lost builder with any cover"] = { MIDDLE, { marked = true, cover = 9999 }, false },
 		["closes a field near an alarm with any cover"] = { MIDDLE, { alarm = true, cover = 9999 }, false },
 		["closes a marked field without a line"] = { MIDDLE, { front = 1, marked = true, cover = 9999 }, false },
+
+		["opens a marked field that allied units hold"] = { MIDDLE, { marked = true, held = 1.5 }, true },
+		["opens one beside enemies that they hold"] = { MIDDLE, { facts = ENEMIES, held = 1.5 }, true },
+		["opens one beyond the line that they hold"] = { BEYOND, { held = 1.5 }, true },
 	}) do
 		it(name, function()
 			assert.are.equal(case[3], (isOpen(case[1], Z, case[2])))

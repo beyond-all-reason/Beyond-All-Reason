@@ -26,7 +26,6 @@ local QUIET = {
 }
 
 local UNIT_DEFS = table.shallowCopy(SimpleAISupport.ADVANCED_DEFS)
-UNIT_DEFS[NANO] = table.merge(UNIT_DEFS[NANO], { buildDistance = 400 })
 UNIT_DEFS[BOT] = table.merge(UNIT_DEFS[BOT], { canAssist = false })
 
 describe("SimpleAI's forward repair point", function()
@@ -66,7 +65,7 @@ describe("SimpleAI's forward repair point", function()
 		for key, value in pairs(setup) do
 			world[key] = value
 		end
-		world.dials = table.merge(QUIET, setup.dials or {})
+		world.dials = table.merge(table.merge(SimpleAISupport.ROUND_6_OFF, QUIET), setup.dials or {})
 		game = SimpleAISupport.load(world)
 		ai = assert(game.ai)
 		game.gadget:Initialize()
@@ -352,7 +351,9 @@ describe("SimpleAI's forward repair point", function()
 		arrive(HURT)
 		turns(1)
 		groupX = 6602
+		ai.forwardPoints[0].isUnreached = true -- by another bot, which says nothing about the new place
 		turns(2)
+		assert.is_nil(ai.forwardPoints[0].isUnreached)
 		assert.are.same({ 4301, 4301 }, { sentTo(HURT), units[REPAIRER].orders[1].params[1] })
 		turns(5)
 		assert.are.equal(4301, assert(ai.inRepair[HURT]).x) -- not home while the bot is on its way too
@@ -374,18 +375,26 @@ describe("SimpleAI's forward repair point", function()
 		end
 	end)
 
-	-- 1315 elmos take the bot 563 frames.
-	it("closes for 3600 frames when its repairer does not get there", function()
-		units[REPAIRER] = { defID = BOT, team = 0, x = 2200, z = 1800 }
-		load()
-		assert.are.equal(3500, assert(turns(20, REPAIRER)[1])[2])
-		local sentAt = ai.areaWorkEnds[REPAIRER] - 300
-		while ai.slotFrame < sentAt + 2 * 563 + 600 - TURN do
-			turns(1)
-			assert.are.equal(3500, pointX())
+	-- builders.lua stops one that gets no further for 450 frames. 1315 elmos take the bot 563 frames.
+	it("closes for 3600 frames when its repairer does not get there, stopped on its way or too late", function()
+		for _, isStopped in ipairs({ true, false }) do
+			units = {}
+			units[REPAIRER] = { defID = BOT, team = 0, x = 2200, z = 1800 }
+			load()
+			assert.are.equal(3500, assert(turns(20, REPAIRER)[1])[2])
+			local sentAt = ai.areaWorkEnds[REPAIRER] - 300
+			local closesAt = sentAt + (isStopped and 450 or 2 * 563 + 600)
+			while ai.slotFrame < closesAt - TURN do
+				if not isStopped then -- to and fro
+					units[REPAIRER].z = units[REPAIRER].z == 1800 and 1400 or 1800
+				end
+				turns(1)
+				assert.are.equal(3500, pointX())
+			end
+			turns(3)
+			assert.is_nil(pointX())
 		end
-		turns(1)
-		local closedAt = ai.slotFrame
+		local closedAt = ai.slotFrame - 2 * TURN
 		assert.is_nil(pointX())
 		while ai.slotFrame < closedAt + 3600 - TURN do
 			turns(1)
@@ -502,6 +511,15 @@ describe("SimpleAI's forward repair point", function()
 		end)
 	end)
 
+	it("gets no bot while its kind of unit does not get there", function()
+		units[REPAIRER] = { defID = BOT, team = 0, x = 2200, z = 1800 }
+		load()
+		ai.LogFailure(0, BOT, 3500, 2000, "reach")
+		turns(20, REPAIRER)
+		assert.are.equal(3500, pointX())
+		assert.is_nil(sentTo(REPAIRER))
+	end)
+
 	describe("lets a free builder help with a gun turret", function()
 		local ALLIES = { teams = { [0] = "SimpleAIHard", [1] = "", [2] = "" }, allyTeams = { [2] = 0 } }
 
@@ -559,6 +577,13 @@ describe("SimpleAI's forward repair point", function()
 				load()
 				assert.are.equal(gunID, help())
 			end
+		end)
+
+		it("but none that its kind of unit does not get to", function()
+			addGun(FIRST_GUN, 4400)
+			load()
+			ai.LogFailure(0, CONSTRUCTOR, 4400, 2000, "reach")
+			assert.is_nil(help())
 		end)
 
 		it("until it is finished, without another order, and never a bot", function()

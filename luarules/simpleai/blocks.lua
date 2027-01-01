@@ -11,8 +11,7 @@ return function(ai)
 	local spGetUnitPosition = Spring.GetUnitPosition
 	local spGetUnitsInRectangle = Spring.GetUnitsInRectangle
 
-	local teams, sites, mainFactory = ai.teams, ai.sites, ai.mainFactory
-	local blockOf, isNanoTurret, IsNearHome = ai.blockOf, ai.isNanoTurret, ai.IsNearHome
+	local teams, sites, blockOf, IsNearHome = ai.teams, ai.sites, ai.blockOf, ai.IsNearHome
 
 	-- Slots count from 1, row by row.
 	local function SlotOf(block, number)
@@ -41,15 +40,14 @@ return function(ai)
 
 	-- The slot nearest to the builder in which it can place the building, nil when there is none. IsOpen tells whether a slot
 	-- is free of plans and lanes and on the builder's side of the shore. HasGap tells whether it still has its gap to what
-	-- was built beside the block. All free slots are asked for that at once, as the first use renews the block.
-	function ai.BlockPlace(unitID, unitDefID, home, IsOpen, HasGap)
+	-- was built beside the block. All free slots are asked for that at once, as the first use renews the block. A turret for
+	-- construction is of use only near its factory, nanoSite, wherever its builder is.
+	function ai.BlockPlace(unitID, unitDefID, home, IsOpen, HasGap, nanoSite)
 		local teamID = ai.slotTeamID --[[@as integer]]
 		local x, _, z = spGetUnitPosition(unitID)
 		---@cast x number
-		-- A turret for construction is of use only near the factory, wherever its builder is.
-		local factorySite = isNanoTurret[unitDefID] and sites[mainFactory[teamID]]
-		if factorySite then
-			x, z = factorySite.x, factorySite.z
+		if nanoSite then
+			x, z = nanoSite.x, nanoSite.z
 		end
 		local slots = {}
 		for _, block in ipairs(teams[teamID].blocks) do

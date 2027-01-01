@@ -36,6 +36,7 @@ describe("SimpleAI's budget for a frame", function()
 		assert.are.same({ {}, {}, {} }, runFrames(world, game, 20, 22))
 
 		for unitID = 1, 20 do
+			game.ai.StartPlan(unitID, SOLAR)
 			world.units[unitID].commands = 0
 		end
 		assert.are.same(oneByOne(20), runFrames(world, game, 30, 49))
@@ -63,8 +64,8 @@ describe("SimpleAI's budget for a frame", function()
 		for frame = 1, 5 do
 			world.projects = 0
 			runFrames(world, game, frame, frame)
-			-- Without a unit to read the scan has two steps, and the next one comes 60 frames later.
-			assert.are.equal(frame <= 2 and 9 or 10, world.projects)
+			-- Without an enemy the scan has three steps, one for the own team, and the next one comes 60 frames later.
+			assert.are.equal(frame <= 3 and 9 or 10, world.projects)
 		end
 	end)
 

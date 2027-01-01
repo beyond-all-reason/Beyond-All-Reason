@@ -5,6 +5,8 @@
 --    halfway, open to all teams of the side as soon as a repairer is there.
 --  - Repairers are resurrection bots, constructors and commanders with nothing else to do. Their order never ends, so each
 --    one has its time in ai.areaWorkEnds.
+--  - With the dial `fieldMend` one of the resurrection bots that only repair goes behind the largest attack group instead, and
+--    to that when it waits for its repair where it won a fight.
 
 ---@param ai SimpleAIContext
 return function(ai)
@@ -37,6 +39,7 @@ return function(ai)
 		THERE_RANGE = 700, -- from the place, as it goes to units inside of the radius
 		SAME_RANGE = 250, -- a place that moves less needs no new order
 		BOT_FRAMES = 300, -- until a bot looks for wrecks again
+		FOLLOW_FRAMES = 90, -- until the one behind a group looks where that is
 		WORK_FRAMES = 900, -- of the others, from when they should arrive
 		-- One that needs twice its way and so long cannot get there. Then the team has no forward point for a while.
 		LATE_FRAMES = 600,
@@ -64,7 +67,7 @@ return function(ai)
 	local levelOf, armies, groupOf, inRepair, sites = ai.levelOf, ai.armies, ai.groupOf, ai.inRepair, ai.sites
 	local canFly, metalCost, allyTeamOf, areaWorkEnds = ai.canFly, ai.metalCost, ai.allyTeamOf, ai.areaWorkEnds
 	local GiveOrderAt, IsReachable, GroundOf = ai.GiveOrderAt, ai.IsReachable, ai.GroundOf
-	local IsClosed = ai.IsClosed
+	local IsClosed, IsCovered, menders = ai.IsClosed, ai.IsCovered, ai.menders
 	local forwardPoints, commanderHome, aiCommanders = ai.forwardPoints, ai.commanderHome, ai.aiCommanders
 
 	local turretDefIDs = {} ---@type integer[]
@@ -94,6 +97,7 @@ return function(ai)
 	---@field halfX number half of the way to the group when the place was chosen
 	---@field halfZ number
 	---@field neededAt integer last frame with a group far out, or with units of the team that wait there for the next one
+	---@field isUnreached boolean? a repairer was stopped on its way there, see ReleaseStuckBuilder
 
 	---@class SimpleAIRepairPost: SimpleAIPlace where a repairer was sent
 	---@field point SimpleAIForwardPoint? nil for home
@@ -190,18 +194,19 @@ return function(ai)
 		return place.x, place.z, place.turretID
 	end
 
-	-- The place of the strongest attack group on land that is far out.
+	-- The place of the strongest attack group on land that is far out, and that group.
 	---@return SimpleAIPlace?
+	---@return SimpleAIGroup?
 	local function FarGroup(army)
-		local found, most = nil, 0 ---@type SimpleAIPlace?, number
+		local found, most, group = nil, 0, nil ---@type SimpleAIPlace?, number, SimpleAIGroup?
 		for _, wave in ipairs(army.waves) do
 			local place, isOnLand = wave.centre or wave.place, wave.kind == "land" or wave.kind == "both"
 			local isFar = distance2d(place.x, place.z, army.base.x, army.base.z) > FORWARD.DISTANCE
 			if isOnLand and isFar and wave.threat > most then
-				found, most = place, wave.threat
+				found, most, group = place, wave.threat, wave
 			end
 		end
-		return found
+		return found, group
 	end
 
 	---@return number? x
@@ -218,9 +223,11 @@ return function(ai)
 	-- Notes whether a repairer is at the point.
 	---@return boolean isInVain none is there, and one is late
 	local function CountStaff(point)
-		local isStaffed, isLate = false, false ---@type boolean, boolean
+		local isStaffed, isLate = false, point.isUnreached or false ---@type boolean, boolean
 		for unitID, post in pairs(posts) do -- the order does not matter
 			if areaWorkEnds[unitID] ~= post.ends then
+				local unitDefID = post.point == point and not post.isThere and spGetUnitDefID(unitID)
+				isLate = isLate or (unitDefID and IsClosed(point.teamID, unitDefID, point.x, point.z)) or false
 				posts[unitID] = nil
 			elseif post.point == point then
 				if aiCommanders[unitID] and (ai.commanderRetreats[unitID] or ai.GetAlarm(point.teamID)) then
@@ -273,6 +280,7 @@ return function(ai)
 		if x and z then
 			point = point or { teamID = teamID, isStaffed = false, neededAt = now, x = x, z = z, halfX = 0, halfZ = 0 }
 			point.x, point.z, point.halfX, point.halfZ = x, z, halfX, halfZ -- the same table for those on their way
+			point.isUnreached = nil
 		elseif isOver then
 			point = nil
 		end
@@ -317,22 +325,63 @@ return function(ai)
 		return true
 	end
 
-	-- For a builder with nothing else to do: to the forward point of its team, else home. Constructors first help to build a
-	-- gun turret. Returns false only for a commander. One that is there already goes on.
+	-- Whether the bot is the one that goes behind a group. Another one that only repairs has to be left, for the forward point.
+	local function IsFollower(unitID, teamID, army)
+		local hasOther = false
+		for otherID, ownerID in pairs(menders) do -- the order does not matter
+			hasOther = hasOther or (ownerID == teamID and otherID ~= unitID)
+		end
+		local isTaken = army.follower and army.follower ~= unitID and menders[army.follower] == teamID
+		if isTaken or not hasOther then
+			army.follower = isTaken and army.follower or nil
+			return false
+		end
+		army.follower = unitID
+		return true
+	end
+
+	-- Where the bot should be that follows a group: behind it, or with it while it waits for its repair. Only where nobody
+	-- threatens it, or behind enough of its own side.
+	---@return SimpleAIPlace?
+	local function PlaceBehind(unitID, unitDefID, teamID)
+		local army = armies[teamID]
+		if not army or levelOf[teamID].fieldMend <= 0 or menders[unitID] ~= teamID then
+			return
+		elseif not IsFollower(unitID, teamID, army) then
+			return
+		end
+		local waiting, _, group = ai.WaitingGroup(teamID), FarGroup(army)
+		local place = waiting and waiting.goal or (group and group.rear)
+		local x, _, z = spGetUnitPosition(unitID)
+		---@cast x number
+		---@cast z number
+		local canGo = place
+			and IsReachable(GroundOf(unitDefID), x, z, place.x, place.z)
+			and not IsClosed(teamID, unitDefID, place.x, place.z)
+			and (ai.IsSafe(place.x, place.z, teamID) or IsCovered(place.x, place.z, teamID))
+		return canGo and place or nil
+	end
+
+	-- For a builder with nothing else to do: to the forward point of its team, else home, or behind a group. Constructors
+	-- first help to build a gun turret. Returns false only for a commander. One that is there already goes on.
 	function ai.SendRepairer(unitID, unitDefID, teamID)
 		local x, _, z = spGetUnitPosition(unitID)
 		---@cast x number
 		---@cast z number
 		local point, post, isCommander = PointOf(teamID), posts[unitID], aiCommanders[unitID] ~= nil
-		local canGo = point
-			and IsReachable(GroundOf(unitDefID), x, z, point.x, point.z)
-			and not IsClosed(teamID, unitDefID, point.x, point.z)
+		local isClosed = point and IsClosed(teamID, unitDefID, point.x, point.z)
+		if point and isClosed and post and post.point == point and not post.isThere then
+			point.isUnreached = true -- by this one
+		end
+		local canGo = point and not isClosed and IsReachable(GroundOf(unitDefID), x, z, point.x, point.z)
 		point = canGo and point or nil
 		if isCommander and not (point and MayCommanderGo(unitID, teamID, point, x, z)) then
 			return false
 		end
-		local placeX, placeZ ---@type number, number
-		if point then
+		local behind, placeX, placeZ = PlaceBehind(unitID, unitDefID, teamID), nil, nil ---@type any, any, any
+		if behind then
+			point, placeX, placeZ = nil, behind.x, behind.z
+		elseif point then
 			placeX, placeZ = point.x, point.z
 		else
 			placeX, placeZ = ai.RepairPlace(teamID)
@@ -350,6 +399,7 @@ return function(ai)
 		local distance = distance2d(x, z, placeX, placeZ)
 		local wayFrames = floor(30 * distance / ai.speedOf[unitDefID])
 		local frames = ai.canResurrect[unitDefID] and REPAIRER.BOT_FRAMES or wayFrames + REPAIRER.WORK_FRAMES
+		frames = behind and REPAIRER.FOLLOW_FRAMES or frames
 		if not (isAtWork and post) then
 			-- Without META the order also helps to finish what is under construction there.
 			local y, isAway = spGetGroundHeight(placeX, placeZ), distance > REPAIRER.RADIUS
@@ -505,6 +555,10 @@ return function(ai)
 			return false
 		elseif canFly[unitDefID] or metalCost[unitDefID] < LEAST_METAL or (group and group == army.scout) then
 			return false
+		elseif group and group.mendsUntil then
+			return false -- the bot comes to it
+		elseif group and group.isInContact then -- most of those that turn round in a fight die
+			mend = math.min(mend, levelOf[teamID].mendInFight)
 		end
 		PointOf(teamID) -- once per turn whoever is damaged, so that repairers leave it when it closes
 		local health, maxHealth = spGetUnitHealth(unitID)
@@ -514,9 +568,10 @@ return function(ai)
 			return GoOn(unitID, unitDefID, teamID, trip, health)
 		end
 		local isAtHome, isMinor = group == army.home, health >= mend
+		local isQuiet = army.home.state == "gather" and not army.home.isWaiting -- GoOn ends the repair in an alarm
 		if health >= max(mend, AT_HOME.HEALTH) or ai.armyOrdersLeft <= 0 then
 			return false
-		elseif isMinor and not (isAtHome and army.home.state == "gather") then
+		elseif isMinor and not (isAtHome and isQuiet) then
 			return false
 		end
 		local x, _, z = spGetUnitPosition(unitID)

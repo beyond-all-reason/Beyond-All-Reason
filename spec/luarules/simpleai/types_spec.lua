@@ -493,6 +493,69 @@ describe("SimpleAI's unit classes", function()
 		}, ai.factoryKind)
 	end)
 
+	-- T1 constructors build a turret that reaches 500, T2 ones one that reaches 900, and nobody one that reaches 1500.
+	local function loadArmy(army, turrets)
+		local T1_BOT, T2_BOT, TURRET, T2_TURRET, OTHER_TURRET, FIRST = 3, 4, 5, 6, 7, 10
+		local function turret(range, customParams)
+			local fields = { isBuilding = true, weapons = GUN, maxWeaponRange = range }
+			fields.customParams = customParams or {}
+			return unitDef("turret", fields)
+		end
+		local defs = {
+			[T1_BOT] = builder(110, { LAB, PLANT, TURRET }),
+			[T2_BOT] = builder(400, { PLANT, T2_TURRET }),
+			[TURRET] = turret(500),
+			[T2_TURRET] = turret(900, { techlevel = "2" }),
+			[OTHER_TURRET] = turret(1500),
+		}
+		local options = { T1_BOT }
+		for i, fields in ipairs(army) do
+			options[#options + 1] = FIRST + i
+			defs[FIRST + i] = unitDef("unit", table.merge({ speed = 60, weapons = GUN, maxWeaponRange = 300 }, fields))
+		end
+		defs[LAB] = factory(options)
+		defs[PLANT] = factory({ T2_BOT, FIRST + 1 }, { customParams = { techlevel = "2" } })
+		if turrets == "none" then
+			defs[T1_BOT].buildOptions = { LAB, PLANT }
+		end
+		local ai, sieges, fronts = load(defs), {}, {}
+		for i in ipairs(army) do
+			sieges[i], fronts[i] = ai.isSiege[FIRST + i] == true, ai.isFront[FIRST + i] == true
+		end
+		return sieges, fronts
+	end
+
+	it("besiege with what outranges every turret of T1 constructors", function()
+		local ARMY = {
+			{ maxWeaponRange = 501 },
+			{ maxWeaponRange = 500 },
+			{ maxWeaponRange = 1000, canFly = true },
+		}
+		assert.are.same({ true, false, false }, (loadArmy(ARMY)))
+		assert.are.same({ false, false, false }, (loadArmy(ARMY, "none")))
+	end)
+
+	it("go in front when they are of the toughest third for their metal, of those with a short range", function()
+		local function tough(health, metalCost, fields)
+			return table.merge({ health = health, metalCost = metalCost }, fields or {})
+		end
+		local COPY = { customParams = { isscavenger = true } }
+		local _, fronts = loadArmy({
+			tough(4000, 400), -- 10 for each metal, in two factories
+			tough(900, 100, { maxWeaponRange = 350 }),
+			tough(800, 100),
+			tough(700, 100),
+			tough(600, 100),
+			tough(3000, 600), -- 5
+			tough(9000, 100, { maxWeaponRange = 351 }),
+			tough(9000, 100, { canFly = true }),
+			tough(1000, 100, COPY), -- tough enough, but none of the six
+			tough(1000, 100, COPY),
+			tough(1000, 100, COPY),
+		})
+		assert.are.same({ true, true, false, false, false, false, false, false, true, true, true }, fronts)
+	end)
+
 	it("count constructors of a faction with one factory, but no decoy and none that only builds itself", function()
 		local DECOY, CLONE = 3, 4
 		local ai = load({

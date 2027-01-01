@@ -84,7 +84,7 @@ describe("SimpleAI's squads", function()
 			unitDefs = UNIT_DEFS,
 			units = units,
 			metalSpots = {},
-			dials = table.merge(OFF, dials or {}),
+			dials = table.merge(table.merge(SimpleAISupport.ROUND_6_OFF, OFF), dials or {}),
 			random = function(low, high)
 				return math.floor((low + high) / 2)
 			end,

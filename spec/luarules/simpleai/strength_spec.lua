@@ -34,7 +34,7 @@ describe("SimpleAI's army", function()
 			unitDefs = UNIT_DEFS,
 			units = units or {},
 			metalSpots = {},
-			dials = table.merge(OFF, dials or {}),
+			dials = table.merge(table.merge(SimpleAISupport.ROUND_6_OFF, OFF), dials or {}),
 		}
 		game = SimpleAISupport.load(table.merge(world, setup or {}))
 		ai = assert(game.ai)

@@ -1059,6 +1059,107 @@ describe("SimpleAI's army", function()
 			end
 		end)
 
+		-- A tank is worth 200. The turret for construction is at 3700, the enemies at 5000.
+		it("with the dial `alarmOdds` only as a match for it, and else waits at the repair place", function()
+			for name, case in pairs({
+				["a match"] = { strength = 285, goes = true },
+				["too much"] = { strength = 286 },
+				["without the dial"] = { strength = 2000, odds = 0, goes = true },
+				["with those of an ally"] = { strength = 571, ally = 1, goes = true },
+				["too much for both"] = { strength = 572, ally = 1 },
+				["with an ally that has another alarm"] = { strength = 571, ally = 1, other = 3000 },
+				["with an ally that has none"] = { strength = 571, ally = 1, other = false },
+				["with units of a human there"] = { strength = 571, human = 5500, goes = true },
+				["with units of a human elsewhere"] = { strength = 571, human = 6100 },
+				["with a wave there"] = { strength = 571, wave = 6000, goes = true },
+				["with a wave elsewhere"] = { strength = 571, wave = 8000 },
+				["without a turret for construction"] = { strength = 286, rally = true },
+				["with a wave that was called back and is near"] = { strength = 571, recalled = 7000, goes = true },
+				["with one that is still far out"] = { strength = 571, recalled = 7001 },
+				["with those of an ally at its base"] = { strength = 571, ally = 1, allyX = 2000, goes = true },
+				["with those of an ally that are out"] = { strength = 571, ally = 1, allyX = 1999 },
+			}) do
+				units = {}
+				add(1, TANK)
+				add(2, case.ally and TANK or MEDIC, case.allyX or 4200, 2)
+				if case.recalled then
+					add(3, TANK, case.recalled)
+				end
+				load({
+					teams = { [0] = "SimpleAI", [ENEMY] = "", [2] = "SimpleAI" },
+					allyTeams = { [0] = 0, [ENEMY] = 1, [2] = 0 },
+					dials = { react = 0, alarmOdds = case.odds or 0.7 },
+				})
+				ai.RepairPlace = function()
+					return 3700, 4000, not case.rally and 99 or nil
+				end
+				game.run(0, 2 * TURN - 1)
+				see(5000, case.strength, 29)
+				if case.other ~= nil then
+					local alarm = case.other and table.merge(alarmOf(2), { x = case.other }) or nil ---@type any
+					army(2).alarm = alarm
+				end
+				if case.human then
+					ai.viewOf[0].humanCover[ai.CellAt(case.human, 4000)] = 200
+				end
+				if case.wave then
+					table.insert(army(2).waves, { kind = "land", threat = 200, place = { x = case.wave, z = 4000 } })
+				end
+				game.orders = {}
+				game.run(30, 30 + TURN - 1)
+				assert.are.equal(case.goes and 5000 or (case.rally and 4600 or 3700), goals()[1], name)
+				assert.are.equal(case.goes and FIGHT or MOVE, firstOrder().cmdID, name)
+			end
+		end)
+
+		it("with that dial after a count of each team's units there, once in each of its turns", function()
+			add(1, TANK)
+			add(2, TANK, 4200, 2)
+			load({
+				teams = { [0] = "SimpleAI", [ENEMY] = "", [2] = "SimpleAI" },
+				allyTeams = { [0] = 0, [ENEMY] = 1, [2] = 0 },
+				dials = { react = 0, alarmOdds = 0.7 },
+			})
+			game.run(0, 2 * TURN - 1)
+			see(5000, 571, 29)
+			local counted, GetTeamUnits = 0, game.env.Spring.GetTeamUnits
+			game.env.Spring.GetTeamUnits = function(teamID)
+				counted = counted + 1
+				return GetTeamUnits(teamID)
+			end
+			for i, expected in ipairs({ 2, 3, 4 }) do
+				game.run(30 + (i - 1) * TURN, 29 + i * TURN)
+				assert.are.equal(expected, counted)
+			end
+			ai.queriesLeft = 100
+			ai.PlanHome(0, army(0), alarmOf(0))
+			assert.is_near(100 - 1.1, ai.queriesLeft, 1e-3)
+		end)
+
+		it("with that dial until much less is left of them, and goes back to the rally point after it", function()
+			add(1, TANK)
+			load({ dials = { react = 0, alarmOdds = 1 } })
+			ai.RepairPlace = function()
+				return 3700, 4000, 99
+			end
+			turn(0)
+			see(5000, 200, 14)
+			turn(TURN)
+			assert.are.same({ 5000 }, goals())
+			see(5000, 285, 29)
+			turn(30)
+			assert.are.same({}, goals())
+			see(5000, 286, 44)
+			turn(45)
+			assert.are.same({ 3700 }, goals())
+			see(5000, 201, 59) -- once it is back the whole share counts
+			turn(60)
+			assert.are.same({}, goals())
+			turn(60 + 600)
+			assert.are.same({ 4600 }, goals())
+			assert.is_nil(alarmOf(0))
+		end)
+
 		it("for a building that an enemy destroyed", function()
 			for name, case in pairs({
 				["a turret"] = { strength = 100 },
@@ -1205,11 +1306,32 @@ describe("SimpleAI's army", function()
 			turn(3000)
 			units[1].x = 3000 -- closer
 			turn(3015)
+			turn(3030)
 			known.place = { x = 7000, z = 4000 }
-			turn(3015 + 1800 - TURN)
+			turn(3030 + 1800 - TURN)
 			assert.are.same({}, goals())
-			turn(3015 + 1800)
+			turn(3030 + 1800)
 			assert.are.same({ 7000 }, goals())
+		end)
+
+		-- It noted its way at 1200: 2800 at 120 per second.
+		it("that goes on while it moves, for three times as long as its way should take", function()
+			add(1, SCOUT)
+			load()
+			known.place = { x = 7000, z = 4000 }
+			turn(0)
+			turn(TURN)
+			known.place = { x = 1000, z = 4000 }
+			for i = 1, 2 do
+				units[1].x = 4200 - 300 * i
+				turn(1200 * i)
+				turn(1200 * i + TURN)
+				assert.are.same({}, goals())
+			end
+			turn(1200 + 2100 - TURN)
+			assert.are.same({}, goals())
+			turn(1200 + 2100)
+			assert.are.same({ 1000 }, goals())
 		end)
 
 		it("that looks only at places where its type can go", function()

@@ -17,12 +17,27 @@ return function(ai)
 	-- Extractors that every team may have, and those that its share is taken of where metal is everywhere.
 	local SPOT_SHARE = { LEAST = 3, ON_METAL_MAP = 40 }
 
-	-- For so many frames after a search that found no spot the team looks for none.
-	local NO_SPOT_FRAMES = 300
+	-- For so many frames after a search that found no spot the builder looks for none, or the team when it has its share.
+	-- TEAM = true: always the team.
+	local NO_SPOT = { FRAMES = 300, TEAM = false } ---@type table<string, any>
+
+	-- The distance that one counts as where an enemy destroyed an extractor of the side, 1 = all of it. So many such places
+	-- are remembered for each side, and one again within the radius is the same.
+	local RETAKE = { SHARE = 0.6, PLACES = 100, RADIUS = METAL_SPOT_RADIUS }
+
+	-- Each free spot within the RADIUS of a spot, up to MOST, takes so much off the distance that it counts as, 0 = none.
+	local CLUSTER = { SHARE = 0.1, MOST = 3, RADIUS = 700 }
+
+	-- How often free spots are counted for each team and type of builder, how many at most, and the queries that takes.
+	local COUNT = { FRAMES = 450, MOST = 40, QUERIES = 100 }
+
+	-- On a metal map the ground of so many places may turn out to be out of reach in one search.
+	local METAL_MAP_TRIES = 3
 
 	local random = math.random
 	local math_abs = math.abs
 	local math_huge = math.huge
+	local floor, distance2d = math.floor, math.distance2d
 	local HashPosTable = MakeHashedPosTable()
 
 	local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
@@ -37,8 +52,8 @@ return function(ai)
 
 	local SimpleExtractorDefs, unreachableSpots = ai.SimpleExtractorDefs, ai.unreachableSpots
 	local teams, buildValue, allyTeamOf, isCommander = ai.teams, ai.buildValue, ai.allyTeamOf, ai.isCommander
-	local FitsDepth, IsAllowed, IsNearHome, IsSafe = ai.FitsDepth, ai.IsAllowed, ai.IsNearHome, ai.IsSafe
-	local Look, IsClosed = ai.Look, ai.IsClosed
+	local FitsDepth, IsAllowed, IsNearHome, MayBuildAt = ai.FitsDepth, ai.IsAllowed, ai.IsNearHome, ai.MayBuildAt
+	local Look, IsClosed, CanStandNear, buildDistance = ai.Look, ai.IsClosed, ai.CanStandNear, ai.buildDistance
 	local gaiaTeamID = Spring.GetGaiaTeamID()
 
 	-- The extractor on a metal spot, false without one, true for several. Kept until one comes or goes near the spot.
@@ -107,17 +122,89 @@ return function(ai)
 		return best
 	end
 
-	local candidates, distances = {}, {} -- the spots of the running search, kept to make no garbage
+	-- By allyTeamID, where an enemy destroyed an extractor.
+	local lostPlaces = {} ---@type table<integer, { x: number, z: number }[]?>
+	local lostSpots = {} ---@type table<integer, table<table, true?>?> the metal spots of these places
 
-	-- Runs inside of Look.
-	local function NearestSpot(metalSpots, teamID, builderID, builderDefID, home, isFull)
-		local x, _, z = spGetUnitPosition(builderID)
+	function ai.WasLost(teamID, x, z)
+		for _, place in ipairs(lostPlaces[allyTeamOf[teamID]] or {}) do
+			if distance2d(x, z, place.x, place.z) <= RETAKE.RADIUS then
+				return true
+			end
+		end
+		return false
+	end
+
+	function ai.RememberLostSpot(extractorID, teamID)
+		local x, _, z = spGetUnitPosition(extractorID)
 		---@cast x number
+		---@cast z number
+		if ai.WasLost(teamID, x, z) then
+			return
+		end
 		local allyTeamID = allyTeamOf[teamID]
-		ai.spotUnits[allyTeamID] = ai.spotUnits[allyTeamID] or {}
-		local spotUnit, claims = ai.spotUnits[allyTeamID], ai.claims[allyTeamID]
-		local unreachable = unreachableSpots[builderID]
-		local endsAt = ai.queriesLeft - QUERIES_PER_VISIT
+		local places, spots = lostPlaces[allyTeamID] or {}, lostSpots[allyTeamID] or {}
+		lostPlaces[allyTeamID], lostSpots[allyTeamID] = places, spots
+		places[#places + 1] = { x = x, z = z }
+		if #places > RETAKE.PLACES then
+			table.remove(places, 1)
+		end
+		local metalSpots = GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList or {}
+		for i = 1, #metalSpots do
+			local spot = metalSpots[i]
+			spots[spot] = spots[spot] or distance2d(x, z, spot.x, spot.z) <= RETAKE.RADIUS or nil
+		end
+	end
+
+	-- The metal spots around each one. Worked out once for a list, by squares as large as the radius.
+	local neighboursOf, sortedSpots = {}, nil ---@type table<table, table[]>, table?
+	local function SortNeighbours(metalSpots)
+		local squares = {} ---@type table<integer, table[]?>
+		neighboursOf, sortedSpots = {}, metalSpots
+		for i = 1, #metalSpots do
+			local spot = metalSpots[i]
+			local square = floor(spot.x / CLUSTER.RADIUS) * 1000 + floor(spot.z / CLUSTER.RADIUS)
+			local neighbours = {}
+			for column = -1000, 1000, 1000 do
+				for row = -1, 1 do
+					for _, other in ipairs(squares[square + column + row] or {}) do
+						if distance2d(spot.x, spot.z, other.x, other.z) <= CLUSTER.RADIUS then
+							neighbours[#neighbours + 1] = other
+							table.insert(neighboursOf[other], spot)
+						end
+					end
+				end
+			end
+			neighboursOf[spot] = neighbours
+			squares[square] = squares[square] or {}
+			table.insert(squares[square], spot)
+		end
+	end
+
+	local noSpots = {} ---@type table<table, true?>
+
+	-- The share of its distance that a spot counts as: less where the side lost one, and beside other free spots.
+	local function WeightOf(spot, lost, claims, spotUnit)
+		local free, neighbours = 0, neighboursOf[spot] or noSpots
+		for i = 1, #neighbours do
+			local other = neighbours[i]
+			if not (claims[other] or spotUnit[other]) then
+				free = free + 1
+				if free >= CLUSTER.MOST then
+					break
+				end
+			end
+		end
+		return (lost[spot] and RETAKE.SHARE or 1) * (1 - CLUSTER.SHARE * free)
+	end
+
+	local candidates, distances = {}, {} ---@type any[], number[] the spots of the running search, kept to make no garbage
+
+	-- Those that the builder may go to, as far as the side knows without a look. Runs inside of Look.
+	local function CollectSpots(metalSpots, teamID, builderID, builderDefID, home, isFull, x, z)
+		local allyTeamID = allyTeamOf[teamID]
+		local claims, spotUnit = ai.claims[allyTeamID], ai.spotUnits[allyTeamID] --[[@as table]]
+		local unreachable, lost = unreachableSpots[builderID], lostSpots[allyTeamID] or noSpots
 		local count = 0
 		for i = 1, #metalSpots do
 			local spot = metalSpots[i]
@@ -129,11 +216,38 @@ return function(ai)
 				and not IsClosed(teamID, builderDefID, spot.x, spot.z)
 				and (occupant == nil or CanTake(occupant, math_huge, teamID, isFull))
 			then
-				local dx, dz = x - spot.x, z - spot.z
+				local dx, dz, weight = x - spot.x, z - spot.z, WeightOf(spot, lost, claims, spotUnit)
 				count = count + 1
-				candidates[count], distances[count] = spot, dx * dx + dz * dz
+				candidates[count], distances[count] = spot, (dx * dx + dz * dz) * weight * weight
 			end
 		end
+		return count
+	end
+
+	-- Where the extractor would stand on the spot, nil when it cannot. Runs inside of Look.
+	local function PlaceOnSpot(spot, spotUnit, extractorDefID, teamID, isFull)
+		local occupant, place = GetSpotUnit(spot, spotUnit), spot
+		if not CanTake(occupant, SimpleExtractorDefs[extractorDefID], teamID, isFull) then
+			return nil
+		elseif occupant then
+			local unitX, unitY, unitZ = spGetUnitPosition(occupant --[[@as integer]])
+			place = { x = unitX, y = unitY, z = unitZ }
+		end
+		ai.queriesLeft = ai.queriesLeft - FIT_QUERIES
+		return spTestBuildOrder(extractorDefID, place.x, place.y, place.z, 0) ~= 0 and place or nil
+	end
+
+	local function NearestSpot(metalSpots, teamID, builderID, builderDefID, home, isFull)
+		local x, _, z = spGetUnitPosition(builderID)
+		---@cast x number
+		---@cast z number
+		if metalSpots ~= sortedSpots then
+			SortNeighbours(metalSpots)
+		end
+		local allyTeamID = allyTeamOf[teamID]
+		ai.spotUnits[allyTeamID] = ai.spotUnits[allyTeamID] or {}
+		local spotUnit, endsAt = ai.spotUnits[allyTeamID], ai.queriesLeft - QUERIES_PER_VISIT
+		local count = Look(teamID, CollectSpots, metalSpots, teamID, builderID, builderDefID, home, isFull, x, z)
 		-- Asks the engine about the nearest one, then about the next until one is free to build on.
 		for _ = 1, count do
 			if ai.queriesLeft <= endsAt then
@@ -150,21 +264,13 @@ return function(ai)
 			local spot = candidates[nearest]
 			-- spot.y is outdated when map_waterlevel has moved the ground.
 			local extractorDefID = BestExtractor(builderDefID, spGetGroundHeight(spot.x, spot.z))
-			local occupant = extractorDefID and GetSpotUnit(spot, spotUnit)
-			if
-				extractorDefID
-				and CanTake(occupant, SimpleExtractorDefs[extractorDefID], teamID, isFull)
-				and IsSafe(spot.x, spot.z, teamID)
-			then
-				local place = spot
-				if occupant then
-					local unitX, unitY, unitZ = spGetUnitPosition(occupant --[[@as integer]])
-					place = { x = unitX, y = unitY, z = unitZ }
-				end
-				ai.queriesLeft = ai.queriesLeft - FIT_QUERIES
-				if spTestBuildOrder(extractorDefID, place.x, place.y, place.z, 0) ~= 0 then
-					return place, spot, extractorDefID
-				end
+			local place = extractorDefID
+				and MayBuildAt(spot.x, spot.z, teamID)
+				and not IsClosed(teamID, extractorDefID, spot.x, spot.z, "room")
+				and CanStandNear(builderDefID, spot.x, spot.z, buildDistance[builderDefID], x, z)
+				and Look(teamID, PlaceOnSpot, spot, spotUnit, extractorDefID, teamID, isFull)
+			if place then
+				return place, spot, extractorDefID
 			end
 		end
 	end
@@ -189,7 +295,7 @@ return function(ai)
 					if
 						positionCheckLibrary.OccupancyCheck(x, y, z, 48)
 						and spTestBuildOrder(extractorDefID --[[@as integer]], x, y, z, 0) ~= 0
-						and IsSafe(x, z, teamID)
+						and MayBuildAt(x, z, teamID)
 						and not IsClosed(teamID, builderDefID, x, z)
 					then
 						return { x = x, y = y, z = z }, nil, extractorDefID
@@ -230,19 +336,64 @@ return function(ai)
 		local isFull = team.extractors + team.planned.extractor >= ShareOf(teamID, metalSpots)
 		local place, spot, extractorDefID
 		if metalSpots then
-			place, spot, extractorDefID =
-				Look(teamID, NearestSpot, metalSpots, teamID, builderID, builderDefID, home, isFull)
+			place, spot, extractorDefID = NearestSpot(metalSpots, teamID, builderID, builderDefID, home, isFull)
 		elseif not isFull then
-			place, spot, extractorDefID = Look(teamID, PlaceOnMetalMap, teamID, builderID, builderDefID, home)
+			local x, _, z = spGetUnitPosition(builderID)
+			for _ = 1, METAL_MAP_TRIES do
+				place, spot, extractorDefID = Look(teamID, PlaceOnMetalMap, teamID, builderID, builderDefID, home)
+				if not place or CanStandNear(builderDefID, place.x, place.z, buildDistance[builderDefID], x, z) then
+					break
+				end
+				place, extractorDefID = nil, nil
+			end
 		end
 		if not place and not isLimited then
-			team.noSpotUntil = ai.slotFrame + NO_SPOT_FRAMES
+			if isFull or NO_SPOT.TEAM then
+				team.noSpotUntil = ai.slotFrame + NO_SPOT.FRAMES
+			else -- another one can stand elsewhere or move in another way
+				ai.noSpotUntil[builderID] = ai.slotFrame + NO_SPOT.FRAMES
+			end
 		end
 		return place, spot, extractorDefID
 	end
 
-	-- Round 6, open: none.
-	function ai.OpenSpotCount()
-		return 0
+	local counts = {} ---@type table<integer, table<integer, { frame: integer, count: integer }?>?> by teamID and unitDefID
+
+	-- As a builder from the base would find them. Spots that it did not get to count as taken.
+	local function CountSpots(teamID, builderDefID, metalSpots)
+		local allyTeamID, base = allyTeamOf[teamID], ai.BaseOf(teamID)
+		ai.spotUnits[allyTeamID] = ai.spotUnits[allyTeamID] or {}
+		local spotUnit, claims = ai.spotUnits[allyTeamID], ai.claims[allyTeamID]
+		local count, endsAt = 0, ai.queriesLeft - COUNT.QUERIES
+		for i = 1, #metalSpots do
+			local spot = metalSpots[i]
+			if count >= COUNT.MOST or ai.queriesLeft <= endsAt then
+				break
+			elseif
+				not (claims[spot] or spotUnit[spot])
+				and not IsClosed(teamID, builderDefID, spot.x, spot.z)
+				and BestExtractor(builderDefID, spGetGroundHeight(spot.x, spot.z))
+				and MayBuildAt(spot.x, spot.z, teamID)
+				and CanStandNear(builderDefID, spot.x, spot.z, buildDistance[builderDefID], base.x, base.z)
+				and not Look(teamID, GetSpotUnit, spot, spotUnit)
+			then
+				count = count + 1
+			end
+		end
+		return count
+	end
+
+	function ai.OpenSpotCount(teamID, builderDefID)
+		local metalSpots = GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList
+		if not metalSpots then
+			return 0
+		end
+		counts[teamID] = counts[teamID] or {}
+		local last = counts[teamID][builderDefID]
+		if not last or ai.slotFrame - last.frame >= COUNT.FRAMES then
+			last = { frame = ai.slotFrame, count = CountSpots(teamID, builderDefID, metalSpots) }
+			counts[teamID][builderDefID] = last
+		end
+		return last.count
 	end
 end

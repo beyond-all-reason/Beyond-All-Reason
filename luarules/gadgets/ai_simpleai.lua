@@ -390,9 +390,17 @@ function gadget:Shutdown()
 	gadgetHandler:RemoveChatAction("simpleai")
 end
 
+-- One line in the log for each faction that SimpleAI plays, about the commander that it starts with. Each walks some 200
+-- types, so they wait for a frame each from FROM on, after the first ones and not at the start of a turn.
+local FACTION_LINES = { FROM = 35, UNTIL = 60 }
+local factionsToDescribe, isListed = {}, {} ---@type integer[], table<integer, true?> unitDefIDs
+
 function gadget:GameFrame(n)
 	if next(needsCount) then
 		CountUnits()
+	end
+	if factionsToDescribe[1] and n >= FACTION_LINES.FROM then
+		Spring.Echo("[SimpleAI] " .. (ai.DescribeTypes(table.remove(factionsToDescribe, 1))))
 	end
 	firstOrders.left = firstOrders.UNITS_PER_FRAME
 	ai.queriesLeft, ai.armyOrdersLeft = n == 0 and BUDGET.FIRST_FRAME or BUDGET.QUERIES, BUDGET.ARMY_ORDERS
@@ -448,24 +456,46 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, _, attack
 	end
 end
 
-function gadget:UnitCreated(_, unitDefID, _, builderID)
+-- Gun turrets before extractors far from the base have a budget of their own. The plan tells what one is for, or the order
+-- that is being given when its place is in reach.
+local function CountOutpost(unitID, unitDefID, team, builderID)
+	local plan = ai.plans[builderID]
+	local isPlanned = plan and plan.need == "outpost" and plan.defID == unitDefID
+	if ai.isTurret[unitDefID] and (isPlanned or team.outpostBuilder == builderID) then
+		team.outpostGuns = team.outpostGuns or {}
+		team.outpostGuns[unitID] = true
+		team.outposts = (team.outposts or 0) + 1
+		team.outpostMetal = (team.outpostMetal or 0) + ai.metalCost[unitDefID]
+	end
+end
+
+local function ForgetOutpost(unitID, unitDefID, team)
+	if team.outpostGuns and team.outpostGuns[unitID] then
+		team.outpostGuns[unitID] = nil
+		team.outposts = team.outposts - 1
+		team.outpostMetal = team.outpostMetal - ai.metalCost[unitDefID]
+	end
+end
+
+function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
+	if builderID and teams[unitTeam] then
+		CountOutpost(unitID, unitDefID, teams[unitTeam], builderID)
+	end
 	StartPlan(builderID, unitDefID)
 end
 
--- One line in the log for each faction that SimpleAI plays, about the commander that it starts with. It walks some 200 types.
-local START_FRAMES = 60
-local describedTypes = {} ---@type table<integer, true?>
-local function DescribeFaction(unitDefID)
-	if not describedTypes[unitDefID] and Spring.GetGameFrame() < START_FRAMES then
-		describedTypes[unitDefID] = true
-		Spring.Echo("[SimpleAI] " .. (ai.DescribeTypes(unitDefID)))
+-- For the log: the commanders that SimpleAI starts with.
+local function NoticeFaction(unitDefID)
+	if not isListed[unitDefID] and Spring.GetGameFrame() < FACTION_LINES.UNTIL then
+		isListed[unitDefID] = true
+		factionsToDescribe[#factionsToDescribe + 1] = unitDefID
 	end
 end
 
 function gadget:MetaUnitAdded(unitID, unitDefID, unitTeam)
 	AddUnit(unitID, unitDefID, unitTeam)
 	if SimpleCommanderDefs[unitDefID] and SimpleFactories[unitTeam] then
-		DescribeFaction(unitDefID)
+		NoticeFaction(unitDefID)
 	end
 	if SimpleExtractorDefs[unitDefID] then
 		ForgetSpotsNear(unitID)
@@ -479,6 +509,7 @@ function gadget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
 	end
 	if SimpleFactories[unitTeam] then
 		CountUnit(unitDefID, unitTeam, -1)
+		ForgetOutpost(unitID, unitDefID, teams[unitTeam])
 		ForgetUnit(unitID, unitTeam)
 		if SimpleCommanderDefs[unitDefID] and not table.contains(aiCommanders, unitTeam) then
 			commanderHome[unitTeam] = commanderStart[unitTeam] -- the army gathers there, not where the commander hid

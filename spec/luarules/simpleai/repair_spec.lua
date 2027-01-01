@@ -34,9 +34,6 @@ describe("SimpleAI's damaged units", function()
 	local target ---@type { x: number, z: number }?
 	local rejoined ---@type integer[][] unitID, unitDefID and number of the group's goal
 
-	local unitDefs = table.shallowCopy(SimpleAISupport.BUILDER_DEFS)
-	unitDefs[NANO] = table.merge(unitDefs[NANO], { buildDistance = 400 })
-
 	-- The main factory is at 2000, 2000 with its exit towards the south, a turret beside it at 2200, and home gathers in the
 	-- east, at 2600. Behind the turret, as seen from the exit, is 2200, 1800.
 	---@param setup table?
@@ -44,7 +41,7 @@ describe("SimpleAI's damaged units", function()
 		setup = setup or {}
 		local world = {
 			teams = { [0] = "SimpleAIHard", [1] = "" },
-			unitDefs = unitDefs,
+			unitDefs = SimpleAISupport.BUILDER_DEFS,
 			metalSpots = {},
 			units = units,
 			random = function(low, high)
@@ -69,7 +66,7 @@ describe("SimpleAI's damaged units", function()
 		for key, value in pairs(setup) do
 			world[key] = value
 		end
-		world.dials = table.merge(QUIET, setup.dials or {})
+		world.dials = table.merge(table.merge(SimpleAISupport.ROUND_6_OFF, QUIET), setup.dials or {})
 		game = SimpleAISupport.load(world)
 		ai = assert(game.ai)
 		game.gadget:Initialize()
@@ -155,8 +152,9 @@ describe("SimpleAI's damaged units", function()
 		return wave
 	end
 
-	local function setAlarm(isFar)
-		ai.armies[0].alarm = { x = 1000, z = 2000, strength = 1, answerAt = 0, last = game.frame, isFar = isFar }
+	local function setAlarm(isFar, strength)
+		local alarm = { x = 1000, z = 2000, strength = strength or 1, answerAt = 0, last = game.frame, isFar = isFar }
+		ai.armies[0].alarm = alarm
 	end
 
 	local function reset()
@@ -344,20 +342,22 @@ describe("SimpleAI's damaged units", function()
 			["all with heavy damage"] = { health = { 49, 49, 49 }, away = 3 },
 			["none during an alarm"] = { health = { 79 }, isAlarm = true, away = 0 },
 			["but with heavy damage"] = { health = { 49 }, isAlarm = true, away = 1 },
+			["none while they wait for a danger that is too much"] = { health = { 79 }, strength = 5000, away = 0 },
 		}) do
 			reset()
 			if case.turrets then
 				add(SECOND_TURRET, NANO, 2300)
 			end
-			loadHome(5)
+			local home = loadHome(5, { dials = { alarmOdds = case.strength and 0.7 or 0 } })
 			for i, health in ipairs(case.health) do
 				units[10 + i].health = health
 			end
-			if case.isAlarm then
-				setAlarm()
+			if case.isAlarm or case.strength then
+				setAlarm(nil, case.strength)
 			end
 			for frame = START, START + TURN, TURN do
 				turn(frame)
+				assert.are.equal(case.strength and true or nil, home.isWaiting, name)
 				local away = 0
 				for _ in pairs(ai.inRepair) do
 					away = away + 1

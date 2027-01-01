@@ -33,6 +33,9 @@ return function(ai)
 	-- A unit stays behind the goal of its group by its range less FRONT_RANGE, up to MOST.
 	local STAND_BACK = { FRONT_RANGE = 350, MOST = 400 }
 
+	-- The tough ones go before the others: this share of the army types up to FRONT_RANGE, by their health for each metal.
+	local FRONT_SHARE = 1 / 3
+
 	-- A commander fights like an army unit of this cost. Evolved ones add what they cost more.
 	local COMMANDER_THREAT, COMMANDER_COST = 600, 2700
 	-- Other types fight by the root of their health and their damage per second, on the scale on which the middle T1 army
@@ -571,6 +574,36 @@ return function(ai)
 	for unitDefID, unitDef in pairs(UnitDefs) do
 		threat[unitDefID] = StrengthOf(unitDef, gunsOf[unitDefID], scale)
 	end
+
+	-- Of the army types on the ground those that outrange every gun turret of T1 constructors, and the toughest of a short range.
+	local function SetRoles()
+		local longest = 0 ---@type number
+		for unitDefID in pairs(isTurret) do
+			local isPlain = plainOptions[unitDefID] and not IsAdvanced(unitDefID)
+			longest = isPlain and math.max(longest, ai.groundRange[unitDefID]) or longest
+		end
+		local toughness, healths = {}, {} ---@type table<integer, number>, number[] for each metal
+		for factoryDefID in pairs(SimpleFactoriesDefs) do -- the order does not matter
+			for _, optionDefID in ipairs(UnitDefs[factoryDefID].buildOptions) do
+				local unitDef, range = UnitDefs[optionDefID], ai.groundRange[optionDefID] ---@type any, number
+				if unitClass[optionDefID] == "army" and not unitDef.canFly then
+					ai.isSiege[optionDefID] = longest > 0 and range > longest or nil
+					if range <= STAND_BACK.FRONT_RANGE and not toughness[optionDefID] then
+						toughness[optionDefID] = unitDef.health / math.max(unitDef.metalCost, 1)
+						-- The copies for scavengers would count twice.
+						local isCopy = unitDef.customParams.isscavenger ~= nil
+						healths[#healths + 1] = not isCopy and toughness[optionDefID] or nil
+					end
+				end
+			end
+		end
+		table.sort(healths)
+		local least = healths[#healths - math.floor(FRONT_SHARE * #healths) + 1] or math.huge
+		for unitDefID, health in pairs(toughness) do
+			ai.isFront[unitDefID] = health >= least or nil
+		end
+	end
+	SetRoles()
 
 	-- For a factory for aircraft whose units are no scouts: an unarmed one before a fighter, then the cheapest.
 	local function AirScoutOf(factoryDef)

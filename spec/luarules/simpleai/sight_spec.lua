@@ -379,6 +379,7 @@ describe("SimpleAI's scan", function()
 		local game, view = load({
 			sight = { [0] = circles, [1] = circles },
 			teams = { [0] = "SimpleAI", [1] = "SimpleAI" },
+			dials = { cover = 0, alarmOdds = 0 }, -- each ally takes a step more
 		})
 		local other = game.ai.viewOf[1]
 		scan(game, view)

@@ -620,7 +620,16 @@ for i, entry in ipairs({
 	{ "ADVANCED_SOLAR", { metalCost = 350, energyCost = 5000, energyMake = 80 } },
 	{ "WIND", { metalCost = 40, energyCost = 175, windGenerator = 25 } },
 	{ "CONVERTER", { metalCost = 1, energyCost = 1150, customParams = { energyconv_capacity = 70 } } },
-	{ "NANO_TURRET", { metalCost = 210, energyCost = 3200, isBuilder = true, customParams = { isnanoturret = true } } },
+	{
+		"NANO_TURRET",
+		{
+			metalCost = 210,
+			energyCost = 3200,
+			isBuilder = true,
+			buildDistance = 400,
+			customParams = { isnanoturret = true },
+		},
+	},
 	{ "RADAR", { metalCost = 60, energyCost = 630, radarDistance = 2100 } },
 	{ "HEAVY_TURRET", { metalCost = 400, weapons = GUN } },
 	{ "SILO", { metalCost = 500, weapons = SimpleAISupport.WEAPONS.SILO } },

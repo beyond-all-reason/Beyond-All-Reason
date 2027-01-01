@@ -4,6 +4,7 @@
 --  - Teams of one ally team share a view.
 --  - A scan renews one view in steps, one step per frame. The last one writes it, so no decision sees half a scan.
 --  - With the dial `memory` armies also remember each enemy unit where it was seen last, and trust that less and less.
+--  - With the dials `cover` or `alarmOdds` a scan also adds up where the units of the own side stand, a team in each step.
 
 ---@param ai SimpleAIContext
 return function(ai)
@@ -30,6 +31,7 @@ return function(ai)
 	local SimpleAITeamIDs, levelOf = ai.SimpleAITeamIDs, ai.levelOf
 	local threat, targetWorth, isFixed, canFly = ai.threat, ai.targetWorth, ai.isFixed, ai.canFly
 	local groundRange = ai.groundRange
+	local armies, groupOf, memberOf = ai.armies, ai.groupOf, ai.memberOf
 
 	local allTeams = Spring.GetTeamList() or {} ---@type integer[]
 	local gaiaAllyTeamID = allyTeamOf[Spring.GetGaiaTeamID()]
@@ -54,7 +56,9 @@ return function(ai)
 	---@field x number[] place of the building with the most worth, while fixed + worth > 0
 	---@field z number[]
 	---@field lookedAt number[] start of the last scan that had it in sight, see IsInSight; -math.huge = never
-	---@field cover number[] threat of the armed units of its own side on the ground, which IsCovered reads. Round 6, open: 0
+	---@field hasCover boolean? a team of it wants the next two lists, which are 0 without that
+	---@field cover number[] threat of the armed units of its own side on the ground, without guards and those in repair
+	---@field humanCover number[] the part of it from teams that SimpleAI does not play
 	---@field known integer[] the cells in which something is known, in ascending order
 	---@field knownThreat number[] AreaThreat of each cell of that list
 	---@field knownStrength number threat of all that is known, together
@@ -82,6 +86,10 @@ return function(ai)
 	---@field units integer[] of the other sides
 	---@field at integer index of the next one to read
 	---@field found table<integer, table<string, number>> cell -> facts named as in the view
+	---@field allies integer[] teams of the side whose units give cover
+	---@field ally integer index of the next one to read
+	---@field cover table<integer, number?> by cell
+	---@field humanCover table<integer, number?>
 
 	-- Orders inside of fn are an error: other gadgets would check them with the rights of this team. fn may not call Look.
 	local readAs = {} ---@type table<integer, CallAsTeamOptions>
@@ -208,6 +216,7 @@ return function(ai)
 		end
 		view.memory = max(view.memory, memory)
 		view.hasParts = view.hasParts or memory > 0 or level.marginMobile ~= level.marginFixed
+		view.hasCover = view.hasCover or level.cover > 0 or level.alarmOdds > 0
 	end
 
 	-- Call it after SetLevel, which decides about full sight, for all teams alike.
@@ -230,6 +239,7 @@ return function(ai)
 			lookedAt = PerCell(-math.huge),
 			extractors = PerCell(0),
 			cover = PerCell(0),
+			humanCover = PerCell(0),
 			turretRange = PerCell(0),
 			turretX = PerCell(0),
 			turretZ = PerCell(0),
@@ -280,6 +290,8 @@ return function(ai)
 		end
 		local view = viewOf[readerID]
 		local scan = { view = view, teamID = readerID, startedAt = frame, inSight = {}, units = {}, at = 1, found = {} }
+		scan.allies = view.hasCover and Spring.GetTeamList(view.allyTeamID) or {}
+		scan.ally, scan.cover, scan.humanCover = 1, {}, {}
 		for cell = 1, CELL_COUNT do
 			scan.inSight[cell] = IsInSight(view, cell)
 		end
@@ -381,6 +393,32 @@ return function(ai)
 		end
 	end
 
+	-- Adds up what the next team of the side gives cover with: an army where its units were at their last visit, without an
+	-- engine call for each place, and the units of a human where they are.
+	local function AddCover(scan)
+		local teamID = scan.allies[scan.ally]
+		scan.ally = scan.ally + 1
+		local isPlayed, army = ai.teams[teamID] ~= nil, armies[teamID]
+		local cover, humanCover = scan.cover, scan.humanCover
+		local units = spGetTeamUnits(teamID)
+		for i = 1, #units do
+			local unitID, member = units[i], memberOf[units[i]]
+			local isIn = not isPlayed or (member and member.x and army and groupOf[unitID] ~= army.guards)
+			local unitDefID = isIn and spGetUnitDefID(unitID)
+			local strength = unitDefID and not (canFly[unitDefID] or isFixed[unitDefID]) and threat[unitDefID] or 0
+			if strength > 0 and (isPlayed or not Spring.GetUnitIsBeingBuilt(unitID)) then
+				local x, z = member and member.x, member and member.z ---@type number?, number?
+				if not isPlayed then
+					local unitX, _, unitZ = spGetUnitPosition(unitID)
+					x, z = unitX, unitZ
+				end
+				local cell = CellAt(x, z)
+				cover[cell] = (cover[cell] or 0) + strength
+				humanCover[cell] = (humanCover[cell] or 0) + (isPlayed and 0 or strength)
+			end
+		end
+	end
+
 	local function EndScan(scan, frame)
 		local view = scan.view
 		local mobile, mobileWorth, fixed, worth = view.mobile, view.mobileWorth, view.fixed, view.worth
@@ -410,6 +448,9 @@ return function(ai)
 				turretRange[cell] = found.turretRange
 				view.turretX[cell], view.turretZ[cell] = found.turretX, found.turretZ
 			end
+			if view.hasCover then
+				view.cover[cell], view.humanCover[cell] = scan.cover[cell] or 0, scan.humanCover[cell] or 0
+			end
 		end
 		if view.memory > 0 then
 			RenewMemory(view, scan.startedAt)
@@ -426,8 +467,11 @@ return function(ai)
 			return
 		elseif not scan then
 			ai.scan = StartScan(frame)
-		elseif scan.at <= #scan.units then
+		elseif scan.at <= #scan.units or scan.allies[scan.ally] then
 			local last = min(scan.at + UNITS_PER_STEP - 1, #scan.units)
+			if scan.allies[scan.ally] then
+				AddCover(scan)
+			end
 			if scan.view.recalls then
 				Recall(scan.view.allyTeamID, scan.found, scan.units, scan.at, last)
 			else

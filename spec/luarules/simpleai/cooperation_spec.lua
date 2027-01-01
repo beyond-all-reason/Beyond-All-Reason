@@ -36,6 +36,29 @@ for unitDefID, options in pairs({
 	SHIP_DEFS[unitDefID] = SimpleAISupport.unitDef("ship" .. unitDefID, table.merge(FLOATS, fields))
 end
 
+-- The same for aircraft.
+local AIR_PLANT, AIR_BUILDER, AIR_LAB, ADVANCED_AIR_BUILDER = 66, 67, 68, 69
+local AIR_DEFS = table.shallowCopy(SimpleAISupport.ADVANCED_DEFS)
+for unitDefID, fields in pairs({
+	[AIR_PLANT] = { metalCost = 600, buildOptions = { AIR_BUILDER, TANK } },
+	[AIR_LAB] = {
+		metalCost = 2000,
+		customParams = ADVANCED,
+		buildOptions = { ADVANCED_AIR_BUILDER, SimpleAISupport.ADVANCED_TANK },
+	},
+}) do
+	local factory = table.merge({ isBuilding = true, isFactory = true }, fields)
+	AIR_DEFS[unitDefID] = SimpleAISupport.unitDef("air" .. unitDefID, factory)
+end
+for unitDefID, options in pairs({
+	[AIR_BUILDER] = { AIR_PLANT, AIR_LAB, MEX },
+	[ADVANCED_AIR_BUILDER] = { AIR_LAB, ADVANCED_MEX },
+}) do
+	local fields = { speed = 200, canFly = true, isBuilder = true, buildOptions = options }
+	fields.customParams = unitDefID == ADVANCED_AIR_BUILDER and ADVANCED or {}
+	AIR_DEFS[unitDefID] = SimpleAISupport.unitDef("air" .. unitDefID, fields)
+end
+
 -- An experimental factory, which makes no constructor.
 local GANTRY = 65
 local GANTRY_DEFS = table.shallowCopy(SimpleAISupport.ADVANCED_DEFS)
@@ -59,6 +82,37 @@ GANTRY_DEFS[GANTRY] = SimpleAISupport.unitDef("gantry", {
 describe("SimpleAI's way to T2", function()
 	local game ---@type SimpleAISpecGame
 	local ai ---@type any the SimpleAIContext
+	-- What the armies are worth, of the side and of each team, and what is known of the enemy: enough for every plan of a side.
+	-- Nil = what the world has.
+	local armies ---@type any { side: number, team: number, known: number, seenAt: number }?
+
+	before_each(function()
+		armies = { side = 1000, team = 0, known = 1000, seenAt = math.huge }
+	end)
+
+	---@return table<string, fun(ai: any)> for the field afterFile of a setup
+	local function replaceArmies()
+		return {
+			["sight.lua"] = function(context)
+				local KnownMobile = context.KnownMobile
+				function context.KnownMobile(teamID)
+					if armies then
+						return armies.known, armies.seenAt
+					end
+					return KnownMobile(teamID)
+				end
+			end,
+			["targets.lua"] = function(context)
+				local ArmyStrength, SideStrength = context.ArmyStrength, context.SideStrength
+				function context.ArmyStrength(teamID)
+					return armies and armies.team or ArmyStrength(teamID)
+				end
+				function context.SideStrength(teamID)
+					return armies and armies.side or SideStrength(teamID)
+				end
+			end,
+		}
+	end
 
 	-- What a team has: the factory is unit 100 * teamID + 1, the construction turret + 2, constructors + 10, extractors + 50.
 	---@param sides table<integer, SimpleAICooperationSide> teamID -> allies of team 0
@@ -92,6 +146,7 @@ describe("SimpleAI's way to T2", function()
 			units = units,
 			metalSpots = {},
 			dials = { scout = math.huge, firstWave = 1e9 },
+			afterFile = replaceArmies(),
 		}, setup or {}))
 		ai = assert(game.ai)
 		game.gadget:Initialize()
@@ -257,22 +312,56 @@ describe("SimpleAI's way to T2", function()
 			assert.is_nil(plan())
 		end)
 
-		it("one for land before one for ships, which a side without the other builds", function()
-			local ships = { x = 500, income = 60, factory = SHIPYARD }
-			local setup = {
-				unitDefs = SHIP_DEFS,
-				spring = {
-					GetGroundExtremes = function() -- a map with water
-						return -100, 100, -100, 100
-					end,
-				},
-			}
-			load({ [0] = ships, [2] = { x = 2000 } }, setup)
+		it("one for land before one for aircraft, which a side without the other builds", function()
+			local aircraft = { x = 500, income = 60, factory = AIR_PLANT }
+			load({ [0] = aircraft, [2] = { x = 2000 } }, { unitDefs = AIR_DEFS })
 			start()
 			assert.are.same({ { 2 }, "land" }, { makers(), plan().kindOf[2] })
+			load({ [0] = aircraft, [2] = { x = 2000, factory = AIR_PLANT } }, { unitDefs = AIR_DEFS })
+			start()
+			assert.are.same({ { 0 }, "air" }, { makers(), plan().kindOf[0] })
+		end)
+
+		-- Aircraft get to both metal spots, the other constructor to one.
+		it("one on the ground before one for aircraft, which could use more metal spots, and the cheapest", function()
+			local OTHER_LAB = 70
+			local defs = table.shallowCopy(AIR_DEFS)
+			defs[OTHER_LAB] = table.merge(defs[LAB], { metalCost = defs[LAB].metalCost - 1 })
+			local options = { AIR_PLANT, AIR_LAB, LAB, OTHER_LAB }
+			defs[AIR_BUILDER] = table.merge(defs[AIR_BUILDER], { buildOptions = options })
+			local afterFile = replaceArmies()
+			afterFile["failures.lua"] = function(context)
+				function context.CanStandNear(unitDefID, x)
+					return unitDefID == ADVANCED_AIR_BUILDER or x < 1500
+				end
+			end
+			local spots = { { x = 1400, y = 50, z = Z }, { x = 1600, y = 50, z = Z } }
+			load({ [0] = { factory = AIR_PLANT } }, { unitDefs = defs, metalSpots = spots, afterFile = afterFile })
+			start()
+			assert.are.same({ OTHER_LAB, "land" }, { ai.AdvancedFactoryFor(0) })
+		end)
+
+		it("no team at sea, which builds its own and pays nobody", function()
+			local ships = { x = 500, income = 60, factory = SHIPYARD }
+			local setup = { unitDefs = SHIP_DEFS, groundExtremes = { -100, 100 } }
+			load({ [0] = ships, [2] = { x = 2000 }, [3] = { x = 3000 } }, setup)
+			start()
+			run(45) -- to the next turn of each team
+			assert.are.same({ [2] = 2, [3] = 2 }, assert(plan()).makerOf)
+			assert.are.same({ [0] = 0 }, assert(ai.soloPlans[0]).makerOf)
+			assert.are.same({ 0, "water" }, { ai.AdvancedTeamOf(0) })
+			assert.is_true(ai.SavesForAdvanced(0))
+			-- Nor does it get a constructor, when neither has a plan.
+			ai.advancedPlans[0], ai.soloPlans[0] = nil, nil
+			addLab(2)
+			assert.are.equal(3, (ai.NextReceiver(2)))
+			addLab(3)
+			assert.is_nil((ai.NextReceiver(2)))
 			load({ [0] = ships, [2] = { x = 2000, factory = SHIPYARD } }, setup)
 			start()
-			assert.are.same({ { 0 }, "water" }, { makers(), plan().kindOf[0] })
+			run(30)
+			assert.is_nil(plan())
+			assert.are.same({ [0] = true, [2] = true }, { [0] = ai.SavesForAdvanced(0), [2] = ai.SavesForAdvanced(2) })
 		end)
 
 		it("the one that has it already before all others", function()
@@ -289,6 +378,126 @@ describe("SimpleAI's way to T2", function()
 			addLab(2, { defID = GANTRY })
 			run(1)
 			assert.are.same({ 0 }, makers())
+		end)
+	end)
+
+	-- The look is in frame 300.
+	describe("begins no plan of a side", function()
+		for name, case in pairs({
+			["but with an army of 1000 as strong as the known enemy"] = { isPlanned = true },
+			["with a smaller army, however weak the enemy is"] = { side = 999, known = 0 },
+			["with an army weaker than the known enemy"] = { side = 5000, known = 5001 },
+			["before anybody has seen the enemy"] = { known = 0, seenAt = -math.huge },
+			["when that was more than 2 minutes ago"] = { seenAt = LOOK - 3601 },
+			["but when it was 2 minutes ago"] = { seenAt = LOOK - 3600, isPlanned = true },
+		}) do
+			it(name, function()
+				armies = table.merge({ side = 1000, team = 0, known = 1000, seenAt = math.huge }, case)
+				load({ [0] = {}, [2] = {} })
+				start()
+				assert.are.equal(case.isPlanned or false, plan() ~= nil)
+			end)
+		end
+
+		it("for what its armies are worth and its teams know of the units of the enemy", function()
+			for name, case in pairs({
+				["weaker enemy"] = { enemies = 2, isPlanned = true },
+				["stronger enemy"] = { enemies = 20 },
+				["enemy with many turrets"] = { enemies = 2, turrets = 40, isPlanned = true },
+				["unseen enemy"] = { enemies = 2, isHidden = true },
+			}) do
+				armies = nil
+				load({ [0] = {}, [2] = {} })
+				for i = 1, 6 do
+					game.add(300 + i, { defID = TANK, team = 0, x = 1000 + 50 * i, z = Z + 500 })
+					game.add(320 + i, { defID = TANK, team = 2, x = 1000 + 50 * i, z = Z + 500 })
+				end
+				for i = 1, case.enemies + (case.turrets or 0) do
+					local defID = i > case.enemies and SimpleAISupport.TURRET or TANK
+					local sight = { [0] = not case.isHidden and "los" or nil } ---@type any
+					game.units[400 + i] = { defID = defID, team = ENEMY, x = 7000, z = Z + 10 * i, seenBy = sight }
+				end
+				start()
+				assert.are.equal(case.isPlanned or false, plan() ~= nil, name)
+			end
+		end)
+	end)
+
+	describe("lets a team far ahead save for the factory alone", function()
+		local function loadAlone(leadT2, more)
+			load({ [0] = more or {} }, { dials = { scout = math.huge, firstWave = 1e9, leadT2 = leadT2 } })
+			run(LOOK + 15)
+		end
+
+		it("after one T1 factory, when its army is that many times the known enemy", function()
+			for name, case in pairs({
+				["twice as strong"] = { team = 2000, isPlanned = true },
+				["less than that"] = { team = 1999 },
+				["with a small army"] = { team = 999, known = 1 },
+				["without having seen the enemy"] = { team = 2000, seenAt = -math.huge },
+				["on a level that does not"] = { team = 9999, leadT2 = 0 },
+				["with too few constructors"] = { team = 2000, more = { constructors = 3 } },
+			}) do
+				armies = { side = 0, team = case.team, known = case.known or 1000, seenAt = case.seenAt or math.huge }
+				loadAlone(case.leadT2 or 2, case.more)
+				assert.are.equal(case.isPlanned or false, ai.soloPlans[0] ~= nil, name)
+				assert.are.equal(case.isPlanned or false, (ai.SavesForAdvanced(0)), name)
+				assert.are.equal(case.isPlanned and "land" or nil, select(2, ai.AdvancedTeamOf(0)), name)
+			end
+		end)
+
+		it("until its army is weaker than the known enemy, unless it has begun the factory", function()
+			for _, isBegun in ipairs({ true, false }) do
+				armies = { side = 0, team = 2000, known = 1000, seenAt = math.huge }
+				loadAlone(2)
+				if isBegun then
+					addLab(0, { isBeingBuilt = true })
+				end
+				armies.known = 2000
+				run(LOOK)
+				assert.is_not_nil(ai.soloPlans[0])
+				armies.known = 2001
+				run(LOOK)
+				assert.are.equal(isBegun, ai.soloPlans[0] ~= nil)
+			end
+		end)
+
+		it("but not when it has one or a constructor of it", function()
+			for _, defID in ipairs({ LAB, ADVANCED_CONSTRUCTOR }) do
+				armies = { side = 0, team = 2000, known = 1000, seenAt = math.huge }
+				load({ [0] = {} }, { dials = { scout = math.huge, firstWave = 1e9, leadT2 = 2 } })
+				game.add(5, { defID = defID, team = 0, x = 1000, z = Z + 300, queue = 5, commands = 1 })
+				run(LOOK + 15)
+				assert.is_nil(ai.soloPlans[0])
+			end
+		end)
+
+		-- As soon as it builds its own.
+		it("which takes no part in a later plan of its side, and gets no constructor from it", function()
+			for _, isAlone in ipairs({ true, false }) do
+				load({ [0] = {}, [2] = {}, [3] = {} })
+				if isAlone then
+					local own = { makers = { 0 }, makerOf = { [0] = 0 }, kindOf = { [0] = "land" }, hadFactory = {} }
+					own.saves, own.unfinished, own.given, own.since = { [0] = true }, {}, {}, 0
+					ai.soloPlans[0] = own
+				end
+				start()
+				local makerID = plan().makers[1]
+				local expected = { [0] = not isAlone and makerID or nil, [2] = makerID, [3] = makerID }
+				assert.are.same(expected, plan().makerOf)
+				ai.advancedPlans[0] = nil
+				addLab(2)
+				addLab(3)
+				assert.are.equal(not isAlone and 0 or nil, (ai.NextReceiver(2)))
+			end
+		end)
+
+		it("but not while its side has a plan", function()
+			armies = { side = 9000, team = 9000, known = 1000, seenAt = math.huge }
+			load({ [0] = {}, [2] = {} }, { dials = { leadT2 = 2 } })
+			run(3 * LOOK)
+			assert.is_not_nil(plan())
+			assert.are.same({}, ai.soloPlans)
 		end)
 	end)
 
@@ -1028,14 +1237,14 @@ describe("SimpleAI's way to T2", function()
 			run(60)
 		end
 
-		it("order no army while two upgrades in a row lack metal", function()
+		it("order no army while every other upgrade lacks metal", function()
 			loadReceiver()
 			local isOrdering = {}
 			for i = 1, 4 do
 				isOrdering[i] = products(2)[1] ~= nil
 				finishUpgrade()
 			end
-			assert.are.same({ false, false, true, false }, isOrdering)
+			assert.are.same({ false, true, false, true }, isOrdering)
 		end)
 
 		it("go on with the metal in stock, with enemies at the base and when it does something else", function()

@@ -13,6 +13,7 @@ return function(ai)
 	-- A side that is far ahead needs armies of so much metal, and a place looked at within so many frames, to go for the
 	-- worth of a target alone.
 	local FINISH = { LEAST_ARMY = 5000, LOOKED_LATELY = 3600 }
+	local MOST_FIELD_WORTH = 1500 -- of wrecks as a target, as for an extractor
 	-- A march goes around turrets on its way past a place beside the middle of it, SIDE of the way off but at least LEAST_SIDE,
 	-- when that way leads through less than SHARE of the danger. A turret reaches MARGIN further than its range, as a wave is
 	-- wide, and more than where waves.lua sees a wave meet it. UNIT_RANGE is for the units known beside the way.
@@ -108,6 +109,7 @@ return function(ai)
 	-- The cell with the highest score, the lower one in a tie. One that holds only units counts for nearly nothing. A side
 	-- that is far ahead goes for the commander and the factories, wherever it knows them for certain, and there an extractor
 	-- counts for no more than its cost. The force has to be that share of what the margins of the level ask for.
+	---@return number?, number?, integer?
 	function ai.BestTarget(teamID, kind, x, z, force, share)
 		local view, now, skip = viewOf[teamID], ai.slotFrame, armies[teamID].skip ---@type any, integer, table<integer, integer?>
 		local isFarAhead, level = IsFarAhead(teamID), ai.levelOf[teamID]
@@ -136,6 +138,21 @@ return function(ai)
 				end
 				if score > bestScore and IsReachable(kind, x, z, placeX, placeZ) then
 					bestScore, bestX, bestZ, bestCell = score, placeX, placeZ, cell
+				end
+			end
+		end
+		-- With the dial `fieldWorth` also a rich field of wrecks that no wave goes to yet. Aircraft hold no ground.
+		local held = ai.heldFields[view.allyTeamID]
+		for _, field in ipairs(level.fieldWorth > 0 and kind ~= "air" and ai.FieldObjectives(teamID) or {}) do
+			local cell = field.cell
+			local mobile, fixed = ai.KnownAround(teamID, field.x, field.z)
+			local isTaken = held[cell] and held[cell].count > 0 or (skip[cell] or 0) > now
+			if not isTaken and mobileShare * mobile + fixedShare * fixed <= force then
+				local value = min(level.fieldWorth * field.metal, MOST_FIELD_WORTH)
+				local distance = max(distance2d(x, z, field.x, field.z), MIN_DISTANCE)
+				local score = value / ((mobile + fixed + force / 2) * distance)
+				if score > bestScore and IsReachable(kind, x, z, field.x, field.z) then
+					bestScore, bestX, bestZ, bestCell = score, field.x, field.z, cell
 				end
 			end
 		end

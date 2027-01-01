@@ -18,7 +18,7 @@ describe("SimpleAI's marches", function()
 	local target ---@type { x: number, z: number }?
 	local frame ---@type integer
 
-	local OFF = {
+	local OFF = table.merge(SimpleAISupport.ROUND_6_OFF, {
 		firstWave = 0,
 		waveSeconds = 0,
 		waveMetal = 500,
@@ -41,7 +41,7 @@ describe("SimpleAI's marches", function()
 		moveState = 2,
 		flank = 0,
 		regroup = 0,
-	}
+	})
 
 	local function add(unitID, defID, x)
 		units[unitID] = { defID = defID, team = 0, x = x or RALLY, z = Z }
@@ -399,6 +399,27 @@ describe("SimpleAI's marches", function()
 				end
 				assert.are.equal(isOut, wave() ~= nil)
 			end
+		end)
+
+		it("on the march by a dial of its own, below which they do not attack either", function()
+			for marchOdds, states in pairs({ [1] = { "march", "left" }, [0] = { "attack", "attack" } }) do
+				launch(5, { contact = 1, leave = 0.7, marchOdds = marchOdds })
+				local group = wave()
+				for i, at in ipairs({ 1000, 1060 }) do
+					scanAt(at, 3400, 941) -- 0.85 of it
+					turns()
+					assert.are.equal(states[i], group.endedBy or group.state)
+				end
+			end
+			launch(5, { contact = 1, leave = 0.7, marchOdds = 1 })
+			scanAt(1000, 3400, 800)
+			turns()
+			assert.are.equal("attack", wave().state)
+			for at = 2000, 4000, 1000 do -- now it goes on until the dial `leave`
+				scanAt(at, 3400, 941)
+				turns()
+			end
+			assert.are.equal("attack", wave().state)
 		end)
 
 		it("but only count their losses when they were sent against any enemy", function()
@@ -803,6 +824,260 @@ describe("SimpleAI's marches", function()
 			assert.is_true(ai.RejoinGroup(5, TANK, front, true))
 			assert.is_true(ai.groupOf[5] == wave())
 		end)
+	end)
+
+	describe("are stuck", function()
+		-- To and fro by that much, every 1500 frames, until that frame.
+		local function wander(step, last)
+			local moves = 0
+			while frame < last do
+				moves = moves + 1
+				put(3000 - moves % 2 * step, 2, 5)
+				turns(math.min(1500, last - frame) / TURN)
+			end
+		end
+
+		it("only when they neither come closer nor move by 300", function()
+			for step, isOut in pairs({ [300] = true, [299] = false }) do
+				launch(5)
+				local group = wave()
+				wander(step, 4500)
+				assert.are.equal(isOut, wave() ~= nil)
+				assert.are.equal(not isOut and "stuck" or nil, group.endedBy)
+			end
+		end)
+
+		-- They saw their way in the third turn, from the rally point: 4200 at 60 per second.
+		it("after three times what their way should take, however they move", function()
+			launch(5)
+			local group = wave()
+			wander(300, 2 * TURN + 3 * 2100)
+			assert.is_not_nil(wave())
+			turns()
+			assert.are.equal("stuck", group.endedBy)
+		end)
+
+		it("but not before a minute on a short way", function()
+			load(5)
+			assert(target).x = 3400 -- it gathers at 2200, 600 from home
+			know(3400, Z, { fixed = 1 })
+			turns(3)
+			assert.are.same({ "march", 2200 }, { wave().state, wave().goal.x })
+			for i = 1, 3 do
+				put(RALLY - i % 2 * 300, 2, 5)
+				turns(600 / TURN - 1)
+				assert.is_not_nil(wave())
+			end
+		end)
+
+		it("as before once the first one of them was there", function()
+			launch(5, { regather = math.huge })
+			local group = wave()
+			put(GATHER, 2, 2)
+			turns(3)
+			for i = 1, 4 do
+				put(3000 - i % 2 * 600, 3, 5)
+				turns(600 / TURN)
+			end
+			assert.are.equal("stuck", group.endedBy)
+		end)
+	end)
+
+	-- Every one of 16 teams has a turn in 240 frames. The first one is that of the tanks.
+	describe("in a large game", function()
+		local function loadLarge(tanks, dials, setup)
+			local teams, allyTeams = { [0] = "SimpleAIHard", [1] = "" }, {}
+			for teamID = 2, 17 do
+				if teamID ~= 9 then -- Gaia
+					teams[teamID], allyTeams[teamID] = "SimpleAIHard", 0
+				end
+			end
+			local order = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17 }
+			load(tanks, dials, table.merge({ teams = teams, allyTeams = allyTeams, teamOrder = order }, setup or {}))
+			know(TARGET, Z, { fixed = 1 })
+			turns(32)
+			put(3000, math.floor(tanks / 5) + 1, tanks)
+			turns(16)
+			assert.are.equal(240, ai.turnFrames)
+			assert.are.equal("march", wave().state)
+		end
+
+		-- One frame, in which a scan ends.
+		local function scanNow(x, strength)
+			scanAt(frame, x, strength)
+			game.run(frame, frame)
+			frame = frame + 1
+		end
+
+		it("look at their odds again after each scan, and only those with another goal get an order", function()
+			loadLarge(5, { leave = 0.7, contact = 1 })
+			local group = wave()
+			turns(2) -- the turn of the team is over
+			game.orders = {}
+			scanNow(3400, 100)
+			game.run(frame, frame + 5)
+			frame = frame + 6
+			assert.are.equal("attack", group.state)
+			assert.are.equal(4, #game.orders)
+			scanNow(3400, 100)
+			game.run(frame, frame + 60)
+			frame = frame + 61
+			assert.are.equal(4, #game.orders)
+			scanNow(3400, 5000)
+			game.run(frame, frame + 58)
+			frame = frame + 59
+			scanNow(3400, 5000)
+			assert.are.equal("left", group.endedBy)
+			game.run(frame, frame + 1)
+			for unitID = 2, 5 do
+				assert.are.same({ MOVE, RALLY }, { units[unitID].orders[1].cmdID, units[unitID].orders[1].params[1] })
+			end
+		end)
+
+		-- Counts the looks: each one asks for the units of the team.
+		local function countLooks()
+			local looks, Spring = {}, game.env.Spring
+			local GetTeamUnits = Spring.GetTeamUnits
+			Spring.GetTeamUnits = function(teamID)
+				looks[#looks + 1] = game.frame
+				return GetTeamUnits(teamID)
+			end
+			return looks
+		end
+
+		it("look only after a scan and with enemies near them, one wave in a frame, and not in a small game", function()
+			loadLarge(5, { leave = 0.7 })
+			for unitID = 11, 15 do
+				add(unitID, TANK)
+			end
+			turns(16)
+			put(3000, 11, 15)
+			turns(16)
+			assert.is_not_nil(wave(2))
+			turns(2)
+			local looks = countLooks()
+			scanNow()
+			game.run(frame, frame + 5)
+			frame = frame + 6
+			assert.are.same({}, looks)
+			know(3400, Z, { mobile = 100, mobileX = 3400, mobileZ = Z, mobileAt = frame })
+			game.run(frame, frame + 5)
+			frame = frame + 6
+			assert.are.same({}, looks)
+			scanNow(3400, 100)
+			game.run(frame, frame + 5)
+			assert.are.same({ frame - 1, frame }, looks)
+
+			launch(5, { leave = 0.7 })
+			turns()
+			looks = countLooks()
+			game.run(frame, frame)
+			frame = frame + 1
+			scanNow(3400, 100)
+			game.run(frame, frame + 5)
+			assert.are.same({}, looks)
+		end)
+
+		it("look at nothing on a level that does not weigh its odds", function()
+			loadLarge(5, { contact = 1 })
+			turns(2)
+			local looks = countLooks()
+			scanNow(3400, 100)
+			game.run(frame, frame + 5)
+			assert.are.same({}, looks)
+			assert.are.equal("march", wave().state)
+		end)
+
+		it("count where they are now, and visit only those whose goal changed", function()
+			loadLarge(5, { leave = 0.7, contact = 1 })
+			turns(2)
+			local visited = 0
+			local VisitArmyUnit = ai.VisitArmyUnit
+			ai.VisitArmyUnit = function(...)
+				visited = visited + 1
+				return VisitArmyUnit(...)
+			end
+			put(4400, 2, 5) -- 900 from the enemies, and 500 from where they were
+			scanNow(3500, 100)
+			game.run(frame, frame + 5)
+			frame = frame + 6
+			assert.are.same({ "march", 0 }, { wave().state, visited })
+			put(3000, 2, 5)
+			scanNow(3600, 100) -- near where they were then
+			game.run(frame, frame + 5)
+			assert.are.same({ "attack", 4 }, { wave().state, visited })
+		end)
+
+		it("leave two orders of each frame, and visit six units at most", function()
+			for orders, count in pairs({ [5] = 3, [2] = 0, [100] = 6 }) do
+				loadLarge(40, { leave = 0.7, contact = 1 })
+				turns(2)
+				scanAt(frame, 3400, 1000)
+				game.frame, game.orders, ai.armyOrdersLeft = frame, {}, orders
+				ai.ReactInContact(frame)
+				assert.are.equal("attack", wave().state)
+				assert.are.equal(count, #game.orders)
+			end
+		end)
+
+		it("leave orders for the units whose turn it is", function()
+			loadLarge(40, { leave = 0.7 })
+			turns(2)
+			local before = frame
+			game.orders = {}
+			scanNow(3000, 50000)
+			game.run(frame, frame + 58)
+			frame = frame + 59
+			scanNow(3000, 50000)
+			game.run(frame, frame + 9)
+			local perFrame = {}
+			for _, order in ipairs(game.orders) do
+				perFrame[order.frame] = (perFrame[order.frame] or 0) + 1
+			end
+			assert.are.equal(6, perFrame[before + 60])
+			assert.are.equal(6, perFrame[before + 61])
+		end)
+	end)
+
+	it("compare their ways one in a frame", function()
+		local frames = {}
+		launch(5, { route = 1 })
+		ai.WayAround = function()
+			frames[#frames + 1] = game.frame
+		end
+		for unitID = 11, 15 do
+			add(unitID, TANK)
+		end
+		turns(2)
+		assert.is_not_nil(wave(2))
+		put(3000, 11, 15)
+		turns()
+		-- What was there is gone, and there is something far from both.
+		know(TARGET, Z, { fixed = 0, lookedAt = frame })
+		target, frames = { x = TARGET, z = 7500 }, {}
+		turns()
+		assert.are.same({ frame - TURN, frame - TURN + 1 }, frames)
+		assert.are.same({ 7500, 7500 }, { wave(1).target.z, wave(2).target.z })
+	end)
+
+	it("start a turn later when another one compared its ways, unless they compare none", function()
+		for _, route in ipairs({ 1, 0 }) do
+			launch(5, { route = 1 })
+			for unitID = 11, 15 do
+				add(unitID, TANK)
+			end
+			turns() -- they join those at home
+			know(TARGET, Z, { fixed = 0, lookedAt = frame })
+			target = { x = TARGET, z = 7500 }
+			ai.WayAround = function()
+				ai.levelOf[0].route = route -- as if the first one were of another team
+			end
+			turns()
+			assert.are.equal(7500, wave(1).target.z)
+			assert.are.equal(route == 0, wave(2) ~= nil)
+			turns()
+			assert.is_not_nil(wave(2))
+		end
 	end)
 
 	it("tell why they are over", function()
