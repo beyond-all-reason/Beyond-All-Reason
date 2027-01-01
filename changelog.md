@@ -1,4 +1,6 @@
 # December
+- [Controls] A default right-click keeps the target you pressed on and uses the modifier keys held when you release the mouse button.
+- [Controls] With CustomFormations2 disabled, right-drag from one end of a movement front to the other to place it.
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
 - [Tractor Beams Modoption] Commandos can be hit by direct fire again after their transport is shot down.
