@@ -23,6 +23,7 @@ local ATTRIBUTE_SOURCE = "sight"
 local SIGHT_ATTRIBUTES = { "losRadius", "airLosRadius" }
 -- a destroyed unit's sight lingers, so its sight goes to 0 first and the unit after
 local REMOVE_DELAY_FRAMES = 1
+local FOLLOW_INTERVAL_FRAMES = 5
 local LOS_HIDDEN_MASK = { los = true, radar = true, prevLos = true, contRadar = true }
 local LOS_HIDDEN_STATE = { los = false, radar = false, prevLos = false, contRadar = false }
 local WATCHED_CALLINS = { "GameFrame", "UnitDestroyed", "AllowUnitTransfer" }
@@ -34,7 +35,12 @@ if not sightUnitDef then
 end
 local sightUnitDefID = sightUnitDef.id
 
-local grants = {} ---@type table<integer, { unitID: integer, endFrame: integer? }>
+---@class SightGrant
+---@field unitID integer
+---@field endFrame integer?
+---@field getPosition (fun(): number?, number?, number?)?
+
+local grants = {} ---@type table<integer, SightGrant>
 local grantOfUnit = {} ---@type table<integer, integer?> unitID -> grantID
 local removals = {} ---@type table<integer, integer> unitID -> frame it is destroyed
 local lastGrantID = 0
@@ -68,6 +74,10 @@ local function hideFromAllAlliances(unitID)
 	end
 end
 
+local function clampToMap(x, z)
+	return math.clamp(x, 0, Game.mapSizeX - 1), math.clamp(z, 0, Game.mapSizeZ - 1)
+end
+
 ---Sight of a radius around a point for a team's alliance, for duration seconds or until removed.
 ---The hidden unit sits on the team, so pass one that no player or AI controls.
 ---Nil when the team is dead or cannot take another unit.
@@ -83,6 +93,7 @@ local function add(teamID, x, y, z, radius, duration)
 	if isDead ~= false then
 		return nil
 	end
+	x, z = clampToMap(x, z)
 	local unitID = Spring.CreateUnit(SIGHT_UNIT_DEF_NAME, x, y, z, 0, teamID, false, false)
 	if not unitID then
 		return nil
@@ -122,8 +133,31 @@ local function remove(grantID)
 	removals[entry.unitID] = Spring.GetGameFrame() + REMOVE_DELAY_FRAMES
 end
 
+---Moves a grant to a position that is read several times a second. An ended grant is left alone.
+---@param grantID integer
+---@param getPosition fun(): number?, number?, number? x, y (unused), z; nil leaves the sight where it is
+local function follow(grantID, getPosition)
+	local entry = grants[grantID]
+	if entry then
+		entry.getPosition = getPosition
+	end
+end
+
+local function moveFollowingGrants()
+	for _, entry in pairs(grants) do
+		if entry.getPosition then
+			local x, _, z = entry.getPosition()
+			if x and z then
+				x, z = clampToMap(x, z)
+				Spring.SetUnitPosition(entry.unitID, x, z, true)
+			end
+		end
+	end
+end
+
 GG.Sight = {
 	Add = add,
+	Follow = follow,
 	Remove = remove,
 	UnitDefID = sightUnitDefID,
 }
@@ -146,6 +180,10 @@ function gadget:GameFrame(frame)
 		if entry.endFrame and frame >= entry.endFrame then
 			remove(grantID)
 		end
+	end
+
+	if frame % FOLLOW_INTERVAL_FRAMES == 0 then
+		moveFollowingGrants()
 	end
 
 	-- destroying runs call-ins that may remove other grants, so collect first
