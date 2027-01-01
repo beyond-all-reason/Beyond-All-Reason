@@ -469,10 +469,11 @@ end
 ---Gives build order to the units that can make the selected building, all other builders get guard commands to the primary builders
 ---@param units table
 ---@param constructorIds table
----@param buildingId UnitDefID
+---@param buildingId table
 ---@param shift table
+---@param insertAtFront boolean the build orders go in front of the queues, so the other builders keep theirs without a guard order
 ---@return table main builders, the ones that can make the selected building
-local function sortBuilders(units, constructorIds, buildingId, shift)
+local function sortBuilders(units, constructorIds, buildingId, shift, insertAtFront)
 	-- Add highest producing constructors to mainBuilders table + give guard orders to "inferior" constructors
 	local mainBuilders = {}
 	local secondaryBuilders = {}
@@ -490,7 +491,7 @@ local function sortBuilders(units, constructorIds, buildingId, shift)
 					break
 				end
 			end
-			if not canBuild then
+			if not canBuild and not insertAtFront then
 				secondaryBuilders[#secondaryBuilders + 1] = id
 			end
 		end
@@ -577,65 +578,34 @@ local function getBuildingPositions(spot, unitDefID, facing)
 	return positions
 end
 
----Puts together build orders for ghost previews (e.g. mex snap). These orders can be fed directly to
----ApplyPreviewCmds to actually give the orders to units
----@param params table
----@param extractor table
----@param spot table must be a full spot, not just position. isMex or isGeo field required for things to work.
----@param metalMap boolean if this is for a metal map. If so it's used for upgrade visualizing only and takes a different code path.
----@return table? command { buildingId, x, y, z, facing, owner }
+---Returns full-yield build positions for an empty spot, or the fixed position and owner of an upgrade.
+local function getExtractorBuildOptions(spot, extractor, facing)
+	if not extractorCanBeBuiltOnSpot(spot, extractor) then
+		return
+	end
+	local occupied = spotHasExtractor(spot)
+	if occupied then
+		local x, _, z = spGetUnitPosition(occupied)
+		return { { x = x, y = spGetGroundHeight(x, z), z = z } }, spGetUnitTeam(occupied)
+	end
+	return getBuildingPositions(spot, extractor, facing), spGetMyTeamID()
+end
+
+---Returns the build command {unitDefID, x, y, z, facing, owner} nearest the requested coordinates.
+---@param params [number, number, number] requested x, y, z
+---@param extractor UnitDefID
+---@param spot table? full spot with isMex or isGeo, not just a position
+---@param metalMap boolean? on metal maps with no spot, previews upgrades only
+---@return table? command
 local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	if metalMap and not spot then
 		return previewMetalMapExtractorCommand(params, extractor)
 	end
-	local cmdX, _, cmdZ = params[1], params[2], params[3]
-
-	-- Skip mex spots that have queued mexes already
-	if not extractorCanBeBuiltOnSpot(spot, extractor) then
-		return
-	end
-
-	-- Construct the actual mex build orders
 	local facing = spGetBuildFacing() or 1
-	local finalCommand
-
-	local buildingId = -extractor
-	local targetPos, targetOwner
-	local occupiedSpot = spotHasExtractor(spot)
-	if occupiedSpot then
-		local occupiedPos = { spGetUnitPosition(occupiedSpot) }
-		targetPos = { x = occupiedPos[1], y = occupiedPos[2], z = occupiedPos[3] }
-		targetOwner = spGetUnitTeam(occupiedSpot) -- because gadget "Mex Upgrade Reclaimer" will share a t2 mex build upon ally t1 mex
-	else
-		local buildingPositions = getBuildingPositions(spot, -buildingId, facing)
-		targetPos = math.getClosestPosition(cmdX, cmdZ, buildingPositions)
-		targetOwner = spGetMyTeamID()
-	end
-	if targetPos then
-		local newx, newz = targetPos.x, targetPos.z
-		finalCommand = { mathAbs(buildingId), newx, spGetGroundHeight(newx, newz), newz, facing, targetOwner }
-	end
-	return finalCommand
-end
-
-local function insertPreviewCmds(cmds, builders, getInsertionIndex)
-	local first, last = cmds[1], cmds[#cmds]
-	local entry, exit = { first[2], first[3], first[4] }, { last[2], last[3], last[4] }
-	for _, unitID in ipairs(builders) do
-		local index = getInsertionIndex(unitID, entry, exit)
-		for i, cmd in ipairs(cmds) do
-			local cmdID = -cmd[1]
-			if index then
-				spGiveOrderToUnit(
-					unitID,
-					CMD.INSERT,
-					{ index + i - 1, cmdID, CMD.OPT_SHIFT, cmd[2], cmd[3], cmd[4], cmd[5] },
-					{ "alt" }
-				)
-			else
-				spGiveOrderToUnit(unitID, cmdID, { cmd[2], cmd[3], cmd[4], cmd[5] }, { "shift" })
-			end
-		end
+	local positions, owner = getExtractorBuildOptions(spot, extractor, facing)
+	local pos = math.getClosestPosition(params[1], params[3], positions)
+	if pos then
+		return { mathAbs(extractor), pos.x, spGetGroundHeight(pos.x, pos.z), pos.z, facing, owner }
 	end
 end
 
@@ -644,27 +614,25 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 		return
 	end
 	local units = selectedUnits
-	local buildingId = cmds[1][1] ---@type UnitDefID All orders have the same building ID.
-	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift)
+	local buildingId = cmds[1][1] ---@as integer -- assume they are all the same building id
+	local _, _, meta, _ = Spring.GetModKeyState()
+	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift, meta)
 
 	if not mainBuilders or #mainBuilders <= 0 then
 		return
 	end
 
-	local insert = WG.command_insert
-	if shift and insertInRoute and insert then
-		if #cmds == 1 then
-			local cmd = cmds[1]
-			if insert.tryInsertBuild(mainBuilders, -buildingId, { cmd[2], cmd[3], cmd[4], cmd[5] }) then
-				return
-			end
-		elseif insert.isBetweenActive() then
-			insertPreviewCmds(cmds, mainBuilders, insert.getInsertionIndex)
+	local insert = WG.CommandInsert
+	if shift and insertInRoute and insert and insert.IsBetweenActive() then
+		local orders = {}
+		for i, cmd in ipairs(cmds) do
+			orders[i] = { cmd[2], cmd[3], cmd[4], cmd[5] }
+		end
+		local group = { units = mainBuilders, orders = orders, routeEnd = orders[#orders] }
+		if insert.GiveOrders(-buildingId, orders[1], { shift = true }, { group }) then
 			return
 		end
 	end
-
-	local _, _, meta, _ = Spring.GetModKeyState()
 
 	local unitArray = {} -- make unit array to avoid extra work
 	for i = 1, #mainBuilders do
@@ -699,7 +667,7 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 				fakeShift = true
 			end
 			local opt = fakeShift and { "shift" } or {}
-			Spring.GiveOrderToUnitArray(unitArray, -buildingId --[[@as integer]], orderParams, opt)
+			Spring.GiveOrderToUnitArray(unitArray, -buildingId, orderParams, opt)
 		end
 	end
 end
@@ -755,6 +723,7 @@ function widget:Initialize()
 		ExtractorCanBeUpgraded = extractorCanBeUpgraded,
 		FindNearestValidSpotForExtractor = findNearestValidSpotForExtractor,
 		PreviewExtractorCommand = PreviewExtractorCommand,
+		GetExtractorBuildOptions = getExtractorBuildOptions,
 		ApplyPreviewCmds = ApplyPreviewCmds,
 		SpotHasExtractor = spotHasExtractor,
 		SpotHasExtractorQueued = spotHasExtractorQueued,

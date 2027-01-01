@@ -39,6 +39,7 @@ if gadgetHandler:IsSyncedCode() then
 	local tableContains = table.contains
 
 	local decodeModoption = require("common/luaUtilities/modoption_payload").Decode
+	local StartboxLib = require("luarules/gadgets/include/startbox_utilities")
 
 	----------------------------------------------------------------
 	-- Config
@@ -61,6 +62,8 @@ if gadgetHandler:IsSyncedCode() then
 	local SPAWN_FIXED = 0
 	local SPAWN_CHOOSE_BEFORE_GAME = 1
 	local SPAWN_CHOOSE_IN_GAME = 2
+
+	local SERVER_PLAYER_ID = 255 -- the engine's playerID for start positions sent by the server itself
 
 	local READYSTATE_UNPLACED_UNREADY = 0 -- player did not place startpoint, is unready
 	local READYSTATE_READY = 1 -- game starting, player is ready
@@ -382,14 +385,22 @@ if gadgetHandler:IsSyncedCode() then
 				teamID = tonumber(teamID)
 				x = tonumber(x)
 				z = tonumber(z)
-
-				local aiAllyTeamID = select(6, Spring.GetTeamInfo(teamID, false))
-
-				if playerIsSpec or (aiAllyTeamID ~= allyTeamID and not allowEnemyAIPlacement) then
+				if not x or not z or Spring.GetGameFrame() > 0 then
 					return false
 				end
 
-				local isValid = validateSpawnPosition(x, z, teamID, playerID)
+				local _, _, _, isAI, _, aiAllyTeamID = spGetTeamInfo(teamID, false)
+
+				if playerIsSpec or not isAI or (aiAllyTeamID ~= allyTeamID and not allowEnemyAIPlacement) then
+					return false
+				end
+
+				local isReset = x == 0 and z == 0
+				if not isReset and not StartboxLib.IsInside(aiAllyTeamID, x, z) then
+					return false
+				end
+
+				local isValid = isReset or validateSpawnPosition(x, z, teamID, playerID)
 
 				if not isValid then
 					local currentPos = startPointTable[teamID]
@@ -406,7 +417,7 @@ if gadgetHandler:IsSyncedCode() then
 					else
 						updateAIManualPlacement(teamID)
 					end
-				elseif x == 0 and z == 0 then
+				elseif isReset then
 					Spring.SetTeamStartPosition(teamID, -1, -1, -1) -- Reset position
 					startPointTable[teamID] = nil
 					updateAIManualPlacement(teamID)
@@ -464,7 +475,7 @@ if gadgetHandler:IsSyncedCode() then
 		return Spring.TestBuildOrder(unitDefID, x, y, z, "s") == 0
 	end
 
-	function gadget:AllowStartPosition(playerID, teamID, readyState, x, y, z)
+	function gadget:AllowStartPosition(playerID, teamID, readyState, x, y, z, rawX, rawY, rawZ)
 		--[[
 		-- for debugging
 		local name,_,_,tID = Spring.GetPlayerInfo(playerID,false)
@@ -478,6 +489,10 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		local _, _, _, isAiTeam, _, allyTeamID = spGetTeamInfo(teamID)
+		-- at game start the server resends the AI's own pick (0,0 if none), unaware of placements made by allies
+		if isAiTeam and playerID == SERVER_PLAYER_ID and (startPointTable[teamID] or (rawX == 0 and rawZ == 0)) then
+			return false
+		end
 		if not isAiTeam then
 			_, _, _, teamID, allyTeamID = Spring.GetPlayerInfo(playerID, false)
 		end
@@ -575,7 +590,6 @@ if gadgetHandler:IsSyncedCode() then
 	local scenarioSpawnsUnits = false
 	local function spawnStartUnit(teamID, x, z)
 		local startUnit = spGetTeamRulesParam(teamID, startUnitParamName)
-		local luaAI = Spring.GetTeamLuaAI(teamID)
 
 		local _, _, _, isAI, sideName, allyTeadID = spGetTeamInfo(teamID, false)
 		if (startUnit or RANDOM_DUMMY) == RANDOM_DUMMY then
@@ -606,7 +620,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if not scenarioSpawnsUnits then
-			if not (luaAI and (string.find(luaAI, "Scavengers") or luaAI == "RaptorsAI")) then
+			if not BAR.Utilities.IsPvETeam(teamID) then
 				local unitID = spCreateUnit(startUnit, x, y, z, 0, teamID)
 				if unitID then
 					startUnitList[#startUnitList + 1] = { unitID = unitID, teamID = teamID, x = x, y = y, z = z }
@@ -677,27 +691,38 @@ if gadgetHandler:IsSyncedCode() then
 	----------------------------------------------------------------
 	-- Spawning
 	----------------------------------------------------------------
+	local function guessStartPosition(teamID, allyTeamID)
+		local needsPosition = false
+
+		if not startPointTable[teamID] or startPointTable[teamID][1] < 0 then
+			needsPosition = true
+		end
+
+		if needsPosition then
+			local xmin, zmin, xmax, zmax = getEffectiveStartboxBounds(allyTeamID)
+			local guessedX, guessedZ = GuessStartSpot(teamID, allyTeamID, xmin, zmin, xmax, zmax, startPointTable)
+			if guessedX and guessedZ then
+				local y = spGetGroundHeight(guessedX, guessedZ)
+				Spring.SetTeamStartPosition(teamID, guessedX, y, guessedZ)
+				startPointTable[teamID] = { guessedX, guessedZ }
+			end
+		end
+	end
+
 	function gadget:GameStart()
 		-- Only assign positions automatically for SPAWN_CHOOSE_IN_GAME mode
 		-- For AI teams or unplaced players that need positions assigned
 		if Game.startPosType == SPAWN_CHOOSE_IN_GAME then
-			for teamID, allyTeamID in pairs(teams) do
-				local _, _, _, isAI = spGetTeamInfo(teamID, false)
-				local needsPosition = false
-
-				if not startPointTable[teamID] or startPointTable[teamID][1] < 0 then
-					needsPosition = true
+			local teamList = Spring.GetTeamList()
+			-- AI teams first, in the order map_startbox.lua predicts them
+			for _, teamID in ipairs(teamList) do
+				if teams[teamID] and select(4, spGetTeamInfo(teamID, false)) then
+					guessStartPosition(teamID, teams[teamID])
 				end
-
-				if needsPosition then
-					local xmin, zmin, xmax, zmax = getEffectiveStartboxBounds(allyTeamID)
-					local guessedX, guessedZ =
-						GuessStartSpot(teamID, allyTeamID, xmin, zmin, xmax, zmax, startPointTable)
-					if guessedX and guessedZ then
-						local y = spGetGroundHeight(guessedX, guessedZ)
-						Spring.SetTeamStartPosition(teamID, guessedX, y, guessedZ)
-						startPointTable[teamID] = { guessedX, guessedZ }
-					end
+			end
+			for _, teamID in ipairs(teamList) do
+				if teams[teamID] then
+					guessStartPosition(teamID, teams[teamID])
 				end
 			end
 		end
@@ -707,7 +732,12 @@ if gadgetHandler:IsSyncedCode() then
 		if isFFA and Game.startPosType == SPAWN_CHOOSE_BEFORE_GAME and GG.ffaStartPoints then
 			Spring.Log(gadget:GetInfo().name, LOG.INFO, "spawn using FFA start points config")
 			for teamID, allyTeamID in pairs(teams) do
-				spawnUsingFFAStartPoints(teamID, allyTeamID)
+				-- raptor and scavenger ally teams have no point in the layout
+				if GG.ffaStartPoints[allyTeamID] then
+					spawnUsingFFAStartPoints(teamID, allyTeamID)
+				else
+					spawnRegularly(teamID, allyTeamID)
+				end
 			end
 		else
 			-- otherwise default to spawning regularly

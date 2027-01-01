@@ -12,8 +12,8 @@ local summarizeSchema = require("mission_api.schema_spec_helper")
 local TEAM_ID = 3
 
 describe("mission_api.conditions.base_plan_finished", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	it("declares its type and parameters", function()
@@ -27,25 +27,25 @@ describe("mission_api.conditions.base_plan_finished", function()
 
 	it("fires when its base plan finishes", function()
 		local context = ConditionContextBuilder.new():Build()
-		onBasePlanFinished(trigger({ basePlanName = "north" }), "t", context, "north", TEAM_ID)
+		onBasePlanFinished(condition({ basePlanName = "north" }), context, "north", TEAM_ID)
 		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("ignores other base plans finishing", function()
 		local context = ConditionContextBuilder.new():Build()
-		onBasePlanFinished(trigger({ basePlanName = "north" }), "t", context, "south", TEAM_ID)
+		onBasePlanFinished(condition({ basePlanName = "north" }), context, "south", TEAM_ID)
 		assert.are.equal(0, context.timesFired())
 	end)
 
 	it("fires for any base plan of its team", function()
 		local context = ConditionContextBuilder.new():Build()
-		onBasePlanFinished(trigger({ teamName = TEAM_ID }), "t", context, "south", TEAM_ID)
+		onBasePlanFinished(condition({ teamName = TEAM_ID }), context, "south", TEAM_ID)
 		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("ignores the base plans of other teams", function()
 		local context = ConditionContextBuilder.new():Build()
-		onBasePlanFinished(trigger({ teamName = TEAM_ID }), "t", context, "south", TEAM_ID + 1)
+		onBasePlanFinished(condition({ teamName = TEAM_ID }), context, "south", TEAM_ID + 1)
 		assert.are.equal(0, context.timesFired())
 	end)
 end)

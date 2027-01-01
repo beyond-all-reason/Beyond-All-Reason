@@ -15,16 +15,14 @@ local resourceStored = MissionSpecEnv.include(env, "luarules/mission_api/conditi
 local onGameFrame = resourceStored.callins.GameFrame
 
 describe("mission_api.conditions.resource_stored", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
 		local context = ConditionContextBuilder.new():Build()
 		return context, context.sampledValues
 	end
-
-	local triggerID = "t"
 
 	-- Stored levels come from a built team, so the tuple GetTeamResources returns
 	-- keeps the engine's field order.
@@ -46,22 +44,22 @@ describe("mission_api.conditions.resource_stored", function()
 	it("samples every frame, with no interval gate", function()
 		local context, sampled = newContext()
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(trigger({ teamName = 0, resource = "metal" }), triggerID, context)
+		onGameFrame(newCondition({ teamName = 0, resource = "metal" }), context)
 		assert.are.same({ 10 }, sampled())
 	end)
 
 	it("samples the stored amount of the named resource", function()
 		local context, sampled = newContext()
 		env.Spring.GetTeamResources = resources(10, 25)
-		onGameFrame(trigger({ teamName = 0, resource = "metal" }), triggerID, context)
-		onGameFrame(trigger({ teamName = 0, resource = "energy" }), triggerID, context)
+		onGameFrame(newCondition({ teamName = 0, resource = "metal" }), context)
+		onGameFrame(newCondition({ teamName = 0, resource = "energy" }), context)
 		assert.are.same({ 10, 25 }, sampled())
 	end)
 
 	it("never activates the trigger itself, leaving the bounds to the gadget", function()
 		local context = newContext()
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(trigger({ teamName = 0, resource = "metal" }), triggerID, context)
+		onGameFrame(newCondition({ teamName = 0, resource = "metal" }), context)
 		assert.are.equal(0, context.timesFired())
 	end)
 end)

@@ -18,6 +18,8 @@ end
 --     0    respawn instantly
 --     > 0  custom respawn delay in seconds
 --     this replaces the power-based delay. A heap waits twice this delay.
+--   zombie_spawn_count_multiplier (default 0.25 for mobile builders, 1 for every other unit)
+--     multiplies the rolled pack size, rounded up. A value of 0 or less is ignored.
 --   zombie_wraith_respawn_pool (any value)
 --     adds the unit to the substitute pool. When the pool has any units, revived corpses, wraith
 --     respawns, and units captured by zombies rise as pool units instead of the original unit. Pool units
@@ -147,6 +149,7 @@ local zombieModeSettings = {
 ---@field multipleSpawns boolean?
 
 ---@class ZombieBuilderUnitDef
+---@field isBuilder boolean
 ---@field isFactory boolean
 ---@field canReclaim boolean
 ---@field canResurrect boolean
@@ -203,15 +206,12 @@ local FRAMES = {
 	BUILD_STEP_CHECK = floor(Game.gameSpeed / 2),
 	BUILDER_POLL = floor(Game.gameSpeed / 2),
 	REZ_HIJACK_LEAD = 30,
-	PENDING_DEATH_TIMEOUT = Game.gameSpeed * 3,
 	VANISHED_DEATH_CHECK = 15,
 	ATTACKER_SAMPLE = Game.gameSpeed,
 	UNTAMPERED = -math.huge,
 }
 local BUILDING = {
 	EXPIRING_LIFETIME = Game.gameSpeed * 60 * 5, -- we don't want random zombie immobile trash taking up unit cap forever.
-	PERMANENT_POWER_LIMIT = 5000, -- to preserve more impactful units
-	EXPIRING_FACTORY_LIFETIME = Game.gameSpeed * 60 * 5,
 	EXPIRING_CONSTRUCTOR_POWER_LIMIT = 1000,
 }
 local WRECK_GRID = {
@@ -238,6 +238,7 @@ local PICK = {
 	HIGHEST = false,
 }
 local COMMANDER_SUBSTITUTION_POWER_MULTIPLIER = 0.5 -- to prevent T3 from being substituted in for commanders that die super early in the game.
+local BUILDER_SPAWN_COUNT_MULTIPLIER = 0.25
 
 local excessPower = 0
 
@@ -274,6 +275,8 @@ local pendingWraithFeeds = {}
 local pendingWraithSpawns = {}
 local wreckWraithFeeds = {}
 local createdFeaturesByPosition = {}
+-- a wreck hit after the engine's feature update is removed one frame after its heap appears
+local createdFeaturesLastFrameByPosition = {}
 local resurrectableWreckCells = {}
 local wreckCellIndex = {}
 local heapFeatureDefIDs = {}
@@ -454,11 +457,9 @@ do
 	end
 
 	local function getExpiryLifetimeFrames(unitDef, rezPower)
-		if unitDef.isFactory then
-			return BUILDING.EXPIRING_FACTORY_LIFETIME
-		elseif unitDef.speed <= 0 and rezPower <= BUILDING.PERMANENT_POWER_LIMIT then
+		if unitDef.isFactory or unitDef.speed <= 0 then
 			return BUILDING.EXPIRING_LIFETIME
-		elseif unitDef.isBuilder and unitDef.speed > 0 and rezPower < BUILDING.EXPIRING_CONSTRUCTOR_POWER_LIMIT then
+		elseif unitDef.isBuilder and rezPower < BUILDING.EXPIRING_CONSTRUCTOR_POWER_LIMIT then
 			return BUILDING.EXPIRING_LIFETIME
 		end
 	end
@@ -541,6 +542,7 @@ do
 			size = unitDef.xsize,
 			isMobile = unitDef.speed > 0,
 			isCommander = customParams.iscommander and true or false,
+			spawnCountMultiplier = builderUnitDef.isBuilder and BUILDER_SPAWN_COUNT_MULTIPLIER or 1,
 			isPoolMember = isPoolMember,
 			forceRespawn = isPoolMember,
 			expiryLifetimeFrames = getExpiryLifetimeFrames(unitDef, rezPower),
@@ -561,6 +563,11 @@ do
 			else
 				unitDefData.customRespawnTime = customRespawnTime
 			end
+		end
+
+		local customSpawnCountMultiplier = tonumber(customParams.zombie_spawn_count_multiplier)
+		if customSpawnCountMultiplier and customSpawnCountMultiplier > 0 then
+			unitDefData.spawnCountMultiplier = customSpawnCountMultiplier
 		end
 
 		local captureOverride = customParams.scav_swap_override_captured
@@ -1133,6 +1140,7 @@ local function spawnZombies(unitDefID, spawnX, spawnY, spawnZ, facing, wasZombie
 	local spawnCount, experience = 1, math.max(inherited, experienceAtThisMinute())
 	if not wasZombie and unitDefData.isMobile then
 		spawnCount, experience = calculateSpawnCount(unitDefID, inherited)
+		spawnCount = math.ceil(spawnCount * unitDefData.spawnCountMultiplier)
 	end
 
 	local spawnUnitDefID, plannedCount, isSubstitute =
@@ -1346,9 +1354,14 @@ local function expireDueBuildings(frame)
 	for buildingIndex = 1, #expiringBuildings do
 		local unitID = expiringBuildings[buildingIndex]
 		local unitDefID = spring.ValidUnitID(unitID) and spring.GetUnitDefID(unitID)
-		if unitDefID and isZombie(unitID) and zombieUnitDefs[unitDefID].expiryLifetimeFrames then
+		if
+			unitDefID
+			and isZombie(unitID)
+			and isZombieTeam(spring.GetUnitTeam(unitID))
+			and zombieUnitDefs[unitDefID].expiryLifetimeFrames
+		then
 			suppressedDeaths[unitID] = true
-			spring.DestroyUnit(unitID, false, true)
+			spring.DestroyUnit(unitID, true, false)
 		end
 	end
 end
@@ -1644,7 +1657,6 @@ local function recordPendingDeath(unitID, unitDefID, weaponDefID, attackerID)
 		attackerID = attackerID,
 		attackerX = attackerX,
 		attackerZ = attackerZ,
-		timeoutFrame = gameFrame + FRAMES.PENDING_DEATH_TIMEOUT,
 	}
 end
 
@@ -1849,8 +1861,6 @@ local function resolveVanishedDeaths()
 				unitID = unitID,
 				deathData = deathData,
 			}
-		elseif deathData.timeoutFrame < gameFrame then
-			pendingDeaths[unitID] = nil
 		end
 	end
 	table.sort(vanishedEntries, function(firstEntry, secondEntry)
@@ -1951,7 +1961,8 @@ function gadget:GameFrame(frame)
 		pollWatchedBuilders()
 	end
 	processDueCorpses(frame)
-	if next(createdFeaturesByPosition) then
+	if next(createdFeaturesByPosition) or next(createdFeaturesLastFrameByPosition) then
+		createdFeaturesLastFrameByPosition = createdFeaturesByPosition
 		createdFeaturesByPosition = {}
 	end
 end
@@ -2176,8 +2187,7 @@ local function wasCorpseReclaimedOrResurrected(featureID)
 	return resurrectProgress ~= nil and resurrectProgress >= 1
 end
 
-local function findSuccessorFeatureID(featureID, featureX, featureY, featureZ)
-	local bucket = createdFeaturesByPosition[featurePositionKey(featureX, featureY, featureZ)]
+local function findSuccessorInBucket(bucket, featureID, featureX, featureY, featureZ)
 	if not bucket then
 		return
 	end
@@ -2193,6 +2203,17 @@ local function findSuccessorFeatureID(featureID, featureX, featureY, featureZ)
 		end
 	end
 	return successorFeatureID, successorX, successorZ
+end
+
+local function findSuccessorFeatureID(featureID, featureX, featureY, featureZ)
+	local positionKey = featurePositionKey(featureX, featureY, featureZ)
+	local successorFeatureID, successorX, successorZ =
+		findSuccessorInBucket(createdFeaturesByPosition[positionKey], featureID, featureX, featureY, featureZ)
+	if successorFeatureID then
+		return successorFeatureID, successorX, successorZ
+	end
+	local lastFrameBucket = createdFeaturesLastFrameByPosition[positionKey]
+	return findSuccessorInBucket(lastFrameBucket, featureID, featureX, featureY, featureZ)
 end
 
 local function passZombieHistoryToSuccessor(featureID)
@@ -2336,15 +2357,9 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 	end
 end
 
-function gadget:UnitCommand(unitID, unitDefID, _, cmdID, cmdParams)
+function gadget:UnitCommand(unitID, unitDefID, _, cmdID)
 	if not zombieUnitDefs[unitDefID].canWorkCorpses then
 		return
-	end
-	if cmdID == CMD.INSERT then
-		-- Shift-queued orders arrive as CMD.INSERT. Param 1 is the queue index and param 2 is the
-		-- real command id, stored as a float. Floor it so the corpse-command check below still
-		-- matches reclaim, resurrect, fight, or patrol. A missing param becomes 0, which does not.
-		cmdID = floor(cmdParams and cmdParams[2] or 0)
 	end
 	if CORPSE_COMMANDS[cmdID] then
 		watchBuilder(unitID)
@@ -2459,6 +2474,7 @@ local function clearWraithState()
 	pendingWraithSpawns = {}
 	wreckWraithFeeds = {}
 	createdFeaturesByPosition = {}
+	createdFeaturesLastFrameByPosition = {}
 end
 
 ---Drops every queued corpse spawn without affecting zombies already raised.
@@ -2695,10 +2711,7 @@ local ZOMBIE_CHAT_ACTIONS = {
 		description = "Set zombie mode (basic/wraith/hydra/akumu)",
 		run = function(words, playerID)
 			if #words == 0 then
-				spring.SendMessageToPlayer(
-					playerID,
-					"Usage: /luarules zombiemode basic|wraith|hydra|akumu"
-				)
+				spring.SendMessageToPlayer(playerID, "Usage: /luarules zombiemode basic|wraith|hydra|akumu")
 				return
 			end
 			local mode = string.lower(words[1])
@@ -2818,7 +2831,6 @@ function gadget:Initialize()
 	gadgetHandler:RegisterUnitCommand(CMD.RESURRECT)
 	gadgetHandler:RegisterUnitCommand(CMD.FIGHT)
 	gadgetHandler:RegisterUnitCommand(CMD.PATROL)
-	gadgetHandler:RegisterUnitCommand(CMD.INSERT)
 	local units = spring.GetAllUnits()
 	for unitIndex = 1, #units do
 		local unitID = units[unitIndex]

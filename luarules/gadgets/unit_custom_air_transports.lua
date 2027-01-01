@@ -1195,10 +1195,16 @@ function gadget:UnitCommand(
 	cmdTag,
 	playerID,
 	fromSynced,
-	fromLua
+	fromLua,
+	fromInsert
 )
 	-- a new plain order takes the unit off its way to a transporter, and starts a transport's next unloads afresh
-	if (boardingOrder[unitID] or droppedBy[unitID]) and not cmdOptions.shift and not isStateCommand(unitID, cmdID) then
+	if
+		(boardingOrder[unitID] or droppedBy[unitID])
+		and not cmdOptions.shift
+		and not fromInsert
+		and not isStateCommand(unitID, cmdID)
+	then
 		boardingOrder[unitID] = nil
 		droppedBy[unitID] = nil
 	end

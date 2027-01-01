@@ -163,7 +163,7 @@ local spGetModKeyState = Spring.GetModKeyState
 local spGetInvertQueueKey = Spring.GetInvertQueueKey
 local spIsAboveMiniMap = Spring.IsAboveMiniMap
 local spGiveOrder = Spring.GiveOrder
-local spGetUnitCommands = Spring.GetUnitCommands
+local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetFeaturePosition = Spring.GetFeaturePosition
@@ -192,7 +192,7 @@ local CMD_OPT_META = CMD.OPT_META
 local CMD_OPT_SHIFT = CMD.OPT_SHIFT
 local CMD_OPT_RIGHT = CMD.OPT_RIGHT
 
-local keyShift = 304
+local keyLeftShift, keyRightShift = 304, 303
 local selectedUnits = spGetSelectedUnits()
 local selectedUnitsCount = spGetSelectedUnitsCount()
 local selectedTransportsCount = 0
@@ -216,37 +216,32 @@ local function GetModKeys()
 end
 
 local function GetUnitFinalPosition(uID)
-	local ux, uy, uz = spGetUnitPosition(uID)
-	local cmds = spGetUnitCommands(uID, 5000)
+	local index = -1 -- the last command
+	local cmdID, _, _, p1, p2, p3 = spGetUnitCurrentCommand(uID, index)
 
-	if cmds then
-		for i = #cmds, 1, -1 do
-			local cmd = cmds[i]
-			if (cmd.id < 0) or positionCmds[cmd.id] then
-				local params = cmd.params
-				if #params >= 3 then
-					return params[1], params[2], params[3]
+	while cmdID do
+		if (cmdID < 0) or positionCmds[cmdID] then
+			if p3 then
+				return p1, p2, p3
+			elseif p1 and not p2 then
+				local px, py, pz
+
+				if p1 >= maxUnits then
+					px, py, pz = spGetFeaturePosition(p1 - maxUnits)
 				else
-					if #params == 1 then
-						local pID = params[1]
-						local px, py, pz
+					px, py, pz = spGetUnitPosition(p1)
+				end
 
-						if pID >= maxUnits then
-							px, py, pz = spGetFeaturePosition(pID - maxUnits)
-						else
-							px, py, pz = spGetUnitPosition(pID)
-						end
-
-						if px then
-							return px, py, pz
-						end
-					end
+				if px then
+					return px, py, pz
 				end
 			end
 		end
+		index = index - 1
+		cmdID, _, _, p1, p2, p3 = spGetUnitCurrentCommand(uID, index)
 	end
 
-	return ux, uy, uz
+	return spGetUnitPosition(uID)
 end
 
 local function SetColor(cmdID, alpha)
@@ -364,6 +359,25 @@ local function GetInterpNodes(number)
 	return interpNodes
 end
 
+-- World length from which a drag is a line instead of a click: the engine's drag threshold in pixels at the mouse
+local function GetMinLineLength(mx, my)
+	local selectionThreshold = Spring.GetConfigInt("MouseDragFrontCommandThreshold")
+	local _, dragDeltaPos = spTraceScreenRay(mx, my + selectionThreshold, true, false, false, true)
+	local _, pos = spTraceScreenRay(mx, my, true, false, false, true)
+	if not dragDeltaPos or not pos then
+		return minFormationLength
+	end
+	local dx, dz = pos[1] - dragDeltaPos[1], pos[3] - dragDeltaPos[3]
+	return max(sqrt(dx * dx + dz * dz), minFormationLength)
+end
+
+-- Like after an engine click, the active command stays until Shift is released
+local function KeepsActiveCommand()
+	local _, _, _, shiftHeld = spGetModKeyState()
+	local _, activeCmdID = spGetActiveCommand()
+	return shiftHeld and activeCmdID ~= nil
+end
+
 local function GetCmdOpts(alt, ctrl, meta, shift, right)
 	local opts = { alt = alt, ctrl = ctrl, meta = meta, shift = shift, right = right }
 	local coded = 0
@@ -438,6 +452,12 @@ function widget:MousePress(mx, my, mButton)
 		return false
 	end --all formation commands are done using right click & drag
 
+	-- A cancelled drag never gets to clear these on release
+	draggingPath = false
+	overriddenCmd = nil
+	overriddenTarget = nil
+	endShift = false
+
 	-- Get command that would've been issued
 	local _, activeCmdID = spGetActiveCommand()
 	if activeCmdID then
@@ -465,9 +485,6 @@ function widget:MousePress(mx, my, mButton)
 
 			usingCmd = overrideCmdID
 		else
-			overriddenCmd = nil
-			overriddenTarget = nil
-
 			usingCmd = defaultCmdID
 		end
 
@@ -547,49 +564,50 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 		-- We have enough nodes to start drawing now
 		widgetHandler:UpdateWidgetCallIn("DrawInMiniMap", self)
 		widgetHandler:UpdateWidgetCallIn("DrawWorld", self)
+	end
 
-		-- If the line is a path, start the units moving to this node
-		if pathCandidate then
-			-- For the first path command, use raw shift state to decide whether to clear queue
-			-- This ensures queue is cleared unless user explicitly holds shift
-			local _, ctrl, meta, _ = GetModKeys()
-			local _, _, _, rawShift = spGetModKeyState()
-			if spGetInvertQueueKey() then
-				rawShift = not rawShift
-			end
-			local cmdOpts = GetCmdOpts(false, ctrl, meta, rawShift, usingRMB) -- using alt uses springs box formation, so we set it off always
-
-			GiveNotifyingOrder(usingCmd, pos, cmdOpts)
-			lastPathPos = pos
-			pathPositions[1] = { pos[1], pos[2], pos[3] }
-
-			draggingPath = true
+	-- If the line is a path, start the unit moving to where it began once this is no click with a shaky hand anymore
+	if pathCandidate and not draggingPath and fDists[#fNodes] >= GetMinLineLength(mx, my) then
+		-- For the first path command, use raw shift state to decide whether to clear queue
+		-- This ensures queue is cleared unless user explicitly holds shift
+		local _, ctrl, meta, _ = GetModKeys()
+		local _, _, _, rawShift = spGetModKeyState()
+		if spGetInvertQueueKey() then
+			rawShift = not rawShift
 		end
-	else
-		-- Are we dragging a path?
-		if draggingPath then
-			local dx, dz = pos[1] - lastPathPos[1], pos[3] - lastPathPos[3]
-			if (dx * dx + dz * dz) > minPathSpacingSq then
-				-- Check if this position is too close to any previously added path position
-				local tooClose = false
-				for i = 1, #pathPositions do
-					local prevPos = pathPositions[i]
-					local pdx, pdz = pos[1] - prevPos[1], pos[3] - prevPos[3]
-					if (pdx * pdx + pdz * pdz) <= minPathSpacingSq then
-						tooClose = true
-						break
-					end
-				end
+		local cmdOpts = GetCmdOpts(false, ctrl, meta, rawShift, usingRMB) -- using alt uses springs box formation, so we set it off always
 
-				-- Only add command if it's not too close to any previous position
-				if not tooClose then
-					local _, ctrl, meta, _ = GetModKeys()
-					local cmdOpts = GetCmdOpts(false, ctrl, meta, true, usingRMB)
+		local startPos = fNodes[1]
+		GiveNotifyingOrder(usingCmd, startPos, cmdOpts)
+		lastPathPos = startPos
+		pathPositions[1] = { startPos[1], startPos[2], startPos[3] }
 
-					GiveNotifyingOrder(usingCmd, pos, cmdOpts)
-					lastPathPos = pos
-					pathPositions[#pathPositions + 1] = { pos[1], pos[2], pos[3] }
+		draggingPath = true
+	end
+
+	-- Are we dragging a path?
+	if draggingPath then
+		local dx, dz = pos[1] - lastPathPos[1], pos[3] - lastPathPos[3]
+		if (dx * dx + dz * dz) > minPathSpacingSq then
+			-- Check if this position is too close to any previously added path position
+			local tooClose = false
+			for i = 1, #pathPositions do
+				local prevPos = pathPositions[i]
+				local pdx, pdz = pos[1] - prevPos[1], pos[3] - prevPos[3]
+				if (pdx * pdx + pdz * pdz) <= minPathSpacingSq then
+					tooClose = true
+					break
 				end
+			end
+
+			-- Only add command if it's not too close to any previous position
+			if not tooClose then
+				local _, ctrl, meta, _ = GetModKeys()
+				local cmdOpts = GetCmdOpts(false, ctrl, meta, true, usingRMB)
+
+				GiveNotifyingOrder(usingCmd, pos, cmdOpts)
+				lastPathPos = pos
+				pathPositions[#pathPositions + 1] = { pos[1], pos[2], pos[3] }
 			end
 		end
 	end
@@ -642,9 +660,10 @@ function widget:MouseRelease(mx, my, mButton)
 		end
 	end
 
-	-- Using path? If so then we do nothing
+	-- Using path? Its orders are given already
 	if draggingPath then
 		draggingPath = false
+		endShift = KeepsActiveCommand()
 
 		-- Using formation? If so then it's time to calculate and issue orders.
 	elseif usingFormation then
@@ -659,16 +678,7 @@ function widget:MouseRelease(mx, my, mButton)
 		-- Get command options
 		local cmdOpts = GetCmdOpts(alt, ctrl, meta, shift, usingRMB)
 
-		-- we add the drag threshold code here
-		-- tracing to a point with a drag threshold pixel delta added to mouse coord, to get world distance
-		local selectionThreshold = Spring.GetConfigInt("MouseDragFrontCommandThreshold")
-		local _, dragDeltaPos = spTraceScreenRay(mx, my + selectionThreshold, true, false, false, true)
-		local _, pos = spTraceScreenRay(mx, my, true, false, false, true)
-		local dragDelta = 0
-		if dragDeltaPos and pos then
-			dragDelta = pos[3] - dragDeltaPos[3]
-		end
-		local adjustedMinFormationLength = max(dragDelta, minFormationLength)
+		local adjustedMinFormationLength = GetMinLineLength(mx, my)
 		local unloadSlots = UnloadLineSlots()
 
 		if
@@ -754,7 +764,10 @@ function widget:MouseRelease(mx, my, mButton)
 				if usingCmd == CMD_SETTARGET then
 					Spring.SendLuaRulesMsg("settarget_line")
 				end
-				spSetActiveCommand(0) -- Deselect command
+				endShift = KeepsActiveCommand()
+				if not endShift then
+					spSetActiveCommand(0) -- Deselect command
+				end
 			end
 		end
 	end
@@ -773,7 +786,7 @@ function widget:MouseRelease(mx, my, mButton)
 end
 
 function widget:KeyRelease(key)
-	if (key == keyShift) and endShift then
+	if endShift and (key == keyLeftShift or key == keyRightShift) then
 		spSetActiveCommand(0)
 		endShift = false
 	end

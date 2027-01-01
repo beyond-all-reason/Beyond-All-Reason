@@ -2,8 +2,8 @@
 --- A player's interface events, such as clicks and hotkeys, carried from their client to the triggers.
 ---
 
-local MESSAGE_PREFIX = "MissionInterfaceEvent:"
-local MESSAGE_PATTERN = "^" .. MESSAGE_PREFIX .. "(%a+):(.+)$"
+local MESSAGE_TYPE = "MissionInterfaceEvent"
+local PAYLOAD_PATTERN = "^(%a+):(.+)$"
 local AWAITED_KINDS_PARAM = "missionInterfaceEvents"
 
 local CALLINS_BY_KIND = {
@@ -39,13 +39,13 @@ end
 
 ---@return string message the Lua rules message that carries the event
 local function writeEvent(kind, eventID)
-	return MESSAGE_PREFIX .. kind .. ":" .. eventID
+	return MESSAGE_TYPE .. ":" .. kind .. ":" .. eventID
 end
 
 ---@return string? callinName nil unless a player sent an interface event that a condition listens for
 ---@return string? eventID
-local function readEvent(message, playerID)
-	local kind, eventID = message:match(MESSAGE_PATTERN)
+local function readEvent(payload, playerID)
+	local kind, eventID = payload:match(PAYLOAD_PATTERN)
 	local callinName = kind and CALLINS_BY_KIND[kind]
 	if not callinName then
 		return
@@ -60,6 +60,7 @@ local function readEvent(message, playerID)
 end
 
 return {
+	MessageType = MESSAGE_TYPE,
 	PublishAwaitedKinds = publishAwaitedKinds,
 	GetAwaitedKinds = getAwaitedKinds,
 	WriteEvent = writeEvent,

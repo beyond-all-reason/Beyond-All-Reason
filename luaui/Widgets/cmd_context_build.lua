@@ -1,11 +1,7 @@
-local voidWater = false
+local voidWater = BAR.Lava.isVoidWater
 local waterLevel = Spring.GetModOptions().map_waterlevel
 local waterIsLava = BAR.Lava.isLavaMap
 local minHeight, _, _, _ = Spring.GetGroundExtremes()
-local success, mapinfo = pcall(VFS.Include, "mapinfo.lua") -- load mapinfo.lua confs
-if success and mapinfo then
-	voidWater = mapinfo.voidwater
-end
 
 local widget = widget ---@type Widget
 
@@ -21,6 +17,8 @@ function widget:GetInfo()
 	}
 end
 
+local unitBlocking = require("common/unitBlocking")
+
 -- Localized functions for performance
 local tableInsert = table.insert
 
@@ -35,8 +33,11 @@ local uDefNames = UnitDefNames
 local GetActiveCommand = Spring.GetActiveCommand
 local SetActiveCommand = Spring.SetActiveCommand
 local spGetMouseState = Spring.GetMouseState
-local spTraceScreenRay = Spring.TraceScreenRay
-local currentTime = os.clock
+local spGetCameraPosition = Spring.GetCameraPosition
+local spGetCameraDirection = Spring.GetCameraDirection
+
+local cursorWorldPos = VFS.Include("luaui/Include/cursor_world_pos.lua")
+local pipWorldPos = VFS.Include("luaui/Include/pip_cursor.lua").worldPos
 
 --- Human friendly list. Automatically converted to unitdef IDs on init
 -- this should only ever swap between pairs of (buildable) units
@@ -104,40 +105,39 @@ local legionUnitlist = {
 	{ "legnanotc", "legnanotcplat" },
 	{ "legvp", "legamphlab" },
 	{ "leggeo", "leguwgeo" },
-	--{'cortarg','corfatf'}, --asym pairs cannot overlap with core placeholders
-	--{'cormmkr','coruwmmm'},
-	--{'corfus','coruwfus'},
-	--{'corflak','corenaa'},
-	--{'cormoho','coruwmme'},--does this combo actually manifest on anything...?
-	--{'corap','corplat'},
-	--{'corageo','coruwageo'},
+	{ "legageo", "leganavaladvgeo" },
+	{ "legtarg", "leganavalpinpointer" },
+	{ "legadveconv", "leganavaleconv" },
+	{ "legfus", "leganavalfusion" },
+	{ "legflak", "leganavalaaturret" },
+	{ "legmoho", "leganavalmex" },
+	{ "legap", "legsplab" },
 }
 
-local groundBuildings = {}
-local waterBuildings = {}
+local waterAlternative = {} -- ground unitDefID -> water unitDefID
+local groundAlternative = {} -- water unitDefID -> ground unitDefID
 
 local unitName = {}
 for udid, ud in pairs(UnitDefs) do
 	unitName[udid] = ud.name
 end
-local mouseDownPos
+local mouseDownX, mouseDownZ
 local cycleKey, cycleIndex
 local modifierKeys = {}
 for _, keyName in ipairs({ "shift", "ctrl", "alt", "meta", "rshift", "rctrl", "ralt", "rmeta" }) do
 	modifierKeys[Spring.GetKeyCode(keyName)] = true
 end
 
-local updateRate = 0.1
-local lastUpdateTime = 0
+-- what the last check ran for: the same building, cursor and camera give the same answer
+local lastUnitDefID
+local lastMouseX, lastMouseY
+local lastPipX, lastPipZ -- the position in a PIP, whose camera moves on its own
+local lastCamX, lastCamY, lastCamZ, lastDirX, lastDirY, lastDirZ
 
 local function maybeRemoveSelf()
 	if waterIsLava or voidWater or waterLevel < minHeight then
 		widgetHandler:RemoveWidget()
 	end
-end
-
-function widget:GameStart()
-	maybeRemoveSelf()
 end
 
 function widget:PlayerChanged(playerID)
@@ -159,7 +159,7 @@ local function canSelectPreGameDef(uDefID)
 	end
 	for _, opt in ipairs(UnitDefs[startDefID].buildOptions) do
 		if opt == uDefID then
-			return true
+			return not unitBlocking.isUnitBlocked(myTeamID, uDefID, startDefID)
 		end
 	end
 	return false
@@ -182,15 +182,10 @@ local function isBuilding()
 	end
 end
 
-local function getCursorWorldPosition()
-	local mx, my = spGetMouseState()
-	local _, pos = spTraceScreenRay(mx, my, true, false)
-	return pos
-end
-
 function widget:MousePress(mx, my, button)
 	if isBuilding and button == 1 then
-		mouseDownPos = getCursorWorldPosition()
+		local _
+		mouseDownX, _, mouseDownZ = cursorWorldPos()
 	end
 end
 
@@ -224,92 +219,82 @@ function widget:KeyPress(key, _mods, _isRepeat, _label, _unicode, _scanCode, act
 	return false
 end
 
--- Return the first index with the given value (or nil if not found).
-local function indexOf(array, value)
-	for i, v in ipairs(array) do
-		if v == value then
-			return i
-		end
-	end
-	return nil
+-- Another selection may be able to build an alternative that was refused before
+function widget:SelectionChanged()
+	lastUnitDefID = nil
 end
 
 -- DrawWorld because update doesn't run pregame
 function widget:DrawWorld()
-	-- update only x times per second
-	if lastUpdateTime > currentTime() + updateRate then
-		return
-	end
-
 	local unitDefID = isBuilding()
 	if not unitDefID then
+		lastUnitDefID = nil
 		return
 	end
 
-	local pos = getCursorWorldPosition()
-	if not pos then
+	local isGround = waterAlternative[unitDefID] ~= nil
+	local alt = waterAlternative[unitDefID] or groundAlternative[unitDefID]
+	if not alt then
 		return
 	end
 
-	local _, _, lmb, _, _ = spGetMouseState()
+	local mx, my, lmb = spGetMouseState()
+	local camX, camY, camZ = spGetCameraPosition()
+	local dirX, dirY, dirZ = spGetCameraDirection()
+	local _, pipX, _, pipZ = pipWorldPos(mx, my)
+	if
+		unitDefID == lastUnitDefID
+		and mx == lastMouseX
+		and my == lastMouseY
+		and pipX == lastPipX
+		and pipZ == lastPipZ
+		and camX == lastCamX
+		and camY == lastCamY
+		and camZ == lastCamZ
+		and dirX == lastDirX
+		and dirY == lastDirY
+		and dirZ == lastDirZ
+	then
+		return
+	end
+	lastUnitDefID = nil
 
-	if mouseDownPos and lmb then
+	local x, y, z = cursorWorldPos()
+	if not x then
+		return
+	end
+
+	if mouseDownX and lmb then
 		-- currently doing a build drag, don't swap buildings
-		if math.distance2dSquared(mouseDownPos[1], mouseDownPos[3], pos[1], pos[3]) > 100 then
+		if math.distance2dSquared(mouseDownX, mouseDownZ, x, z) > 100 then
 			return
 		end
 	end
 
-	-- Check both arrays for a match with the current building cmd
-	local isGround = false
-	local alt = nil
-	local index = indexOf(groundBuildings, unitDefID)
-	if index then
-		isGround = true
-		alt = waterBuildings[index]
-	end
-
-	if not index then
-		isGround = false
-		index = indexOf(waterBuildings, unitDefID)
-		alt = groundBuildings[index]
-	end
-
-	if not index or not alt then
-		return
-	end
-
-	local name = unitName[alt]
-
 	-- Water level is always 0, but there's minor inaccuracy in the chain, so fuzz it a bit
-	if pos[2] < 0.01 then
-		if isGround then
-			if isPregame then
-				-- Only change the pregame selection if the start unit can build the alternative
-				if canSelectPreGameDef(alt) then
-					setPreGamestartDefID(alt)
-				end
-			else
-				SetActiveCommand("buildunit_" .. name)
+	local isOverWater = y < 0.01
+	if isOverWater == isGround then
+		if isPregame then
+			-- Only change the pregame selection if the start unit can build the alternative
+			if canSelectPreGameDef(alt) then
+				setPreGamestartDefID(alt)
+				return
 			end
-		end
-	else
-		if not isGround then
-			if isPregame then
-				-- Only change the pregame selection if the start unit can build the alternative
-				if canSelectPreGameDef(alt) then
-					setPreGamestartDefID(alt)
-				end
-			else
-				SetActiveCommand("buildunit_" .. unitName[alt])
-			end
+		elseif SetActiveCommand("buildunit_" .. unitName[alt]) then
+			return
 		end
 	end
-	lastUpdateTime = currentTime()
+
+	lastUnitDefID = unitDefID
+	lastMouseX, lastMouseY = mx, my
+	lastPipX, lastPipZ = pipX, pipZ
+	lastCamX, lastCamY, lastCamZ = camX, camY, camZ
+	lastDirX, lastDirY, lastDirZ = dirX, dirY, dirZ
 end
 
 function widget:GameStart()
 	isPregame = false
+	maybeRemoveSelf()
 end
 
 local function addUnitDefPair(firstUnitName, lastUnitName)
@@ -321,17 +306,8 @@ local function addUnitDefPair(firstUnitName, lastUnitName)
 		return
 	end
 
-	for i, unitDef in ipairs({ firstUnitDef, lastUnitDef }) do
-		local unitDefID = unitDef.id
-		local isWater = i % 2 == 0
-
-		-- Break the unit list into two matching arrays
-		if isWater then
-			tableInsert(waterBuildings, unitDefID)
-		else
-			tableInsert(groundBuildings, unitDefID)
-		end
-	end
+	waterAlternative[firstUnitDef.id] = lastUnitDef.id
+	groundAlternative[lastUnitDef.id] = firstUnitDef.id
 end
 
 function widget:Initialize()
@@ -339,8 +315,9 @@ function widget:Initialize()
 		maybeRemoveSelf()
 	end
 
-	if Spring.GetModOptions().experimentallegionfaction then
-		for _, v in ipairs(legionUnitlist) do
+	-- several modoptions load the Legion units, not only experimentallegionfaction
+	for _, v in ipairs(legionUnitlist) do
+		if uDefNames[v[1]] and uDefNames[v[2]] then
 			tableInsert(unitlist, v)
 		end
 	end

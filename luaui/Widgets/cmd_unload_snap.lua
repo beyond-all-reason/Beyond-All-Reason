@@ -1084,12 +1084,43 @@ local function handleFacingAction(_, _, args)
 	end
 end
 
+local function clearPreview()
+	plan = nil
+	trimGhosts(0)
+end
+
+-- nothing runs per frame while no tractor beam transport is selected
+local FRAME_CALLINS = { "Update", "DrawWorld", "MousePress" }
+local frameCallInsOn = true
+
+local function updateFrameCallIns(units)
+	local on = #TransportUI.tractorTransports(TransportAPI, units) > 0
+	if on == frameCallInsOn then
+		return
+	end
+	frameCallInsOn = on
+	for i = 1, #FRAME_CALLINS do
+		if on then
+			widgetHandler:UpdateWidgetCallIn(FRAME_CALLINS[i], widget)
+		else
+			widgetHandler:RemoveWidgetCallIn(FRAME_CALLINS[i], widget)
+		end
+	end
+	if not on then
+		clearPreview()
+		press, areaDrag, lineNodes, lineReserve = nil, nil, nil, nil
+		dropPlaced, rearmDrop = false, false
+		queuedPads = {}
+	end
+end
+
 function widget:Initialize()
 	TransportAPI = WG.TransportAPI
 	if not TransportAPI then
 		widgetHandler:RemoveWidget(self)
 		return
 	end
+	updateFrameCallIns(spGetSelectedUnits())
 	widgetHandler.actionHandler:AddAction(self, "buildfacing", handleFacingAction, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "transport_unload_all_here", unloadAllHere, nil, "p")
 	WG.UnloadSnap = {
@@ -1130,9 +1161,10 @@ function widget:Shutdown()
 	widgetHandler.actionHandler:RemoveAction(self, "transport_unload_all_here", "p")
 end
 
-function widget:SelectionChanged()
+function widget:SelectionChanged(units)
 	plan = nil
 	drop = nil
+	updateFrameCallIns(units)
 end
 
 -- custom formations swallows a short unload click when several transports are selected: give it here
@@ -1150,11 +1182,6 @@ local function releaseSwallowedClick(rmb)
 		end
 		press = nil
 	end
-end
-
-local function clearPreview()
-	plan = nil
-	trimGhosts(0)
 end
 
 function widget:Update()

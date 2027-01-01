@@ -45,14 +45,6 @@ local SHIPPED = {
 local PLATE = { 1, 1, 1, 0.05 }
 local CHECK = "\226\128\162"
 
-local function copy(list)
-	local out = {}
-	for i = 1, #list do
-		out[i] = list[i]
-	end
-	return out
-end
-
 function M.new(ctx)
 	---@type table<string, any>
 	local tables = {
@@ -82,7 +74,7 @@ function M.new(ctx)
 		return {
 			key = SHIPPED.key,
 			spec = SHIPPED,
-			columns = copy(SHIPPED.columns),
+			columns = table.shallowCopy(SHIPPED.columns),
 			sortKey = SHIPPED.sortKey,
 			sortAscending = false,
 		}
@@ -203,12 +195,7 @@ function M.new(ctx)
 	end
 
 	local function indexOf(t, column)
-		for i, key in ipairs(t.columns) do
-			if key == column then
-				return i
-			end
-		end
-		return nil
+		return table.getKeyOf(t.columns, column)
 	end
 
 	-- The columns on show, in order: what the game has nothing for is left out.
@@ -285,7 +272,7 @@ function M.new(ctx)
 	function tables.setColumns(key, list)
 		local t = tables.byKey[key]
 		if t then
-			t.columns = copy(list)
+			t.columns = table.shallowCopy(list)
 			ctx.changed()
 		end
 	end
@@ -340,7 +327,7 @@ function M.new(ctx)
 				shipped = t.spec and true or nil,
 				name = t.name,
 				number = t.number,
-				columns = not tables.isShipped(t) and copy(t.columns) or nil,
+				columns = not tables.isShipped(t) and table.shallowCopy(t.columns) or nil,
 				sortKey = t.sortKey,
 				sortAscending = t.sortAscending,
 			}

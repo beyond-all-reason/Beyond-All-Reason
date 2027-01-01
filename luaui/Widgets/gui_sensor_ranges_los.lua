@@ -372,8 +372,12 @@ function widget:VisibleUnitRemoved(unitID)
 	end
 end
 
+local function linesHidden(fadeStrength)
+	return Spring.IsGUIHidden() or circleInstanceVBO.usedElements == 0 or opacity <= 0.01 or fadedOut(fadeStrength)
+end
+
 function widget:DrawGenesis()
-	if fadedOut(getFadeStrength()) then
+	if linesHidden(getFadeStrength()) then
 		return -- nothing reads the stencil texture this frame
 	end
 	gl.RenderToTexture(losStencilTexture, DrawLOSStencil)
@@ -382,7 +386,7 @@ end
 function widget:DrawWorld()
 	--if spec and fullview then return end
 	local fadeStrength = getFadeStrength()
-	if Spring.IsGUIHidden() or (circleInstanceVBO.usedElements == 0) or (opacity <= 0.01) or fadedOut(fadeStrength) then
+	if linesHidden(fadeStrength) then
 		return
 	end
 
