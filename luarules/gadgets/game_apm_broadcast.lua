@@ -64,6 +64,20 @@ if gadgetHandler:IsSyncedCode() then
 		ignoreUnits[unitID] = gameFrame + NEW_UNIT_HOLD
 	end
 
+	function gadget:AllowCommandBatch()
+		return true
+	end
+
+	function gadget:AllowCommandBatchCommit(unitID, unitDefID, teamID, commands, playerID, fromSynced, fromLua)
+		-- One non-internal attack accounts for the entire batch in this frame.
+		for index = 1, commands:GetCount() do
+			if math.floor(commands:GetOptions(index) / CMD.OPT_INTERNAL) % 2 == 0 then
+				self:AllowCommand(unitID, unitDefID, teamID, CMD.ATTACK, nil, {}, nil, playerID, fromSynced, fromLua)
+				return
+			end
+		end
+	end
+
 	-- be aware that these aren't exclusively user actioned commands
 	function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, _, cmdOptions, _, playerID, fromSynced, fromLua)
 		-- A player's orders come in between two sim frames. Inside a frame they are a gadget's or the

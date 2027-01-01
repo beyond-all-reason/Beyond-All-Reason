@@ -125,6 +125,10 @@ local function getKnownPosition(targetID, teamID, fromLua)
 	end
 end
 
+function gadget:AllowCommandBatch(unitID, unitDefID, teamID)
+	return not place_target_on_ground[unitDefID]
+end
+
 function gadget:AllowCommand(
 	unitID,
 	unitDefID,

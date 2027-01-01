@@ -2523,6 +2523,14 @@ do
 			return
 		end
 
+		-- The batch dispatcher calls these directly, outside the engine call-in lists.
+		if widget.WantsUnitCommandBatch then
+			widget.WantsUnitCommandBatch = wrap(widget, widget.WantsUnitCommandBatch, "WantsUnitCommandBatch")
+		end
+		if widget.UnitCommandBatch then
+			widget.UnitCommandBatch = wrap(widget, widget.UnitCommandBatch, "UnitCommandBatch")
+		end
+
 		for _, ciName in ipairs(callInLists) do
 			if widget[ciName] then
 				widget[ciName] = wrap(widget, widget[ciName], ciName)
@@ -5948,6 +5956,15 @@ end
 --------------------------------------------------------------------------------
 
 widgetHandler:ConfigLayoutHandler(true)
+
+if Script.CommandBatchCallbacks then
+	local batch = VFS.Include("common/command_batch.lua")
+	Script.GetCommandBatchStats = batch.GetStats
+	WantsUnitCommandBatch, UnitCommandBatch = batch.NotificationDispatcher(function()
+		return widgetHandler.UnitCommandList
+	end)
+end
+
 widgetHandler:Initialize()
 
 return widgetHandler

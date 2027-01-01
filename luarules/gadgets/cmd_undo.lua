@@ -435,6 +435,12 @@ if gadgetHandler:IsSyncedCode() then
 		gadgetHandler:RegisterUnitCommand(CMD.ANY)
 	end
 
+	function gadget:WantsUnitCommandBatch(unitID)
+		return not selfdCmdUnits[unitID]
+	end
+
+	function gadget:UnitCommandBatch() end
+
 	function gadget:UnitCommand(
 		unitID,
 		unitDefID,
