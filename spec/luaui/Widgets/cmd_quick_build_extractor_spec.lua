@@ -80,6 +80,7 @@ describe("Quick Build right-click", function()
 					end,
 				},
 				resource_spot_builder = {
+					QuickMexRadiusSquared = 2000,
 					GetMexConstructors = function()
 						return constructors
 					end,
