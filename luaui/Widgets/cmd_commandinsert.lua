@@ -106,6 +106,10 @@ local targetBeforeArea = {
 }
 
 local function GetCommandPos(id, p1, p2, p3, p4, p5) --- get the command position
+	if Spring.GetGhostPosition and (id == GameCMD.GHOST_ATTACK or id == GameCMD.GHOST_SET_TARGET) then
+		local x, y, z = Spring.GetGhostPosition(p1)
+		return x or -10, y or -10, z or -10
+	end
 	if id < 0 or positionCommands[id] then
 		if p5 ~= nil and targetBeforeArea[id] then
 			return p2, p3, p4

@@ -50,7 +50,7 @@ local spGetUnitExperience = Spring.GetUnitExperience
 local spGetUnitWeaponVectors = Spring.GetUnitWeaponVectors
 local spGetUnitRadius = Spring.GetUnitRadius
 local spGetUnitStates = Spring.GetUnitStates
-local spTraceScreenRay = Spring.TraceScreenRay
+local spTraceScreenRay = Spring.TraceScreenRay ---@type GhostTraceScreenRay
 local spIsUnitAllied = Spring.IsUnitAllied
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetTeamResources = Spring.GetTeamResources
@@ -340,7 +340,17 @@ local function GetMouseTargetPosition(weaponType, aimingUnitID)
 	end
 
 	-- through the minimap when the cursor is over it
-	local targetType, target = spTraceScreenRay(mx, my, false, true)
+	local _, command = spGetActiveCommand()
+	local includeGhosts = CMD.OPT_KEEP_HEIGHT ~= nil
+		and (command == CMD_ATTACK or command == CMD_UNIT_SET_TARGET or command == CMD_UNIT_SET_TARGET_NO_GROUND)
+	local targetType, target = spTraceScreenRay(mx, my, false, true, false, false, 0, includeGhosts)
+	-- A remembered model can still resolve to a targetable radar contact.
+	if targetType == "ghost" then
+		if type(target) ~= "number" or target >= Game.maxUnits then
+			return nil
+		end
+		targetType = "unit"
+	end
 
 	if not targetType or not target then
 		return nil

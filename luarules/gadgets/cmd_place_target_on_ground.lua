@@ -34,7 +34,7 @@ local spGetUnitCmdDescs = Spring.GetUnitCmdDescs
 local spEditUnitCmdDesc = Spring.EditUnitCmdDesc
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGroundHeight = Spring.GetGroundHeight
-local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local reissueOrder = Game.Commands.ReissueOrder
 local spGetTeamAllyTeamID = Spring.GetTeamAllyTeamID
 local spGetPlayerList = Spring.GetPlayerList
 local spGetUnitLosState = Spring.GetUnitLosState
@@ -56,6 +56,8 @@ local CMDTYPE_ICON_MAP = CMDTYPE.ICON_MAP
 local hasVoid = BAR.Lava.isVoidWater
 
 function gadget:Initialize()
+	gadgetHandler:RegisterAllowCommand(GameCMD.GHOST_ATTACK)
+	gadgetHandler:RegisterAllowCommand(GameCMD.GHOST_SET_TARGET)
 	gadgetHandler:RegisterAllowCommand(CMD_ATTACK)
 	-- note to future devs, if you are registering UNIT_SET_TARGET, then the gadget layer must be below unit_target_on_the_move.lua
 	gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET)
@@ -118,8 +120,18 @@ local function getKnownPosition(targetID, teamID, fromLua)
 		return clamp(x, 0, mapx - 1), y, clamp(z, 0, mapz - 1)
 	end
 
-	-- Same condition as the engine uses to show a building's ghost.
 	local allyTeamID = spGetTeamAllyTeamID(teamID)
+	if Spring.GetGhostPosition then
+		-- Contact was lost while the unit order was in flight. Only the observer's
+		-- saved sighting is safe, even if the engine has reused the unit ID.
+		if GG.GetLostUnitGhost then
+			local _, gx, gy, gz = GG.GetLostUnitGhost(targetID, allyTeamID)
+			return gx, gy, gz
+		end
+		return
+	end
+
+	-- Older engines show a ghost for previously seen buildings.
 	if spGetUnitLeavesGhost(targetID) and bit_and(spGetUnitLosState(targetID, allyTeamID, true), LOS_PREVLOS) ~= 0 then
 		return spGetUnitPosition(targetID)
 	end
@@ -135,11 +147,17 @@ function gadget:AllowCommand(
 	cmdTag,
 	playerID,
 	fromSynced,
-	fromLua
+	fromLua,
+	fromInsert
 )
-	-- Final fallback if an attack or set-target command with a untiID parameter is otherwise given unexpectedly
+	-- Final fallback if an attack or set-target command with a unitID parameter is otherwise given unexpectedly
 	-- usually from user side DefaultCommand widget function
 	if place_target_on_ground[unitDefID] then
+		local ghostAttack = cmdID == GameCMD.GHOST_ATTACK
+		local ghostOrder = ghostAttack or cmdID == GameCMD.GHOST_SET_TARGET
+		if ghostOrder and (#cmdParams ~= 1 or not Spring.GetGhostPosition) then
+			return false
+		end
 		-- no need to check cmdID due to RegisterAllowCommand above
 		if hasVoid and (#cmdParams == 3 or #cmdParams == 4) then
 			local x, y, z = cmdParams[1], cmdParams[2], cmdParams[3]
@@ -147,13 +165,19 @@ function gadget:AllowCommand(
 				return false
 			end
 		elseif #cmdParams == 1 then -- give an attack command at the ground, and deny the initial attack unit command
-			local basePointX, basePointY, basePointZ = getKnownPosition(cmdParams[1], unitTeam, fromLua)
+			local basePointX, _, basePointZ
+			if ghostOrder then
+				basePointX, _, basePointZ = Spring.GetGhostPosition(cmdParams[1], spGetTeamAllyTeamID(unitTeam))
+				cmdID = ghostAttack and CMD_ATTACK or CMD_UNIT_SET_TARGET
+			else
+				basePointX, _, basePointZ = getKnownPosition(cmdParams[1], unitTeam, fromLua)
+			end
 			if basePointX and basePointZ then
 				local yGround = spGetGroundHeight(basePointX, basePointZ)
 				if hasVoid and (yGround < 0) then
 					return false
 				end
-				spGiveOrderToUnit(unitID, cmdID, { basePointX, yGround, basePointZ }, cmdOptions)
+				reissueOrder(unitID, cmdID, { basePointX, yGround, basePointZ }, cmdOptions, cmdTag, fromInsert)
 			end
 			return false
 		end
