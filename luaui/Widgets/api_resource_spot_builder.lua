@@ -609,17 +609,29 @@ local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	end
 end
 
-local function ApplyPreviewCmds(cmds, constructorIds, shift)
+local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 	if not cmds or #cmds <= 0 then
 		return
 	end
 	local units = selectedUnits
-	local buildingId = cmds[1][1] -- assume they are all the same building id
+	local buildingId = cmds[1][1] ---@as integer -- assume they are all the same building id
 	local _, _, meta, _ = Spring.GetModKeyState()
 	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift, meta)
 
 	if not mainBuilders or #mainBuilders <= 0 then
 		return
+	end
+
+	local insert = WG.CommandInsert
+	if shift and insertInRoute and insert and insert.IsBetweenActive() then
+		local orders = {}
+		for i, cmd in ipairs(cmds) do
+			orders[i] = { cmd[2], cmd[3], cmd[4], cmd[5] }
+		end
+		local group = { units = mainBuilders, orders = orders, routeEnd = orders[#orders] }
+		if insert.GiveOrders(-buildingId, orders[1], { shift = true }, { group }) then
+			return
+		end
 	end
 
 	local unitArray = {} -- make unit array to avoid extra work
