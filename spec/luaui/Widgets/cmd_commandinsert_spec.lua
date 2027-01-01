@@ -260,12 +260,16 @@ describe("Command insert", function()
 		end)
 
 		it("inserts the targets left of an area attack over walls, without a stop", function()
+			env.Script = {
+				GetCallInList = function()
+					return {}
+				end,
+			}
 			local walls = load("cmd_exclude_walls_area_attacks")
 			selection = { 1, 2 }
 			local area = { 500, 0, 0, 300 }
 			assert.is_true(walls:CommandNotify(CMD.ATTACK, area, {}))
-			assert.same({ CMD.STOP, {}, {} }, sent[1][3][1])
-			assert.equal(3, #sent[1][3])
+			assert.same({ { CMD.ATTACK, { 60 }, 0 }, { CMD.ATTACK, { 61 }, CMD.OPT_SHIFT } }, sent[1][3])
 			sent = {}
 			hold("prepend_between")
 			assert.is_true(walls:CommandNotify(CMD.ATTACK, area, SPACE))

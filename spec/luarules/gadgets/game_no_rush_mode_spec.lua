@@ -110,6 +110,7 @@ local function startGame(options)
 			},
 			GG = GG,
 			CMD = CMD,
+			GameCMD = { ATTACK_TARGETS = 34927, UNIT_SET_TARGETS = 34926 },
 			Game = {
 				mapSizeX = MAP_SIZE,
 				mapSizeZ = MAP_SIZE,
