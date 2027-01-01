@@ -119,13 +119,7 @@ local modrules = {
 			and Spring.GetModOptions().tax_resource_sharing_amount == 0, -- default: true.  If true, the engine will handle resource overflow sharing between allied teams. If false, overflow sharing is disabled and we use Lua implementation in game_tax_resource_sharing.lua gadget.
 	},
 
-	transportability = {
-		transportAir = false, -- Can aircraft be transported?
-		transportShip = false, -- Can ships be transported?
-		transportHover = true, -- Can hovercraft be transported?
-		transportGround = true, -- Can ground units be transported?
-		targetableTransportedUnits = false, -- Can transported units be targeted by weapons? true allows both manual and automatic targeting.
-	},
+	transportability = require("common/configs/transportability"),
 
 	paralyze = {
 		paralyzeOnMaxHealth = true, -- Are units paralyzed when the level of emp is greater than their current health or their maximum health?
