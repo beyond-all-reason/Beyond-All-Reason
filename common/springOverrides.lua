@@ -1,3 +1,18 @@
+if Spring.GetSpectatingState and Spring.SetSpectatorFullCommunications then
+	local getSpectatingState = Spring.GetSpectatingState
+	function Spring.CanSpectateAllTeams()
+		local _, _, _, fullCommunications = getSpectatingState()
+		return fullCommunications
+	end
+	if Script.GetName() == "LuaUI" then
+		VFS.Include("common/spectatorVision.lua").installWidgetControls(Spring)
+	end
+elseif Spring.GetSpectatingState and not Spring.CanSpectateAllTeams then
+	Spring.CanSpectateAllTeams = function()
+		return (Spring.GetSpectatingState())
+	end
+end
+
 if Spring.GetModOptions then
 	local modOptions = Spring.GetModOptions()
 	local modOptionsFile = require("modoptions")

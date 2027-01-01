@@ -6915,6 +6915,10 @@ local function GetPlayerSkill(playerID)
 	return 0
 end
 
+local function CanFollowPlayerAllyTeam(allyTeamID)
+	return Spring.CanSpectateAllTeams() or allyTeamID == Spring.GetLocalAllyTeamID()
+end
+
 -- The players sharing your team first, then the allies, each with the highest skill first
 function pools.SortTeammates(list)
 	local myTeamID = Spring.GetLocalTeamID()
@@ -7056,7 +7060,11 @@ local function UpdatePlayerTracking()
 
 	-- Follow the next best player on the same team once the tracked one died, left or lost connection
 	-- (a disconnected player keeps a name, but is not active)
-	local playerName, active, isSpec = spFunc.GetPlayerInfo(interactionState.trackingPlayerID, false)
+	local playerName, active, isSpec, _, allyTeamID = spFunc.GetPlayerInfo(interactionState.trackingPlayerID, false)
+	if not CanFollowPlayerAllyTeam(allyTeamID) then
+		ClearTrackingApi()
+		return
+	end
 	if not playerName or not active or isSpec then
 		local nextPlayerID = FindNextBestTeamPlayer(interactionState.trackingPlayerID)
 		interactionState.trackingPlayerID = nextPlayerID
@@ -9755,7 +9763,7 @@ function TrackPlayerApi(playerID, transitionTime)
 		return false
 	end
 	-- Enemies don't share their camera with a player
-	if not Spring.GetSpectatingState() and allyTeamID ~= Spring.GetLocalAllyTeamID() then
+	if not CanFollowPlayerAllyTeam(allyTeamID) then
 		return false
 	end
 
@@ -18299,6 +18307,10 @@ end
 local function ShouldShowLOS()
 	local myAllyTeam = Spring.GetLocalAllyTeamID()
 	local mySpec, fullview = Spring.GetSpectatingState()
+
+	if mySpec and not Spring.CanSpectateAllTeams() then
+		return true, myAllyTeam
+	end
 
 	-- If tracking a player's camera, use their allyteam (priority over LOS view)
 	if interactionState.trackingPlayerID then

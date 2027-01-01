@@ -180,7 +180,7 @@ else
 	end
 
 	function handleMousePosEvent(_, playerID, x1, z1, x2, z2, click)
-		if not spec then
+		if not Spring.CanSpectateAllTeams() then
 			local _, _, targetSpec, _, allyTeamID = GetPlayerInfo(playerID, false)
 			if targetSpec or allyTeamID ~= myAllyTeamID then
 				return
@@ -202,7 +202,7 @@ else
 		local x1b1, x1b2, z1b1, z1b2 = strByte(payload, 1, MOUSE_POS_BYTES)
 		local x1 = x1b1 + x1b2 * 256
 		local z1 = z1b1 + z1b2 * 256
-		if spec then
+		if Spring.CanSpectateAllTeams() then
 			LuaUI.MouseCursorEvent(playerID, x1, z1, x1, z1, false)
 		else
 			local _, _, targetSpec, _, allyTeamID = GetPlayerInfo(playerID, false)

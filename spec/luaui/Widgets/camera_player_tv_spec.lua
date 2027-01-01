@@ -151,10 +151,16 @@ describe("Player-TV", function()
 				GetViewGeometry = function()
 					return 1920, 1080
 				end,
+				CanSpectateAllTeams = function()
+					return state.spec and not state.restricted
+				end,
 				GetSpectatingState = function()
 					return state.spec, state.spec
 				end,
-				GetPlayerList = nilOr(playerIDs),
+				GetMyAllyTeamID = nilOr(0),
+				GetPlayerList = function()
+					return { unpack(playerIDs) }
+				end,
 				GetTeamList = nilOr(teamIDs),
 				GetTeamInfo = function(teamID)
 					return teamID, teamID, false, teamID == players
@@ -171,7 +177,7 @@ describe("Player-TV", function()
 						true,
 						false,
 						playerID,
-						0,
+						state.restricted and playerID % 2 or 0,
 						0,
 						0,
 						"",
@@ -250,6 +256,16 @@ describe("Player-TV", function()
 				assert.are.equal(1, #tracked, players .. " players, random " .. random)
 				assert.is_true(tracked[1] < players)
 			end
+		end
+	end)
+
+	it("only follows allies when spectator vision is restricted", function()
+		for _, random in ipairs({ 0, 0.5, 0.999 }) do
+			load(4, { restricted = true, random = random })
+			frame()
+			clickTvButton()
+			assert.are.equal(1, #tracked)
+			assert.is_true(tracked[1] == 0 or tracked[1] == 2)
 		end
 	end)
 

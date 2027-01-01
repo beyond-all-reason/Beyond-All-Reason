@@ -111,6 +111,9 @@ describe("Player list", function()
 				GetViewGeometry = function()
 					return 1920, 1080
 				end,
+				CanSpectateAllTeams = function()
+					return my.spec
+				end,
 				GetSpectatingState = function()
 					return my.spec, my.spec, my.spec
 				end,
