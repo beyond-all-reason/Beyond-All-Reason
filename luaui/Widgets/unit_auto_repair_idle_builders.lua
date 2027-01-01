@@ -150,6 +150,14 @@ local function isUnitAlive(unitID)
 	return spValidUnitID(unitID) and not spGetUnitIsDead(unitID)
 end
 
+local function isDamaged(unitID)
+	if not cachedUnitDefs[spGetUnitDefID(unitID)].repairable or spGetUnitIsBeingBuilt(unitID) then
+		return false
+	end
+	local health, maxHealth = spGetUnitHealth(unitID)
+	return health ~= nil and maxHealth ~= nil and health < maxHealth
+end
+
 local function getLeashRadius(unitID)
 	local unitDefID = spGetUnitDefID(unitID)
 	local buildDist = builderBuildDist[unitDefID] or 0
@@ -242,13 +250,7 @@ local function removeTarget(unitID)
 end
 
 local function hasActiveReclaimers(targetID)
-	for _, tid in pairs(activeReclaimers) do
-		if tid == targetID then
-			return true
-		end
-	end
-
-	return false
+	return table.contains(activeReclaimers, targetID)
 end
 
 local function onReclaimerStopped(reclaimerID)
@@ -593,6 +595,7 @@ function widget:GameFrame(frame)
 	end
 
 	-- Assign idle builders to repair targets
+	local needsRepair = {} -- [unitID] = boolean, shared by the builders of this pass
 	for builderID, homePos in pairs(idleBuilders) do
 		local cloakState = spGetUnitRulesParam(builderID, "wantcloak")
 		local wantsCloak = (cloakState and cloakState == 1)
@@ -617,26 +620,22 @@ function widget:GameFrame(frame)
 			local bestDistSq = math.huge
 
 			for _, candidateID in ipairs(nearbyUnits) do
-				local candidateDefID = spGetUnitDefID(candidateID)
-				if
-					candidateID ~= builderID
-					and cachedUnitDefs[candidateDefID].repairable
-					and not reclaimBlacklist[candidateID]
-					and not spGetUnitIsBeingBuilt(candidateID)
-				then
-					local health, maxHealth = spGetUnitHealth(candidateID)
-					if health and maxHealth and health < maxHealth then
-						local tx, _, tz = spGetUnitPosition(candidateID)
-						local dx, dz = tx - homePos.homeX, tz - homePos.homeZ
-						local distSq = dx * dx + dz * dz
-						local effectiveLeash = leash + cachedUnitDefs[candidateDefID].radius
-						if
-							distSq < bestDistSq
-							and not willExitLeash(candidateID, homePos.homeX, homePos.homeZ, effectiveLeash)
-						then
-							bestDistSq = distSq
-							bestTarget = candidateID
-						end
+				local damaged = needsRepair[candidateID]
+				if damaged == nil then
+					damaged = isDamaged(candidateID)
+					needsRepair[candidateID] = damaged
+				end
+				if damaged and candidateID ~= builderID and not reclaimBlacklist[candidateID] then
+					local tx, _, tz = spGetUnitPosition(candidateID)
+					local dx, dz = tx - homePos.homeX, tz - homePos.homeZ
+					local distSq = dx * dx + dz * dz
+					local effectiveLeash = leash + cachedUnitDefs[spGetUnitDefID(candidateID)].radius
+					if
+						distSq < bestDistSq
+						and not willExitLeash(candidateID, homePos.homeX, homePos.homeZ, effectiveLeash)
+					then
+						bestDistSq = distSq
+						bestTarget = candidateID
 					end
 				end
 			end

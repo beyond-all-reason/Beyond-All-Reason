@@ -1,4 +1,4 @@
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 -- The mission gives the player a wind generator, which UnitReceived sees only when asked to see
@@ -8,27 +8,32 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnSceneCountdown', 'giveAndCaptureCountdown' },
+	},
+
 	spawnScene = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScene',
 		},
 		actions = { 'spawnGift', 'spawnSpoils', 'spawnPrize', 'spawnDecoy' },
 	},
 
 	-- Split off the spawn, since an order does not take on the frame its target unit is spawned.
 	giveAndCapture = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'giveAndCapture',
 		},
 		actions = { 'transferGift', 'transferSpoils', 'orderDecoyCapture' },
 	},
 
 	giftReceived = {
-		type = triggerTypes.UnitReceived,
+		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitName = 'gift',
+			includeUnit = { unitName = 'gift' },
 			oldTeamName = 'enemy',
 			newTeamName = 'player',
 			ignoreMissionActions = false,
@@ -38,27 +43,27 @@ local triggers = {
 
 	-- Never fires: mission transfers are ignored unless asked for.
 	giftReceivedByDefault = {
-		type = triggerTypes.UnitReceived,
+		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitName = 'gift',
+			includeUnit = { unitName = 'gift' },
 		},
 		actions = { 'messageGiftReceivedByDefault' },
 	},
 
 	-- Never fires: a mission gift is not a capture, however it passes the sharing rules.
 	giftCaptured = {
-		type = triggerTypes.UnitCaptured,
+		type = conditionTypes.UnitCaptured,
 		parameters = {
-			unitName = 'gift',
+			includeUnit = { unitName = 'gift' },
 			ignoreMissionActions = false,
 		},
 		actions = { 'messageGiftCaptured' },
 	},
 
 	spoilsCaptured = {
-		type = triggerTypes.UnitCaptured,
+		type = conditionTypes.UnitCaptured,
 		parameters = {
-			unitName = 'spoils',
+			includeUnit = { unitName = 'spoils' },
 			ignoreMissionActions = false,
 		},
 		actions = { 'messageSpoilsCaptured' },
@@ -66,36 +71,36 @@ local triggers = {
 
 	-- Never fires: a mission capture is not a gift.
 	spoilsReceived = {
-		type = triggerTypes.UnitReceived,
+		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitName = 'spoils',
+			includeUnit = { unitName = 'spoils' },
 			ignoreMissionActions = false,
 		},
 		actions = { 'messageSpoilsReceived' },
 	},
 
 	prizeCaptured = {
-		type = triggerTypes.UnitCaptured,
+		type = conditionTypes.UnitCaptured,
 		parameters = {
-			unitName = 'prize',
+			includeUnit = { unitName = 'prize' },
 		},
 		actions = { 'messagePrizeCaptured' },
 	},
 
 	-- Never fires: captures belong to UnitCaptured.
 	prizeReceived = {
-		type = triggerTypes.UnitReceived,
+		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitName = 'prize',
+			includeUnit = { unitName = 'prize' },
 		},
 		actions = { 'messagePrizeReceived' },
 	},
 
 	-- Fires for a wind generator shared by a player, which nothing in this mission does on its own.
 	windShared = {
-		type = triggerTypes.UnitReceived,
+		type = conditionTypes.UnitReceived,
 		parameters = {
-			unitDefName = 'armwin',
+			includeUnit = { unitDefName = 'armwin' },
 			newTeamName = 'player',
 		},
 		actions = { 'messageWindShared' },
@@ -104,6 +109,16 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnSceneCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScene', seconds = 1, displayed = false },
+	},
+
+	giveAndCaptureCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'giveAndCapture', seconds = 3, displayed = false },
+	},
 
 	spawnGift = {
 		type = actionTypes.SpawnUnits,

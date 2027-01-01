@@ -108,11 +108,8 @@ local GL_POINTS = GL.POINTS
 
 local ignoreTeams = {}
 for _, teamID in ipairs(Spring.GetTeamList()) do
-	if select(4, Spring.GetTeamInfo(teamID, false)) then -- is AI?
-		local luaAI = Spring.GetTeamLuaAI(teamID)
-		if luaAI and luaAI ~= "" and (string.find(luaAI, "Scavengers") or string.find(luaAI, "Raptors")) then
-			ignoreTeams[teamID] = true
-		end
+	if BAR.Utilities.IsPvETeam(teamID) then
+		ignoreTeams[teamID] = true
 	end
 end
 local hasIgnoredTeams = next(ignoreTeams) ~= nil

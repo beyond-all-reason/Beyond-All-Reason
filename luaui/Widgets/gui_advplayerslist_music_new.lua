@@ -1056,13 +1056,13 @@ function widget:Initialize()
 		Spring.PlaySoundStream(currentTrack, 1)
 		playing = true
 		spSetConfigInt("music", (playing and 1 or 0))
-		local playedTime, totalTime = Spring.GetSoundStreamTime()
+		-- drop the times and fade of the previous track, or this one would be faded out and replaced
+		playedTime, totalTime = Spring.GetSoundStreamTime()
 		interruptionTime = totalTime + 2
-		if fadeDirection then
-			setMusicVolume(fadeLevel)
-		else
-			setMusicVolume(100)
-		end
+		fadeDirection = nil
+		fadeOutSkipTrack = false
+		fadeLevel = 100
+		setMusicVolume(fadeLevel)
 		updateDrawing = true
 	end
 	WG.music.RefreshSettings = function()
@@ -1113,6 +1113,7 @@ end
 
 function widget:ViewResize(newX, newY)
 	vsx, vsy = spGetViewGeometry()
+	ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 
 	font = WG.fonts.getFont()
 
@@ -1299,7 +1300,8 @@ function widget:Update(dt)
 	prevPlayedTime = playedTime
 
 	if playing and (paused or frame < 1) then
-		if totalTime == 0 then
+		-- (an empty playlist never starts a stream: don't retry it every frame)
+		if totalTime == 0 and spDiffTimers(spGetTimer(), lastTrackAttemptTime) > 2.0 then
 			playInterlude = false
 			PlayNewTrack(true)
 		end
@@ -1312,6 +1314,17 @@ function widget:Update(dt)
 		nextMusicSwitchCheckFrame = frame + 15
 		if spGetConfigInt(currentTrackSwitchKey, 1) == 0 then
 			PlayNewTrack()
+		end
+	end
+end
+
+-- the master volume set elsewhere (the options, the volume keys); not what "mute when offscreen" turns it down to
+function widget:SettingChanged(key, value)
+	if key == "snd_volmaster" and volume ~= value then
+		local options = WG.options
+		if not (options and options.masterVolumeMuted and options.masterVolumeMuted()) then
+			volume = value
+			updateDrawing = true
 		end
 	end
 end
@@ -1330,11 +1343,6 @@ function widget:DrawScreen()
 		mouseover = false
 	else
 		if math_isInRect(mx, my, left, bottom, right, top) then
-			local curVolume = spGetConfigInt("snd_volmaster", 80)
-			if volume ~= curVolume then
-				volume = curVolume
-				updateDrawing = true
-			end
 			mouseover = true
 		end
 	end
@@ -1654,8 +1662,6 @@ function PlayNewTrack(paused)
 		if currentTrackListString == "defeat" then
 			currentTrack = currentTrackList[defeatTracksPlayCounter]
 		end
-	elseif #currentTrackList == 0 then
-		return
 	end
 
 	if currentTrack then

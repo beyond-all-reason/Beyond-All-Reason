@@ -93,4 +93,17 @@ function unitBlocking.getBuilderBlockedUnitDefs(teamID)
 	return blockedUnits
 end
 
+--- Whether a team may not build a unit right now, checked without reading every rules param of the team.
+---@param teamID TeamID
+---@param unitDefID UnitDefID
+---@param builderUnitDefID UnitDefID? Also check blocks for this builder type.
+---@return boolean blocked
+function unitBlocking.isUnitBlocked(teamID, unitDefID, builderUnitDefID)
+	if Spring.GetTeamRulesParam(teamID, "unitdef_blocked_" .. unitDefID) then
+		return true
+	end
+	return builderUnitDefID ~= nil
+		and Spring.GetTeamRulesParam(teamID, "builder_blocked_" .. builderUnitDefID .. "_" .. unitDefID) ~= nil
+end
+
 return unitBlocking

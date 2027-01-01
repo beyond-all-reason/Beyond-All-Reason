@@ -1,0 +1,21 @@
+services:
+  unit-tests:
+    # The Lux that CI installs is an x86-64 build.
+    platform: linux/amd64
+    # Builds again when something changed, for example the engine version after a git pull.
+    pull_policy: build
+    build:
+      context: .
+      additional_contexts:
+        github: ../../.github
+    # Passes Ctrl+C on to the tests.
+    init: true
+    # .busted reads these.
+    environment:
+      - SPEC_ORDER
+      - SPEC_SKIP
+    volumes:
+      - ../..:/checkout:ro,z
+    # The user is not root, and Lux runs programs that it installs in the copy.
+    tmpfs:
+      - /copy:mode=1777,exec

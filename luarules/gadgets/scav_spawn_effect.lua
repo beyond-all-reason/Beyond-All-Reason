@@ -13,42 +13,29 @@ function gadget:GetInfo()
 end
 
 if gadgetHandler:IsSyncedCode() then -- Synced
-	local function getUnitSize(unitDefID)
-		if UnitDefs[unitDefID] then
-			local size = math.ceil((UnitDefs[unitDefID].xsize / 2 + UnitDefs[unitDefID].zsize / 2) / 2)
-			if size > 4.5 then
-				return "huge"
-			elseif size > 3.5 then
-				return "large"
-			elseif size > 2.5 then
-				return "medium"
-			elseif size > 1.5 then
-				return "small"
-			else
-				return "tiny"
-			end
+	local function getEffect(def)
+		local size = math.ceil((def.xsize / 2 + def.zsize / 2) / 2)
+		if size > 4.5 then
+			return "scav-spawnexplo-huge"
+		elseif size > 3.5 then
+			return "scav-spawnexplo-large"
+		elseif size > 2.5 then
+			return "scav-spawnexplo-medium"
+		elseif size > 1.5 then
+			return "scav-spawnexplo-small"
 		else
-			return "small"
+			return "scav-spawnexplo-tiny"
 		end
 	end
 
-	local function getFeatureSize(featureDefID)
-		if FeatureDefs[featureDefID] then
-			local size = math.ceil((FeatureDefs[featureDefID].xsize / 2 + FeatureDefs[featureDefID].zsize / 2) / 2)
-			if size > 4.5 then
-				return "huge"
-			elseif size > 3.5 then
-				return "large"
-			elseif size > 2.5 then
-				return "medium"
-			elseif size > 1.5 then
-				return "small"
-			else
-				return "tiny"
-			end
-		else
-			return "small"
-		end
+	local effectWithoutDef = "scav-spawnexplo-small"
+	local unitEffects = {}
+	for unitDefID, unitDef in pairs(UnitDefs) do
+		unitEffects[unitDefID] = getEffect(unitDef)
+	end
+	local featureEffects = {}
+	for featureDefID, featureDef in pairs(FeatureDefs) do
+		featureEffects[featureDefID] = getEffect(featureDef)
 	end
 
 	---Plays the scavenger spawn explosion at a unit, sized from its unit definition.
@@ -56,8 +43,7 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 	function ScavengersSpawnEffectUnitID(unitID)
 		local posx, posy, posz = Spring.GetUnitPosition(unitID)
 		local unitDefID = Spring.GetUnitDefID(unitID)
-		local size = getUnitSize(unitDefID)
-		Spring.SpawnCEG("scav-spawnexplo-" .. size, posx, posy, posz, 0, 0, 0)
+		Spring.SpawnCEG(unitEffects[unitDefID] or effectWithoutDef, posx, posy, posz, 0, 0, 0)
 	end
 	GG.ScavengersSpawnEffectUnitID = ScavengersSpawnEffectUnitID
 
@@ -67,8 +53,7 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 	---@param posy number
 	---@param posz number
 	function ScavengersSpawnEffectUnitDefID(unitDefID, posx, posy, posz)
-		local size = getUnitSize(unitDefID)
-		Spring.SpawnCEG("scav-spawnexplo-" .. size, posx, posy, posz, 0, 0, 0)
+		Spring.SpawnCEG(unitEffects[unitDefID] or effectWithoutDef, posx, posy, posz, 0, 0, 0)
 	end
 	GG.ScavengersSpawnEffectUnitDefID = ScavengersSpawnEffectUnitDefID
 
@@ -77,8 +62,7 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 	function ScavengersSpawnEffectFeatureID(featureID)
 		local posx, posy, posz = Spring.GetFeaturePosition(featureID)
 		local featureDefID = Spring.GetFeatureDefID(featureID)
-		local size = getFeatureSize(featureDefID)
-		Spring.SpawnCEG("scav-spawnexplo-" .. size, posx, posy, posz, 0, 0, 0)
+		Spring.SpawnCEG(featureEffects[featureDefID] or effectWithoutDef, posx, posy, posz, 0, 0, 0)
 	end
 	GG.ScavengersSpawnEffectFeatureID = ScavengersSpawnEffectFeatureID
 
@@ -88,8 +72,7 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 	---@param posy number
 	---@param posz number
 	function ScavengersSpawnEffectFeatureDefID(featureDefID, posx, posy, posz)
-		local size = getFeatureSize(featureDefID)
-		Spring.SpawnCEG("scav-spawnexplo-" .. size, posx, posy, posz, 0, 0, 0)
+		Spring.SpawnCEG(featureEffects[featureDefID] or effectWithoutDef, posx, posy, posz, 0, 0, 0)
 	end
 	GG.ScavengersSpawnEffectFeatureDefID = ScavengersSpawnEffectFeatureDefID
 end

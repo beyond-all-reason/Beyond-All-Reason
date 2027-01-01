@@ -93,7 +93,8 @@ local smokeTexture = "bitmaps/projectiletextures/smoke-beh-anim.tga"
 
 -- General (MAX_PARTICLES read from configint so the options widget can expose a slider)
 local minFireSmokeParticles = 10000 -- before MaxParticles is added
-local MAX_PARTICLES = ((spGetConfigInt("MaxParticles", 10000) - 7000) * 2) + minFireSmokeParticles -- NOTE: actual calc is in func updateMaxParticles
+-- MaxParticles went up by half for the engine's cheaper CEG particles; the / 1.5 keeps this effect's budget as it was.
+local MAX_PARTICLES = ((mathFloor(spGetConfigInt("MaxParticles", 15000) / 1.5) - 7000) * 2) + minFireSmokeParticles -- NOTE: actual calc is in func updateMaxParticles
 
 local VBO_CAPACITY = MAX_PARTICLES -- fixed at init; VBO cannot be resized
 local PARTICLE_SIZE_MIN = 1
@@ -425,6 +426,8 @@ local fsSrc = [[
 
 uniform sampler2D fireTex;
 uniform sampler2D smokeTex;
+uniform vec4 fireRect;
+uniform vec4 smokeRect;
 
 in DataVS {
 	vec2 texCoords;
@@ -442,11 +445,15 @@ void main(void)
 
 	vec4 texSample;
 	if (isFireParticle > 0.5) {
+		// fire (8 cols x 12 rows; each 16-frame variant spans 2 consecutive rows)
+		float fireFrame = clamp(floor(animFrame + 0.5), 0.0, 15.0);
+		float fireCol = mod(fireFrame, 8.0);
+		float fireRow = clamp(floor(rowVariant + 0.5), 0.0, 5.0) * 2.0 + floor(fireFrame * 0.125);
 		vec2 atlasUV = vec2(
-			(animFrame + texCoords.x) * 0.0625,
-			(clamp(rowVariant, 0.0, 5.0) + texCoords.y) * 0.16667
+			(fireCol + texCoords.x) * 0.125,
+			(fireRow + texCoords.y) * (1.0 / 12.0)
 		);
-		texSample = texture(fireTex, atlasUV);
+		texSample = texture(fireTex, fireRect.xy + atlasUV * fireRect.zw);
 
 		vec3 color = particleColor.rgb * texSample.rgb;
 		float coreBright3 = texSample.r * texSample.r * texSample.r;
@@ -461,7 +468,7 @@ void main(void)
 			(animFrame + texCoords.x) * 0.125,
 			(clamp(rowVariant, 0.0, 7.0) + texCoords.y) * 0.125
 		);
-		texSample = texture(smokeTex, atlasUV);
+		texSample = texture(smokeTex, smokeRect.xy + atlasUV * smokeRect.zw);
 
 		vec3 color = particleColor.rgb * texSample.rgb;
 		float a = texSample.a * particleColor.a;
@@ -480,27 +487,28 @@ void main(void)
 local particleVBO = nil
 local particleShader = nil
 
--- Particle removal queue: [deathFrame] = {slot, ...} (1-based ring slots)
-local particleRemoveQueue = {}
+-- [deathFrame] = live particles expiring that frame
+local deathTally = {}
 
 --------------------------------------------------------------------------------
 -- Ring slot allocator
 --
 -- Particles are written straight into the VBO mirror at the next ring slot whose
 -- previous occupant has expired; the vertex shader already hides expired
--- particles, so a death only clears the slot's death frame. Consecutive slots
+-- particles, so a death only lowers the live count. Consecutive slots
 -- written since the last flush form one upload run.
 --------------------------------------------------------------------------------
 local RING_MAX_SKIPS = 64 -- alive slots skipped per spawn before giving up
 local ring = {
 	minWindow = 4096, -- smallest ring window (slots in rotation, also the draw count)
-	data = nil, -- particleVBO.instanceData, 16 floats per slot
+	chunkSlots = 1024, -- slots per mirror table; growing or collecting one big table stalls a frame
+	data = nil, -- [first slot of chunk] = mirror of that chunk, 16 floats per slot, made on first use
 	capacity = 0,
 	window = 0, -- slots in rotation; grows with load so the draw count follows the live count
 	shrinkWait = 0, -- frames the window has been oversized
 	drops = 0, -- spawns given up this frame (skip limit hit)
 	head = 0, -- next slot to try (0-based)
-	death = nil, -- [slot + 1] = death frame of the occupant, 0 when never used
+	death = nil, -- [slot + 1] = death frame of the last occupant, 0 when never used
 	live = 0, -- particles whose death frame has not been processed yet
 	runStart = -1, -- first slot of the pending upload run, -1 when empty
 	runEnd = -2, -- last slot of the pending upload run
@@ -511,7 +519,6 @@ local ring = {
 --
 -- High-allocation-rate code paths in this gadget:
 --   * trackedPieceProjectiles[proID] = { ... }    -- per new piece projectile
---   * particleRemoveQueue[deathFrame] = {}        -- per unique death frame
 --   * tracked.offscreenBuffer = {}                -- per piece going off-screen
 --
 -- With many unit deaths (e.g. 80+ flamethrowers shredding everything), the
@@ -522,8 +529,6 @@ local ring = {
 local pools = {
 	tracker = {},
 	trackerN = 0,
-	queue = {},
-	queueN = 0,
 	buffer = {},
 	bufferN = 0,
 }
@@ -562,27 +567,6 @@ function pools.releaseTracker(t)
 	local n = pools.trackerN + 1
 	pools.trackerN = n
 	pools.tracker[n] = t
-end
-
-function pools.acquireQueue()
-	local n = pools.queueN
-	if n > 0 then
-		local q = pools.queue[n]
-		pools.queue[n] = nil
-		pools.queueN = n - 1
-		return q
-	end
-	return {}
-end
-
-function pools.releaseQueue(q)
-	-- Truncate without holding references to the popped particleIDs.
-	for i = 1, #q do
-		q[i] = nil
-	end
-	local n = pools.queueN + 1
-	pools.queueN = n
-	pools.queue[n] = q
 end
 
 function pools.acquireBuffer()
@@ -718,7 +702,7 @@ local function updateMaxParticles(gameFrame)
 		return
 	end -- re-read configint every ~3 seconds
 	visibilityState.nextMaxParticlesFrame = gameFrame + 90
-	local newMax = ((spGetConfigInt("MaxParticles", 10000) - 7000) * 2) + minFireSmokeParticles
+	local newMax = ((mathFloor(spGetConfigInt("MaxParticles", 15000) / 1.5) - 7000) * 2) + minFireSmokeParticles
 
 	if newMax == MAX_PARTICLES then
 		return
@@ -776,9 +760,21 @@ local function flushParticleUploads()
 	if s < 0 then
 		return
 	end
-	particleVBO.instanceVBO:Upload(ring.data, nil, s, s * 16 + 1, (ring.runEnd + 1) * 16)
+	local first = s % ring.chunkSlots
+	local base = s - first
+	particleVBO.instanceVBO:Upload(ring.data[base], nil, s, first * 16 + 1, (ring.runEnd - base + 1) * 16)
 	ring.runStart = -1
 	ring.runEnd = -2
+end
+
+-- Frees the mirror chunks past the window; the ring refills them in ascending order when it grows again
+function ring.dropChunks(window)
+	flushParticleUploads()
+	for base in pairs(ring.data) do
+		if base >= window then
+			ring.data[base] = nil
+		end
+	end
 end
 
 local function spawnParticle(px, py, pz, vx, vy, vz, size, cmapVariant, lifetime, alphaMult, tintBrightness, birthFrame)
@@ -815,23 +811,34 @@ local function spawnParticle(px, py, pz, vx, vy, vz, size, cmapVariant, lifetime
 	end
 	ring.head = (slot + 1 < window) and slot + 1 or 0
 	death[slot + 1] = deathFrame
-	-- The occupant expired but its removal queue has not run yet: uncount it now,
-	-- the queued entry no longer matches this slot's death frame.
-	ring.live = ring.live + (oldDeath > lastRemovedFrame and 0 or 1)
+	deathTally[deathFrame] = (deathTally[deathFrame] or 0) + 1
+	if oldDeath > lastRemovedFrame then
+		-- the occupant expired but is still counted: it hands its count to this particle
+		deathTally[oldDeath] = deathTally[oldDeath] - 1
+	else
+		ring.live = ring.live + 1
+	end
 	if slot >= particleVBO.usedElements then
 		particleVBO.usedElements = slot + 1
 	end
 
-	-- Extend the run across small gaps of skipped slots (their mirror data is unchanged)
+	local o = slot % ring.chunkSlots
+	local base = slot - o
+
+	-- Extend the run across small gaps of skipped slots (their mirror data is unchanged), within one chunk
 	local gap = slot - ring.runEnd
-	if ring.runStart < 0 or gap < 1 or gap > RING_MAX_SKIPS then
+	if ring.runStart < base or gap < 1 or gap > RING_MAX_SKIPS then
 		flushParticleUploads()
 		ring.runStart = slot
 	end
 	ring.runEnd = slot
 
-	local d = ring.data
-	local o = slot * 16
+	local d = ring.data[base]
+	if not d then
+		d = {}
+		ring.data[base] = d
+	end
+	o = o * 16
 	local tb = tintBrightness or 1.0
 	d[o + 1] = px
 	d[o + 2] = py
@@ -849,13 +856,6 @@ local function spawnParticle(px, py, pz, vx, vy, vz, size, cmapVariant, lifetime
 	d[o + 14] = tb
 	d[o + 15] = tb
 	d[o + 16] = alphaMult
-
-	local queue = particleRemoveQueue[deathFrame]
-	if not queue then
-		queue = pools.acquireQueue()
-		particleRemoveQueue[deathFrame] = queue
-	end
-	queue[#queue + 1] = slot + 1
 end
 
 --------------------------------------------------------------------------------
@@ -889,6 +889,12 @@ local shaderSourceCache = {
 }
 
 local function initGL4()
+	local fireRect, smokeRect
+	local getExplosionsAtlasTexture = require("luarules/gadgets/include/textures").GetExplosionsAtlasTexture
+	fireTexture, fireRect = getExplosionsAtlasTexture(fireTexture)
+	smokeTexture, smokeRect = getExplosionsAtlasTexture(smokeTexture)
+	shaderSourceCache.uniformFloat = { fireRect = fireRect, smokeRect = smokeRect }
+
 	-- load the textures now: the first draw's lazy load stalled that frame (BARFlame02.tga ~70 ms)
 	gl.DeleteList(gl.CreateList(function()
 		glTexture(0, fireTexture)
@@ -917,7 +923,9 @@ local function initGL4()
 		return false
 	end
 
-	ring.data = particleVBO.instanceData
+	-- The ring keeps its own mirror, sized to its window
+	particleVBO.instanceData = {}
+	ring.data = {}
 	ring.capacity = MAX_PARTICLES
 	ring.window = mathMin(MAX_PARTICLES, ring.minWindow)
 	ring.shrinkWait = 0
@@ -1005,23 +1013,15 @@ local function DrawParticles()
 	glDepthTest(false)
 end
 
--- Frees the slots of particles that expired since the last call. A slot whose death
--- frame no longer matches was already reused (and uncounted) by spawnParticle.
+-- Uncounts the particles that expired since the last call; their slots are reusable
+-- as soon as the death frame has passed.
 local function removeExpiredParticles(gameFrame)
-	local death = ring.death
 	local live = ring.live
 	for f = lastRemovedFrame + 1, gameFrame do
-		local queue = particleRemoveQueue[f]
-		if queue then
-			for i = 1, #queue do
-				local s = queue[i]
-				if death[s] == f then
-					death[s] = 0
-					live = live - 1
-				end
-			end
-			particleRemoveQueue[f] = nil
-			pools.releaseQueue(queue)
+		local expired = deathTally[f]
+		if expired then
+			live = live - expired
+			deathTally[f] = nil
 		end
 	end
 	ring.live = live
@@ -1033,7 +1033,18 @@ end
 function ring.updateWindow()
 	local window = ring.window
 	local live = ring.live
-	if (live * 2 > window or ring.drops > 0) and window < ring.capacity then
+	if live == 0 then
+		-- nothing alive: restart at slot 0 so idle frames draw nothing and the draw count regrows from there
+		ring.window = mathMin(ring.capacity, ring.minWindow)
+		ring.shrinkWait = 0
+		ring.head = 0
+		ring.runStart = -1
+		ring.runEnd = -2
+		particleVBO.usedElements = 0
+		if window > ring.window then
+			ring.dropChunks(ring.window)
+		end
+	elseif (live * 2 > window or ring.drops > 0) and window < ring.capacity then
 		ring.window = mathMin(ring.capacity, window * 2)
 		ring.shrinkWait = 0
 	elseif live * 8 < window and window > ring.minWindow then
@@ -1041,7 +1052,8 @@ function ring.updateWindow()
 		ring.shrinkWait = wait
 		if wait >= 300 then
 			ring.shrinkWait = 0
-			local half = window / 2
+			-- whole slots only: the capacity is not a power of two, so a capped window can be odd
+			local half = mathMax(ring.minWindow, mathFloor(window / 2))
 			local death = ring.death
 			local frame = cachedGameFrame
 			for i = half + 1, window do
@@ -1056,6 +1068,7 @@ function ring.updateWindow()
 			if particleVBO.usedElements > half then
 				particleVBO.usedElements = half
 			end
+			ring.dropChunks(half)
 		end
 	else
 		ring.shrinkWait = 0
@@ -1332,6 +1345,16 @@ local function spawnPieceTrailParticles(tracked, proID, gameFrame)
 		return
 	end
 
+	-- No trails outside the map: forget the piece, it counts as new if it flies back in
+	if px < 0 or px > mapSizeX or pz < 0 or pz > mapSizeZ then
+		if tracked.offscreenBuffer then
+			releasePieceBuffer(proID, tracked)
+		end
+		trackedPieceProjectiles[proID] = nil
+		pools.releaseTracker(tracked)
+		return
+	end
+
 	local aboveGround = py > PIECE_GROUND_SKIP_HEIGHT
 	if not aboveGround then
 		local groundY = spGetGroundHeight(px, pz) or 0
@@ -1515,15 +1538,16 @@ local function updatePieceProjectiles(gameFrame, phase, phaseCount)
 			local proID = projectiles[i]
 			local tracked = trackedPieceProjectiles[proID]
 			if not tracked then
-				local ownerID = spGetProjectileOwnerID(proID)
+				local px, _, pz = spGetProjectilePosition(proID)
+				local onMap = px and px >= 0 and px <= mapSizeX and pz >= 0 and pz <= mapSizeZ
+				local ownerID = onMap and spGetProjectileOwnerID(proID)
 				if ownerID and excludedDeathUnits[ownerID] then
 					local t = pools.acquireTracker()
 					t.gen = gen
 					t.excluded = true
 					trackedPieceProjectiles[proID] = t
 				else
-					local px = spGetProjectilePosition(proID)
-					if px then
+					if onMap then
 						local pieceRadius = ownerRadius or 10
 						local sizeScale = mathMax(
 							PIECE_SIZE_SCALE_MIN,
@@ -2038,9 +2062,8 @@ function gadget:Initialize()
 	cachedGameFrame = Spring.GetGameFrame()
 	lastRemovedFrame = cachedGameFrame
 
-	-- Subscribe to the shared projectile dispatcher (map-wide piece scan,
-	-- no defID filter -- we track every piece projectile, same as the
-	-- original engine call).
+	-- Subscribe to the shared projectile dispatcher (piece scan, no defID
+	-- filter -- the list includes pieces outside the map).
 	local PS = GG.ProjectileScan
 	if PS then
 		dispatchHandle = PS.Subscribe("fire_smoke_pieces", nil, PS.SCAN_MAP_PIECES)

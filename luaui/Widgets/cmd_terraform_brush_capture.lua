@@ -134,9 +134,7 @@ local function base64(data)
 	return s
 end
 
-local function xmlEscape(s)
-	return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"))
-end
+local xmlEscape = string.escapeXml
 
 --------------------------------------------------------------------------------
 -- Shaders
@@ -1575,7 +1573,7 @@ local function phaseSvg(j)
 					-- tilt a portrait; plan-view sprites carry the real heading.
 					local rot = nil
 					if settings.unitStyle ~= "portrait" then
-						rot = 180 + (u.rot or 0) * 360 / 65536
+						rot = 180 - (u.rot or 0) * 360 / 65536
 					end
 					local label = format("%s - %s", u.def.humanName or u.def.name, u.def.name)
 					out[#out + 1] = svgImage(label, cx - w * 0.5, cy - w * 0.5, w, w, rot, uri)
@@ -1613,7 +1611,7 @@ local function phaseSvg(j)
 					cy - w * 0.5,
 					w,
 					w,
-					180 + (f.rot or 0) * 360 / 65536,
+					180 - (f.rot or 0) * 360 / 65536,
 					uri
 				)
 			end

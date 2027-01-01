@@ -35,6 +35,7 @@ local sp = {
 	GetTeamUnitDefCount = Spring.GetTeamUnitDefCount,
 	GetSpectatingState = Spring.GetSpectatingState,
 	GetTeamResources = Spring.GetTeamResources,
+	GetTeamRealResources = BAR.Utilities.GetTeamRealResources,
 	GetMyTeamID = Spring.GetLocalTeamID,
 	GetMouseState = Spring.GetMouseState,
 	GetWind = Spring.GetWind,
@@ -72,7 +73,8 @@ local isSingle = false
 local gameFrame = sp.GetGameFrame()
 
 -- Resources
-local r = { metal = { sp.GetTeamResources(myTeamID, "metal") }, energy = { sp.GetTeamResources(myTeamID, "energy") } }
+local r =
+	{ metal = { sp.GetTeamRealResources(myTeamID, "metal") }, energy = { sp.GetTeamRealResources(myTeamID, "energy") } }
 local energyOverflowLevel, metalOverflowLevel
 local allyteamOverflowingMetal = false
 local allyteamOverflowingEnergy = false
@@ -249,6 +251,7 @@ local timers = {
 	guishaderCheckUpdateRate = 0.5,
 	nextSmoothUpdate = 0,
 	nextForcedBarsUpdate = 0,
+	conversionValueExpires = 0, ---@type number
 }
 
 local blinkDirection = true
@@ -272,6 +275,8 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = gl.GetViewSizes()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	height = orgHeight * (1 + (ui_scale - 1) / 1.7)
 	widgetScale = (vsy / height) * 0.0425 * ui_scale
 	xPos = mathFloor(vsx * cfg.relXpos)
 
@@ -589,6 +594,26 @@ local function showingQuitscreen()
 	return WG.topbar ~= nil and WG.topbar.showingQuit ~= nil and WG.topbar.showingQuit() ~= nil
 end
 
+-- Also cleans up the banner dlist and lastWarning so the next overflow
+-- always recreates the banner in sync with showingWarning being set.
+-- Without this, the old banner dlist persists, drawResBars shows it
+-- immediately when overflow restarts while showingWarning stays false
+-- for another 1.1s, leaving storage text visible under the banner.
+local function clearOverflowWarning(res)
+	if dlist.resbar[res][7] then
+		glDeleteList(dlist.resbar[res][7])
+	end
+	dlist.resbar[res][7] = nil
+	cache.lastWarning[res] = nil
+	if showingWarning[res] then
+		showingWarning[res] = false
+		updateRes[res][3] = true
+	end
+	cache.warningCleared[res] = false
+
+	showOverflowTooltip[res] = nil
+end
+
 local function updateResbarText(res, force)
 	if not showResourceBars then
 		return
@@ -835,24 +860,11 @@ local function updateResbarText(res, force)
 				end
 			end
 		else
-			-- Always clean up the banner dlist and lastWarning so the next overflow
-			-- always recreates the banner in sync with showingWarning being set.
-			-- Without this, the old banner dlist persists, drawResBars shows it
-			-- immediately when overflow restarts while showingWarning stays false
-			-- for another 1.1s, leaving storage text visible under the banner.
-			if dlist.resbar[res][7] then
-				glDeleteList(dlist.resbar[res][7])
-			end
-			dlist.resbar[res][7] = nil
-			cache.lastWarning[res] = nil
-			if showingWarning[res] then
-				showingWarning[res] = false
-				updateRes[res][3] = true
-			end
-			cache.warningCleared[res] = false
-
-			showOverflowTooltip[res] = nil
+			clearOverflowWarning(res)
 		end
+	elseif showOverflowTooltip[res] then
+		-- became a spectator while it was showing
+		clearOverflowWarning(res)
 	end
 end
 
@@ -1002,30 +1014,25 @@ local function updateResbar(res)
 		resbarDrawinfo[res].textIncome[1] = "\255\100\210\100" .. short(r[res][4])
 	end
 
-	dlist.resbar[res][1] = glCreateList(function()
-		glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-
-		-- Icon
-		glColor(1, 1, 1, 1)
+	-- The icon, drawn by drawUi and not in the list below: its texture is named by its size, and a texture
+	-- first named inside a list compile is not loaded (a white square after a resize or a scale change).
+	do
 		local iconPadding = mathFloor((area[4] - area[2]) / 7)
 		local iconSize = mathFloor(area[4] - area[2] - iconPadding - iconPadding)
 		local bgpaddingHalf = mathFloor((bgpadding * 0.5) + 0.5)
 		local texSize = mathFloor(iconSize * 2)
-
-		if res == "metal" then
-			glTexture(":lr" .. texSize .. "," .. texSize .. ":LuaUI/Images/metal.png")
-		else
-			glTexture(":lr" .. texSize .. "," .. texSize .. ":LuaUI/Images/energy.png")
-		end
-
 		local iconSkewShift = res == "metal" and skewSideInset or 0
-		glTexRect(
+		resbarDrawinfo[res].icon = {
+			":lr" .. texSize .. "," .. texSize .. ":LuaUI/Images/" .. res .. ".png",
 			area[1] + bgpaddingHalf + iconPadding + iconSkewShift,
 			area[2] + bgpaddingHalf + iconPadding,
 			area[1] + bgpaddingHalf + iconPadding + iconSkewShift + iconSize,
-			area[4] + bgpaddingHalf - iconPadding
-		)
-		glTexture(false)
+			area[4] + bgpaddingHalf - iconPadding,
+		}
+	end
+
+	dlist.resbar[res][1] = glCreateList(function()
+		glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
 		-- Bar background
 		local addedSize = mathFloor(((barArea[4] - barArea[2]) * 0.15) + 0.5)
@@ -1192,14 +1199,15 @@ local function updateResbar(res)
 			)
 		end
 
+		-- recorded without a share slider too, or Update sees a change every time
+		if res == "energy" then
+			energyOverflowLevel = r[res][6]
+		else
+			metalOverflowLevel = r[res][6]
+		end
+
 		-- Share slider
 		if not isSingle then
-			if res == "energy" then
-				energyOverflowLevel = r[res][6]
-			else
-				metalOverflowLevel = r[res][6]
-			end
-
 			local value = r[res][6]
 
 			if draggingShareIndicator and draggingShareIndicatorValue[res] then
@@ -1471,7 +1479,10 @@ end
 function init()
 	refreshUi = true
 
-	r = { metal = { sp.GetTeamResources(myTeamID, "metal") }, energy = { sp.GetTeamResources(myTeamID, "energy") } }
+	r = {
+		metal = { sp.GetTeamRealResources(myTeamID, "metal") },
+		energy = { sp.GetTeamRealResources(myTeamID, "energy") },
+	}
 	topbarArea =
 		{ mathFloor(xPos + (cfg.borderPadding * widgetScale)), mathFloor(vsy - (height * widgetScale)), vsx, vsy }
 
@@ -1772,6 +1783,25 @@ local function removeButtonFallbacks()
 	end
 end
 
+-- While playing: a dragged conversion level stands until the game reports it (or doesn't in time),
+-- after that the slider follows the team's own level.
+local function followConversionLevel()
+	if draggingConversionIndicator then
+		return
+	end
+	local level = sp.GetTeamRulesParam(myTeamID, "mmLevel")
+	if draggingConversionIndicatorValue then
+		local reported = level and math.abs(level * 100 - draggingConversionIndicatorValue) < 0.5
+		if not reported and now < timers.conversionValueExpires then
+			return
+		end
+		draggingConversionIndicatorValue = nil
+	elseif level == mmLevel then
+		return
+	end
+	updateResbar("energy")
+end
+
 function widget:Update(dt)
 	now = osClock()
 
@@ -1790,6 +1820,7 @@ function widget:Update(dt)
 		if spec and newMyTeamID ~= prevMyTeamID then
 			-- check if the team that we are spectating changed
 			myTeamID = newMyTeamID
+			draggingConversionIndicatorValue = nil
 			checkSelfStatus()
 			init()
 		end
@@ -1852,6 +1883,7 @@ function widget:Update(dt)
 				resbarHover = nil
 				updateResbar("metal")
 			end
+			followConversionLevel()
 		elseif spec then
 			local prevMyTeamID = myTeamID
 			local newMyTeamID = sp.GetMyTeamID()
@@ -1898,7 +1930,10 @@ function widget:Update(dt)
 	if now > timers.nextSlowUpdate then
 		timers.nextSlowUpdate = now + 0.25
 		local prevR = r
-		r = { metal = { sp.GetTeamResources(myTeamID, "metal") }, energy = { sp.GetTeamResources(myTeamID, "energy") } }
+		r = {
+			metal = { sp.GetTeamRealResources(myTeamID, "metal") },
+			energy = { sp.GetTeamRealResources(myTeamID, "energy") },
+		}
 		-- check if we need to smooth the resources
 		local metalDiff7 = r.metal[7] - prevR.metal[7]
 		local metalDiff8 = r.metal[8] - prevR.metal[8]
@@ -2268,8 +2303,20 @@ local function drawUiBackground()
 	end
 end
 
+local function drawResbarIcon(icon)
+	if icon then
+		glTexture(icon[1])
+		glTexRect(icon[2], icon[3], icon[4], icon[5])
+	end
+end
+
 local function drawUi()
 	if showResourceBars and dlist.resbar.energy and dlist.resbar.energy[1] then
+		glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+		glColor(1, 1, 1, 1)
+		drawResbarIcon(resbarDrawinfo.energy.icon)
+		drawResbarIcon(resbarDrawinfo.metal.icon)
+		glTexture(false)
 		glCallList(dlist.resbar.energy[1])
 		glCallList(dlist.resbar.metal[1])
 	end
@@ -2453,7 +2500,8 @@ function widget:DrawScreen()
 				gl.Texture(false)
 			end)
 			-- 'self' rather than 'widget': this function sits at the Lua 5.1 upvalue cap
-			WG.guishader.InsertDlist(uiBgList, "topbar_background", nil, self)
+			-- forced: the new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(uiBgList, "topbar_background", true, "Top Bar")
 		end
 	end
 
@@ -2599,6 +2647,7 @@ local function adjustSliders(x, y)
 		end
 		Spring.SendLuaRulesMsg(stringFormat(string.char(137) .. "%i", convValue))
 		draggingConversionIndicatorValue = convValue
+		timers.conversionValueExpires = now + 3
 		updateResbar("energy")
 	end
 end
@@ -2608,8 +2657,11 @@ function widget:MouseMove(x, y)
 end
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
 	if button == 1 then
-		if not spec then
+		if not spec and showResourceBars then
 			if not isSingle then
 				if
 					mathIsInRect(
@@ -2683,15 +2735,17 @@ function widget:PlayerChanged()
 	spec = sp.GetSpectatingState()
 	checkSelfStatus()
 	numTeamsInAllyTeam = #Spring.GetTeamList(myAllyTeamID)
+	isSingle = not spec and numTeamsInAllyTeam == 1
 	if displayComCounter then
 		countComs(true)
 	end
 	if spec then
 		resbarHover = nil
+		draggingConversionIndicatorValue = nil
 		if prevMyTeamID ~= myTeamID then
 			r = {
-				metal = { sp.GetTeamResources(myTeamID, "metal") },
-				energy = { sp.GetTeamResources(myTeamID, "energy") },
+				metal = { sp.GetTeamRealResources(myTeamID, "metal") },
+				energy = { sp.GetTeamRealResources(myTeamID, "energy") },
 			}
 			smoothedResources = r
 		end
@@ -2699,6 +2753,10 @@ function widget:PlayerChanged()
 
 	if not prevSpec and prevSpec ~= spec then
 		init()
+	elseif spec then
+		-- the sliders are the watched team's (GameFrame may have seen the switch to spectator first)
+		updateResbar("metal")
+		updateResbar("energy")
 	end
 end
 
@@ -2729,6 +2787,21 @@ function widget:LanguageChanged()
 	widget:ViewResize()
 end
 
+local function removeResbarTooltips()
+	if not WG.tooltip then
+		return
+	end
+	for _, res in ipairs(resourceNames) do
+		WG.tooltip.RemoveTooltip(res .. "_share_slider")
+		WG.tooltip.RemoveTooltip(res .. "_share_slider2")
+		WG.tooltip.RemoveTooltip(res .. "_metalmaker_slider")
+		WG.tooltip.RemoveTooltip(res .. "_pull")
+		WG.tooltip.RemoveTooltip(res .. "_income")
+		WG.tooltip.RemoveTooltip(res .. "_storage")
+		WG.tooltip.RemoveTooltip(res .. "_current")
+	end
+end
+
 function widget:Initialize()
 	gameFrame = sp.GetGameFrame()
 	Spring.SendCommands("resbar 0")
@@ -2747,12 +2820,9 @@ function widget:Initialize()
 	end
 
 	for _, teamID in ipairs(myAllyTeamList) do
-		if select(4, Spring.GetTeamInfo(teamID, false)) then -- is AI?
-			local luaAI = Spring.GetTeamLuaAI(teamID)
-			if luaAI and luaAI ~= "" and (string.find(luaAI, "Scavengers") or string.find(luaAI, "Raptors")) then
-				supressOverflowNotifs = true
-				break
-			end
+		if BAR.Utilities.IsPvETeam(teamID) then
+			supressOverflowNotifs = true
+			break
 		end
 	end
 
@@ -2774,6 +2844,7 @@ function widget:Initialize()
 
 	WG.topbar.updateTopBarEnergy = function(value)
 		draggingConversionIndicatorValue = value
+		timers.conversionValueExpires = now + 3
 		updateResbar("energy")
 	end
 
@@ -2796,6 +2867,7 @@ function widget:Initialize()
 			resbarHover = nil
 			draggingShareIndicator = nil
 			draggingConversionIndicator = nil
+			removeResbarTooltips()
 		end
 	end
 
@@ -2828,13 +2900,11 @@ function widget:Initialize()
 		widget:GameStart()
 	end
 
-	if
-		WG.resource_spot_finder
-		and WG.resource_spot_finder.metalSpotsList
-		and #WG.resource_spot_finder.metalSpotsList > 0
-		and #WG.resource_spot_finder.metalSpotsList <= 2
-	then -- probably speedmetal kind of map
-		isMetalmap = true
+	local finder = WG.resource_spot_finder
+	if finder then
+		local spots = finder.allMetalSpots -- false on a metal map
+		-- one or two spots: probably speedmetal kind of map
+		isMetalmap = finder.isMetalMap or (spots and #spots > 0 and #spots <= 2) or false
 	end
 end
 
@@ -2889,22 +2959,9 @@ function widget:Shutdown()
 	if WG.tooltip then
 		WG.tooltip.RemoveTooltip("coms")
 		WG.tooltip.RemoveTooltip("wind")
-		local res = "energy"
-		WG.tooltip.RemoveTooltip(res .. "_share_slider")
-		WG.tooltip.RemoveTooltip(res .. "_share_slider2")
-		WG.tooltip.RemoveTooltip(res .. "_metalmaker_slider")
-		WG.tooltip.RemoveTooltip(res .. "_pull")
-		WG.tooltip.RemoveTooltip(res .. "_income")
-		WG.tooltip.RemoveTooltip(res .. "_storage")
-		WG.tooltip.RemoveTooltip(res .. "_current")
-		res = "metal"
-		WG.tooltip.RemoveTooltip(res .. "_share_slider")
-		WG.tooltip.RemoveTooltip(res .. "_share_slider2")
-		WG.tooltip.RemoveTooltip(res .. "_pull")
-		WG.tooltip.RemoveTooltip(res .. "_income")
-		WG.tooltip.RemoveTooltip(res .. "_storage")
-		WG.tooltip.RemoveTooltip(res .. "_current")
+		WG.tooltip.RemoveTooltip("tidal")
 	end
+	removeResbarTooltips()
 
 	removeButtonFallbacks()
 	if WG.topbar then

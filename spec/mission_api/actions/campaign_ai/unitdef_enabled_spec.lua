@@ -16,12 +16,12 @@ local function actionOfType(actionType)
 	end
 end
 
-local function dispatch(action, parameters)
+local function invoke(action, parameters)
 	MissionApiBuilder.new()
 		:WithActionDefinitions({ Functions = { action.actionFunction }, Parameters = { action.parameters } })
 		:WithAction("action", { type = 1, parameters = parameters })
 		:Install()
-	VFS.Include("luarules/mission_api/actions_dispatcher.lua").Invoke("action")
+	VFS.Include("luarules/mission_api/action_invoker.lua").Invoke("action")
 end
 
 describe("mission_api.actions.unitdef_enabled", function()
@@ -43,23 +43,23 @@ describe("mission_api.actions.unitdef_enabled", function()
 		assert.are.same({
 			type = "EnableUnitDef",
 			unitDefName = "UnitDefName!",
-			teamName = "TeamName!",
+			teamName = "AiTeamName!",
 		}, summarizeSchema(actionOfType("EnableUnitDef")))
 		assert.are.same({
 			type = "DisableUnitDef",
 			unitDefName = "UnitDefName!",
-			teamName = "TeamName!",
+			teamName = "AiTeamName!",
 		}, summarizeSchema(actionOfType("DisableUnitDef")))
 	end)
 
 	it("EnableUnitDef enables the unit def for the given team", function()
-		dispatch(actionOfType("EnableUnitDef"), { unitDefName = "armwar", teamName = 3 })
+		invoke(actionOfType("EnableUnitDef"), { unitDefName = "armwar", teamName = 3 })
 
 		assert.are.same({ { unitDefIDs = { 7 }, isEnabled = true, teamID = 3 } }, calls)
 	end)
 
 	it("DisableUnitDef disables the unit def for the given team", function()
-		dispatch(actionOfType("DisableUnitDef"), { unitDefName = "armwar", teamName = 3 })
+		invoke(actionOfType("DisableUnitDef"), { unitDefName = "armwar", teamName = 3 })
 
 		assert.are.same({ { unitDefIDs = { 7 }, isEnabled = false, teamID = 3 } }, calls)
 	end)

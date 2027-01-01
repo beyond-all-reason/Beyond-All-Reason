@@ -6,38 +6,53 @@
 --- Giving team 'enemy' an AI in the start script must log a validation warning for 'changeToPlayer'.
 ---
 
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnConstructorsCountdown', 'switchToEnemyCountdown' },
+	},
+
 	spawnConstructors = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnConstructors',
 		},
 		actions = { 'spawnConstructors', 'messageIntro' },
 	},
 
 	switchToEnemy = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'switchToEnemy',
 		},
 		actions = { 'changeToEnemy', 'messageOnEnemy' },
 	},
 
 	enemyConstructorOrdered = {
-		type = triggerTypes.UnitOrdered,
+		type = conditionTypes.UnitOrdered,
 		parameters = {
 			command = CMD.ANY,
-			unitName = 'enemyConstructor',
+			includeUnit = { unitName = 'enemyConstructor' },
 		},
 		actions = { 'changeToPlayer', 'messageOnPlayer' },
 	},
 }
 
 local actions = {
+
+	spawnConstructorsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnConstructors', seconds = 1, displayed = false },
+	},
+
+	switchToEnemyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'switchToEnemy', seconds = 5, displayed = false },
+	},
 
 	spawnConstructors = {
 		type = actionTypes.SpawnUnits,

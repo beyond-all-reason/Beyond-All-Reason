@@ -2,49 +2,60 @@
 --- Statistics triggers test mission.
 ---
 
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
 	-- ── Spawns ────────────────────────────────────────────────────────────────
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnBotsCountdown',
+			'killFriendlyBotCountdown',
+			'spawnCaptureCountdown',
+			'orderCaptureCountdown',
+			'spawnBuildersCountdown',
+		},
+	},
+
 	spawnBots = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnBots',
 		},
 		actions = { 'spawnFriendlyBot', 'spawnEnemyBot', 'nameFriendlyBotAlias', 'nameEnemyBotAlias' },
 	},
 
 	killFriendlyBot = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'killFriendlyBot',
 		},
 		actions = { 'killFriendlyBot' },
 	},
 
 	spawnCapture = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 8,
+			countdownID = 'spawnCapture',
 		},
 		actions = { 'spawnCapturable', 'spawnCapturer', 'nameCaptureTargetAlias' },
 	},
 
 	orderCapture = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 9,
+			countdownID = 'orderCapture',
 		},
 		actions = { 'orderCapture' },
 	},
 
 	spawnBuilders = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 17,
+			countdownID = 'spawnBuilders',
 		},
 		actions = { 'spawnConstructor', 'orderBuild' },
 	},
@@ -52,98 +63,88 @@ local triggers = {
 	-- ── Statistics triggers ───────────────────────────────────────────────────
 
 	totalUnitsKilledReached = {
-		type = triggerTypes.TotalUnitsKilled,
+		type = conditionTypes.TotalUnitsKilled,
 		parameters = {
 			teamName = 'player',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsKilled' },
 	},
 
 	totalUnitsKilledNamedReached = {
-		type = triggerTypes.TotalUnitsKilled,
+		type = conditionTypes.TotalUnitsKilled,
 		parameters = {
 			teamName = 'player',
 			unitName = 'enemyBot',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsKilledNamed' },
 	},
 
 	totalUnitsKilledAliasReached = {
-		type = triggerTypes.TotalUnitsKilled,
+		type = conditionTypes.TotalUnitsKilled,
 		parameters = {
 			teamName = 'player',
 			unitName = 'enemyScout',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsKilledAlias' },
 	},
 
 	totalUnitsLostReached = {
-		type = triggerTypes.TotalUnitsLost,
+		type = conditionTypes.TotalUnitsLost,
 		parameters = {
 			teamName = 'player',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsLost' },
 	},
 
 	totalUnitsLostNamedReached = {
-		type = triggerTypes.TotalUnitsLost,
+		type = conditionTypes.TotalUnitsLost,
 		parameters = {
 			teamName = 'player',
 			unitName = 'friendlyBot',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsLostNamed' },
 	},
 
 	totalUnitsLostAliasReached = {
-		type = triggerTypes.TotalUnitsLost,
+		type = conditionTypes.TotalUnitsLost,
 		parameters = {
 			teamName = 'player',
 			unitName = 'friendlyAce',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsLostAlias' },
 	},
 
 	totalUnitsCapturedReached = {
-		type = triggerTypes.TotalUnitsCaptured,
+		type = conditionTypes.TotalUnitsCaptured,
 		parameters = {
 			teamName = 'player',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsCaptured' },
 	},
 
 	totalUnitsCapturedNamedReached = {
-		type = triggerTypes.TotalUnitsCaptured,
+		type = conditionTypes.TotalUnitsCaptured,
 		parameters = {
 			teamName = 'player',
 			unitName = 'capturableSolar',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsCapturedNamed' },
 	},
 
 	totalUnitsCapturedNamedByDefReached = {
-		type = triggerTypes.TotalUnitsCaptured,
+		type = conditionTypes.TotalUnitsCaptured,
 		parameters = {
 			teamName = 'player',
 			unitDefName = 'armsolar',
 			unitName = 'capturePrize',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsCapturedNamedByDef' },
 	},
 
 	totalUnitsBuiltReached = {
-		type = triggerTypes.TotalUnitsBuilt,
+		type = conditionTypes.TotalUnitsBuilt,
 		parameters = {
 			teamName = 'player',
-			quantity = 1,
 		},
 		actions = { 'messageTotalUnitsBuilt' },
 	},
@@ -151,31 +152,31 @@ local triggers = {
 	-- ── UnitsOwned triggers ───────────────────────────────────────────────────
 
 	unitsOwnedReached = {
-		type = triggerTypes.UnitsOwned,
+		type = conditionTypes.UnitsOwned,
 		parameters = {
 			teamName = 'player',
-			quantity = 1,
 		},
+		atLeast = 1,
 		actions = { 'messageUnitsOwned' },
 	},
 
 	unitsOwnedByNameReached = {
-		type = triggerTypes.UnitsOwned,
+		type = conditionTypes.UnitsOwned,
 		parameters = {
 			teamName = 'player',
 			unitName = 'friendlyBot',
-			quantity = 1,
 		},
+		atLeast = 1,
 		actions = { 'messageUnitsOwnedByName' },
 	},
 
 	unitsOwnedByDefReached = {
-		type = triggerTypes.UnitsOwned,
+		type = conditionTypes.UnitsOwned,
 		parameters = {
 			teamName = 'player',
 			unitDefName = 'armck',
-			quantity = 4,
 		},
+		atLeast = 4,
 		actions = { 'messageUnitsOwnedByDef' },
 	},
 
@@ -183,31 +184,58 @@ local triggers = {
 	-- The same message appearing twice in the log confirms milestone advancement
 	-- without re-firing at an already-passed milestone.
 	unitsOwnedByDefRepeating = {
-		type = triggerTypes.UnitsOwned,
+		type = conditionTypes.UnitsOwned,
 		settings = {
 			repeating = true,
 		},
 		parameters = {
 			teamName = 'player',
 			unitDefName = 'armck',
-			quantity = 2,
 		},
+		atLeast = 2,
 		actions = { 'messageUnitsOwnedByDefRepeating' },
 	},
 
 	unitsOwnedByNameAndDefReached = {
-		type = triggerTypes.UnitsOwned,
+		type = conditionTypes.UnitsOwned,
 		parameters = {
 			teamName = 'player',
 			unitName = 'friendlyBot',
 			unitDefName = 'armwar',
-			quantity = 1,
 		},
+		atLeast = 1,
 		actions = { 'messageUnitsOwnedByNameAndDef' },
 	},
 }
 
 local actions = {
+
+	-- ── Countdowns ────────────────────────────────────────────────────────────
+
+	spawnBotsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnBots', seconds = 1, displayed = false },
+	},
+
+	killFriendlyBotCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'killFriendlyBot', seconds = 6, displayed = false },
+	},
+
+	spawnCaptureCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnCapture', seconds = 8, displayed = false },
+	},
+
+	orderCaptureCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderCapture', seconds = 9, displayed = false },
+	},
+
+	spawnBuildersCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnBuilders', seconds = 17, displayed = false },
+	},
 
 	-- ── Spawn ─────────────────────────────────────────────────────────────────
 

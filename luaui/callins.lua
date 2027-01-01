@@ -138,6 +138,8 @@ CallInsList = {
 	"DownloadProgress",
 
 	"LanguageChanged",
+	"SettingChanged",
+	"TeamColorsChanged",
 
 	"UnitSale",
 	"UnitSold",

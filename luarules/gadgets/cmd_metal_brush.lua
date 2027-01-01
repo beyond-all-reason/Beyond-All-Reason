@@ -60,15 +60,11 @@ local METAL_MAP_Z = math.floor(MAP_Z / METAL_SQ)
 local floor = math.floor
 local max = math.max
 local min = math.min
-local abs = math.abs
-local cos = math.cos
-local sin = math.sin
-local pi = math.pi
-local sqrt = math.sqrt
 
 -- Same falloff curve as the brush widgets, so the applied metal matches the preview ring.
 local BrushShapes = require("common/brush_shapes")
 local computeFalloff = BrushShapes.computeFalloff
+local isInsideShape = BrushShapes.isInside
 
 local spGetMetalAmount = Spring.GetMetalAmount
 local spSetMetalAmount = Spring.SetMetalAmount
@@ -123,16 +119,14 @@ local undoStack = {}
 local redoStack = {}
 local MAX_UNDO = 50
 
----@type fun(dx: number, dz: number, radius: number, shape: string, angleDeg: number?): boolean, number?
-local isInsideShape -- forward declaration
-
 local function snapshotShape(centerX, centerZ, radius, shape, angleDeg)
 	local halfSq = METAL_SQ * 0.5
-	local mxMin = max(0, floor((centerX - radius) / METAL_SQ))
-	local mxMax = min(METAL_MAP_X - 1, floor((centerX + radius) / METAL_SQ))
-	local mzMin = max(0, floor((centerZ - radius) / METAL_SQ))
-	local mzMax = min(METAL_MAP_Z - 1, floor((centerZ + radius) / METAL_SQ))
-	local snap = { cx = centerX, cz = centerZ, r = radius }
+	local extentX, extentZ = BrushShapes.extent(radius, angleDeg)
+	local mxMin = max(0, floor((centerX - extentX) / METAL_SQ))
+	local mxMax = min(METAL_MAP_X - 1, floor((centerX + extentX) / METAL_SQ))
+	local mzMin = max(0, floor((centerZ - extentZ) / METAL_SQ))
+	local mzMax = min(METAL_MAP_Z - 1, floor((centerZ + extentZ) / METAL_SQ))
+	local snap = { cx = centerX, cz = centerZ, r = max(extentX, extentZ) }
 	for mz = mzMin, mzMax do
 		local wz = mz * METAL_SQ + halfSq
 		for mx = mxMin, mxMax do
@@ -188,48 +182,16 @@ local function parseParts(payload)
 	return idx
 end
 
--- Inverse-rotate an offset into the shape's own frame.
-local function rotateInv(dx, dz, angleDeg)
-	if angleDeg == 0 then
-		return dx, dz
-	end
-	local rad = -angleDeg * pi / 180
-	local c, s = cos(rad), sin(rad)
-	return dx * c - dz * s, dx * s + dz * c
-end
-
--- Returns (isInside, normalizedDistance) for a world-space offset from the brush centre.
-isInsideShape = function(dx, dz, radius, shape, angleDeg)
-	local rx, rz = rotateInv(dx, dz, angleDeg)
-	if shape == "circle" then
-		local d = sqrt(rx * rx + rz * rz)
-		return d <= radius, d / radius
-	elseif shape == "square" then
-		local d = max(abs(rx), abs(rz))
-		return d <= radius, d / radius
-	elseif shape == "hexagon" then
-		local ax, az = abs(rx), abs(rz)
-		local d = max(ax * 0.866025 + az * 0.5, az)
-		return d <= radius, d / radius
-	elseif shape == "octagon" then
-		local ax, az = abs(rx), abs(rz)
-		local d = max(ax, az, (ax + az) * 0.7071068)
-		return d <= radius, d / radius
-	elseif shape == "triangle" then
-		return BrushShapes.isInside(dx, dz, radius, shape, angleDeg)
-	end
-	return false, 1
-end
-
 -- ============================================================
 -- Paint: raise or lower metal under the brush with falloff
 -- ============================================================
 local function applyPaint(centerX, centerZ, radius, shape, angleDeg, curve, direction, intensity, metalTarget)
 	local halfSq = METAL_SQ * 0.5
-	local mxMin = max(0, floor((centerX - radius) / METAL_SQ))
-	local mxMax = min(METAL_MAP_X - 1, floor((centerX + radius) / METAL_SQ))
-	local mzMin = max(0, floor((centerZ - radius) / METAL_SQ))
-	local mzMax = min(METAL_MAP_Z - 1, floor((centerZ + radius) / METAL_SQ))
+	local extentX, extentZ = BrushShapes.extent(radius, angleDeg)
+	local mxMin = max(0, floor((centerX - extentX) / METAL_SQ))
+	local mxMax = min(METAL_MAP_X - 1, floor((centerX + extentX) / METAL_SQ))
+	local mzMin = max(0, floor((centerZ - extentZ) / METAL_SQ))
+	local mzMax = min(METAL_MAP_Z - 1, floor((centerZ + extentZ) / METAL_SQ))
 
 	local step = intensity * metalTarget * 2.0
 
@@ -254,10 +216,11 @@ end
 -- ============================================================
 local function applyStamp(centerX, centerZ, radius, metalTarget, shape, angleDeg, direction)
 	local halfSq = METAL_SQ * 0.5
-	local mxMin = max(0, floor((centerX - radius) / METAL_SQ))
-	local mxMax = min(METAL_MAP_X - 1, floor((centerX + radius) / METAL_SQ))
-	local mzMin = max(0, floor((centerZ - radius) / METAL_SQ))
-	local mzMax = min(METAL_MAP_Z - 1, floor((centerZ + radius) / METAL_SQ))
+	local extentX, extentZ = BrushShapes.extent(radius, angleDeg)
+	local mxMin = max(0, floor((centerX - extentX) / METAL_SQ))
+	local mxMax = min(METAL_MAP_X - 1, floor((centerX + extentX) / METAL_SQ))
+	local mzMin = max(0, floor((centerZ - extentZ) / METAL_SQ))
+	local mzMax = min(METAL_MAP_Z - 1, floor((centerZ + extentZ) / METAL_SQ))
 
 	-- Erase clears every square in the shape.
 	if direction < 0 then
@@ -458,9 +421,10 @@ function gadget:RecvLuaMsg(msg, playerID)
 		curve = max(0.1, min(5.0, curve))
 		metalTarget = max(0.01, min(50.0, metalTarget))
 
-		pushUndo(snapshotShape(centerX, centerZ, radius, shape, angleDeg))
+		local snap = snapshotShape(centerX, centerZ, radius, shape, angleDeg)
+		pushUndo(snap)
 		applyPaint(centerX, centerZ, radius, shape, angleDeg, curve, direction, intensity, metalTarget)
-		recalcNearbyExtractors(centerX, centerZ, radius)
+		recalcNearbyExtractors(centerX, centerZ, snap.r)
 		metalChanged()
 		return
 	end
@@ -491,9 +455,10 @@ function gadget:RecvLuaMsg(msg, playerID)
 		radius = max(8, min(2000, radius))
 		metalTarget = max(0.01, min(255.0, metalTarget))
 
-		pushUndo(snapshotShape(centerX, centerZ, radius, shape, angleDeg))
+		local snap = snapshotShape(centerX, centerZ, radius, shape, angleDeg)
+		pushUndo(snap)
 		applyStamp(centerX, centerZ, radius, metalTarget, shape, angleDeg, direction)
-		recalcNearbyExtractors(centerX, centerZ, radius)
+		recalcNearbyExtractors(centerX, centerZ, snap.r)
 		metalChanged()
 		return
 	end

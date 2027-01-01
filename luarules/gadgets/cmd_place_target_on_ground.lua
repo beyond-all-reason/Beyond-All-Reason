@@ -34,9 +34,18 @@ local spGetUnitCmdDescs = Spring.GetUnitCmdDescs
 local spEditUnitCmdDesc = Spring.EditUnitCmdDesc
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGroundHeight = Spring.GetGroundHeight
-local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local reissueOrder = Game.Commands.ReissueOrder
+local spGetTeamAllyTeamID = Spring.GetTeamAllyTeamID
+local spGetPlayerList = Spring.GetPlayerList
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitLeavesGhost = Spring.GetUnitLeavesGhost
+local CallAsTeam = CallAsTeam
+local clamp = math.clamp
+local bit_and = math.bit_and
 local mapx = Game.mapSizeX
 local mapz = Game.mapSizeZ
+
+local LOS_PREVLOS = 4 -- raw los state bit: has been in los before
 
 local CMD_ATTACK = CMD.ATTACK
 local CMD_UNIT_SET_TARGET = GameCMD.UNIT_SET_TARGET
@@ -44,13 +53,7 @@ local CMD_UNIT_SET_TARGET_NO_GROUND = GameCMD.UNIT_SET_TARGET_NO_GROUND
 local CMD_UNIT_SET_TARGET_RECTANGLE = GameCMD.UNIT_SET_TARGET_RECTANGLE
 local CMDTYPE_ICON_MAP = CMDTYPE.ICON_MAP
 
-local success, mapinfo = pcall(VFS.Include, "mapinfo.lua") -- load mapinfo.lua confs
-local hasVoid = false
-if success and type(mapinfo) == "table" and mapinfo.voidwater then
-	hasVoid = true
-elseif not success then
-	Spring.Echo("Place Target On Ground failed to load the mapinfo.lua")
-end
+local hasVoid = BAR.Lava.isVoidWater
 
 function gadget:Initialize()
 	gadgetHandler:RegisterAllowCommand(GameCMD.GHOST_ATTACK)
@@ -105,6 +108,35 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 	end
 end
 
+-- The target position as the team knows it, or nil. Synced Lua and teams without players read the true position.
+local function getKnownPosition(targetID, teamID, fromLua)
+	if fromLua or not spGetPlayerList(teamID)[1] then
+		return spGetUnitPosition(targetID)
+	end
+
+	local x, y, z = CallAsTeam(teamID, spGetUnitPosition, targetID)
+	if x then
+		-- Radar error can move the position off the map, where the engine refuses attack orders.
+		return clamp(x, 0, mapx - 1), y, clamp(z, 0, mapz - 1)
+	end
+
+	local allyTeamID = spGetTeamAllyTeamID(teamID)
+	if Spring.GetGhostPosition then
+		-- Contact was lost while the unit order was in flight. Only the observer's
+		-- saved sighting is safe, even if the engine has reused the unit ID.
+		if GG.GetLostUnitGhost then
+			local _, gx, gy, gz = GG.GetLostUnitGhost(targetID, allyTeamID)
+			return gx, gy, gz
+		end
+		return
+	end
+
+	-- Older engines show a ghost for previously seen buildings.
+	if spGetUnitLeavesGhost(targetID) and bit_and(spGetUnitLosState(targetID, allyTeamID, true), LOS_PREVLOS) ~= 0 then
+		return spGetUnitPosition(targetID)
+	end
+end
+
 function gadget:AllowCommand(
 	unitID,
 	unitDefID,
@@ -118,24 +150,12 @@ function gadget:AllowCommand(
 	fromLua,
 	fromInsert
 )
-	-- Final fallback if an attack or set-target command with a untiID parameter is otherwise given unexpectedly
+	-- Final fallback if an attack or set-target command with a unitID parameter is otherwise given unexpectedly
 	-- usually from user side DefaultCommand widget function
 	if place_target_on_ground[unitDefID] then
-		if cmdID == GameCMD.GHOST_ATTACK or cmdID == GameCMD.GHOST_SET_TARGET then
-			if #cmdParams == 1 and Spring.GetGhostPosition then
-				local x, _, z = Spring.GetGhostPosition(cmdParams[1], Spring.GetUnitAllyTeam(unitID))
-				if x then
-					local command = cmdID == GameCMD.GHOST_ATTACK and CMD_ATTACK or CMD_UNIT_SET_TARGET
-					Game.Commands.ReissueOrder(
-						unitID,
-						command,
-						{ x, spGetGroundHeight(x, z), z },
-						cmdOptions,
-						cmdTag,
-						fromInsert
-					)
-				end
-			end
+		local ghostAttack = cmdID == GameCMD.GHOST_ATTACK
+		local ghostOrder = ghostAttack or cmdID == GameCMD.GHOST_SET_TARGET
+		if ghostOrder and (#cmdParams ~= 1 or not Spring.GetGhostPosition) then
 			return false
 		end
 		-- no need to check cmdID due to RegisterAllowCommand above
@@ -145,15 +165,21 @@ function gadget:AllowCommand(
 				return false
 			end
 		elseif #cmdParams == 1 then -- give an attack command at the ground, and deny the initial attack unit command
-			local basePointX, basePointY, basePointZ = spGetUnitPosition(cmdParams[1])
+			local basePointX, _, basePointZ
+			if ghostOrder then
+				basePointX, _, basePointZ = Spring.GetGhostPosition(cmdParams[1], spGetTeamAllyTeamID(unitTeam))
+				cmdID = ghostAttack and CMD_ATTACK or CMD_UNIT_SET_TARGET
+			else
+				basePointX, _, basePointZ = getKnownPosition(cmdParams[1], unitTeam, fromLua)
+			end
 			if basePointX and basePointZ then
 				local yGround = spGetGroundHeight(basePointX, basePointZ)
 				if hasVoid and (yGround < 0) then
 					return false
 				end
-				spGiveOrderToUnit(unitID, cmdID, { basePointX, yGround, basePointZ }, cmdOptions)
-				return false
+				reissueOrder(unitID, cmdID, { basePointX, yGround, basePointZ }, cmdOptions, cmdTag, fromInsert)
 			end
+			return false
 		end
 	end
 	return true

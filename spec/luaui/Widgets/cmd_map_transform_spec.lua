@@ -56,8 +56,8 @@ local function fixture(files, mapSize)
 		},
 		VFS = {
 			Include = function(path)
-				assert(path == "luaui/Include/map_transform.lua")
-				return VFS.Include("luaui/Include/map_transform.lua")
+				assert(path == "luaui/Include/map_transform.lua" or path == "common/map_export.lua")
+				return VFS.Include(path)
 			end,
 			DirList = function()
 				return {}
@@ -149,7 +149,7 @@ describe("map transform section rewrites", function()
 		-- (100, 200) on a 4096x2048 map -> (2048 - 200, 100)
 		assert.are.equal(1848, a.x)
 		assert.are.equal(100, a.z)
-		assert.are.equal(49152, a.rot) -- facing south becomes facing west
+		assert.are.equal(-16384, a.rot) -- facing south becomes facing west
 		local b = out.objectlist[2]
 		assert.are.equal(0.1, b.pitch) -- a turn leaves the lean alone
 		assert.are.equal(0.2, b.roll)
@@ -222,6 +222,34 @@ describe("map transform staging", function()
 		assert.is_true(f.savedOpts.internal)
 	end)
 
+	it("keeps small numbers and unusual keys of the files it rewrites", function()
+		local files = baseFiles({
+			tileset = 'return { slot_tints = { ["rock-01"] = { 1, 0.5, 1 }, ["end"] = { 1, 1, 1 } }, knobs = { scale = 1 / 96 } }',
+		})
+		files[SRC .. "project.lua"] = [[return {
+	kind = "bar-map-project",
+	map = { size_x = 8, size_z = 4, dnts = { scales = { 1 / 96, 1 / 1500, 0, 0 } } },
+	sections = { tileset = { file = "tileset.lua" } },
+}]]
+		local f = fixture(files)
+		assert.is_true(f.transform.apply({ rot = 90 }, 4, 8))
+		f.pump()
+		local scales = staged(f, "project.lua").map.dnts.scales
+		assert.near(1 / 96, scales[1], 1e-7)
+		assert.near(1 / 1500, scales[2], 1e-7)
+		local tileset = staged(f, "tileset.lua")
+		assert.are.same({ ["rock-01"] = { 1, 0.5, 1 }, ["end"] = { 1, 1, 1 } }, tileset.slot_tints)
+		assert.near(1 / 96, tileset.knobs.scale, 1e-7)
+	end)
+
+	it("copies a section file that calls a function unchanged instead of running it", function()
+		local text = "return { squareSize = 16, width = tostring(256), height = 128, spots = {} }"
+		local f = fixture(baseFiles({ metal = text }))
+		assert.is_true(f.transform.apply({ rot = 90 }, 4, 8))
+		f.pump()
+		assert.are.equal(text, f.files[DST .. "metal.lua"])
+	end)
+
 	it("hands the restart the transform the heightmap import has to replay", function()
 		local f = fixture(baseFiles({}))
 		assert.is_true(f.transform.apply({ rot = 270, mirrorX = true }, 4, 8))
@@ -271,7 +299,7 @@ describe("map expansion", function()
 		-- the copy is mirrored across the seam: 2*4096 - 100
 		assert.are.equal(8092, out.objectlist[2].x)
 		assert.are.equal(200, out.objectlist[2].z)
-		assert.are.equal(49152, out.objectlist[2].rot) -- east becomes west
+		assert.are.equal(-16384, out.objectlist[2].rot) -- east becomes west
 	end)
 
 	it("leaves the new half empty when asked, and flattens it to the canvas base", function()

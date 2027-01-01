@@ -13,7 +13,6 @@ describe("mission_api.difficulty", function()
 			Difficulty = currentDifficulty,
 			Modules = GG["MissionAPI"].Modules,
 			ObjectiveTriggers = {},
-			ManagedObjectives = {},
 			Triggers = {},
 		}
 	end
@@ -120,41 +119,69 @@ describe("mission_api.difficulty", function()
 			withDifficulty(HARD)
 			local triggers = {
 				t = {
-					parameters = { seconds = { difficulties = { Easy = 60, Hard = 30 } }, interval = 5 },
-					settings = {},
+					condition = { parameters = { seconds = { difficulties = { Easy = 60, Hard = 30 } }, interval = 5 } },
+					settings = { prerequisites = {} },
 				},
 			}
 
 			difficulty.ResolveTriggers(triggers)
 
-			assert.are.equal(30, triggers.t.parameters.seconds)
-			assert.are.equal(5, triggers.t.parameters.interval)
+			assert.are.equal(30, triggers.t.condition.parameters.seconds)
+			assert.are.equal(5, triggers.t.condition.parameters.interval)
 		end)
 
-		it("converts the settings difficulties names into difficulty values in place", function()
+		it("resolves wrapped thresholds on the trigger's condition", function()
+			withDifficulty(HARD)
 			local triggers = {
-				t = { settings = { difficulties = { "Easy", "Hard" } } },
+				t = {
+					condition = { count = { difficulties = { Easy = 2, Hard = 6 } }, atMost = 10 },
+					settings = { prerequisites = {} },
+				},
 			}
 
 			difficulty.ResolveTriggers(triggers)
 
-			assert.are.same({ EASY, HARD }, triggers.t.settings.difficulties)
+			assert.are.equal(6, triggers.t.condition.count)
+			assert.are.equal(10, triggers.t.condition.atMost)
 		end)
 
-		it("leaves an empty difficulties setting empty", function()
+		it("removes the triggers limited to other difficulties, and keeps the rest", function()
+			withDifficulty(EASY)
 			local triggers = {
-				t = { settings = { difficulties = {} } },
+				mediumAndHard = {
+					settings = { difficulties = { "Medium", "Hard" }, prerequisites = {} },
+					condition = {},
+				},
+				easyAndHard = { settings = { difficulties = { "Easy", "Hard" }, prerequisites = {} }, condition = {} },
+				anyDifficulty = { settings = { difficulties = {}, prerequisites = {} }, condition = {} },
+				unlimited = { settings = { prerequisites = {} }, condition = {} },
 			}
 
 			difficulty.ResolveTriggers(triggers)
 
-			assert.are.same({}, triggers.t.settings.difficulties)
+			assert.is_nil(triggers.mediumAndHard)
+			assert.is_table(triggers.easyAndHard)
+			assert.is_table(triggers.anyDifficulty)
+			assert.is_table(triggers.unlimited)
 		end)
 
-		it("tolerates triggers without parameters", function()
-			local triggers = { t = { settings = {} } }
+		it("removes a prerequisite that names a removed trigger, and keeps the others", function()
+			withDifficulty(EASY)
+			local triggers = {
+				hardWarning = { settings = { difficulties = { "Hard" }, prerequisites = {} }, condition = {} },
+				intro = { settings = { prerequisites = {} }, condition = {} },
+				followUp = { settings = { prerequisites = { "hardWarning", "intro" } }, condition = {} },
+			}
+
 			difficulty.ResolveTriggers(triggers)
-			assert.are.same({ t = { settings = {} } }, triggers)
+
+			assert.are.same({ "intro" }, triggers.followUp.settings.prerequisites)
+		end)
+
+		it("tolerates conditions without parameters", function()
+			local triggers = { t = { settings = { prerequisites = {} }, condition = {} } }
+			difficulty.ResolveTriggers(triggers)
+			assert.are.same({ t = { settings = { prerequisites = {} }, condition = {} } }, triggers)
 		end)
 	end)
 
@@ -177,64 +204,69 @@ describe("mission_api.difficulty", function()
 			local objectives = {
 				o = {
 					textKey = { difficulties = { Easy = "easyText", Hard = "hardText" } },
-					amount = { difficulties = { Easy = 2, Hard = 5 } },
+					nextStage = { difficulties = { Easy = "s1", Hard = "s2" } },
 				},
 			}
 
 			difficulty.ResolveObjectives(objectives)
 
 			assert.are.equal("hardText", objectives.o.textKey)
-			assert.are.equal(5, objectives.o.amount)
+			assert.are.equal("s2", objectives.o.nextStage)
 		end)
 
-		it("resolves inline trigger parameters, in the same shared table", function()
+		it("removes an event trigger that names a removed trigger, and keeps the others", function()
+			GG["MissionAPI"].Triggers.intro = { settings = { prerequisites = {} }, condition = {} }
+			local objectives = { o = { onActivated = "intro", onCompleted = "hardWarning" } }
+
+			difficulty.ResolveObjectives(objectives)
+
+			assert.are.equal("intro", objectives.o.onActivated)
+			assert.is_nil(objectives.o.onCompleted)
+		end)
+
+		it("resolves inline condition parameters, in the same shared table", function()
 			withDifficulty(MEDIUM)
 			local parameters = { seconds = { difficulties = { Easy = 60, Medium = 45 } } }
-			local objectives = { o = { trigger = { type = 1, parameters = parameters } } }
+			local objectives = { o = { type = 1, parameters = parameters } }
 
 			difficulty.ResolveObjectives(objectives)
 
 			assert.are.equal(45, parameters.seconds)
 		end)
 
-		it("fills in the maxRepeats that the loader derived from a wrapped amount", function()
+		it("copies a wrapped count onto the objective's condition record and target", function()
 			withDifficulty(HARD)
 			GG["MissionAPI"].ObjectiveTriggers.o = "__objective_o"
-			GG["MissionAPI"].Triggers.__objective_o = { settings = { repeating = true } }
-			local objectives = { o = { amount = { difficulties = { Easy = 2, Hard = 4 } } } }
+			GG["MissionAPI"].Triggers.__objective_o = { settings = {}, condition = {} }
+			local objectives = { o = { type = 1, count = { difficulties = { Easy = 2, Hard = 4 } } } }
 
 			difficulty.ResolveObjectives(objectives)
 
-			assert.are.equal(4, objectives.o.amount)
-			assert.are.equal(3, GG["MissionAPI"].Triggers.__objective_o.settings.maxRepeats)
+			assert.are.equal(4, objectives.o.count)
+			assert.are.equal(4, objectives.o.target)
+			assert.are.equal(4, GG["MissionAPI"].Triggers.__objective_o.condition.count)
 		end)
 
-		it("resolves wrapped amount and nextStage in managed objective metadata", function()
-			withDifficulty(HARD)
-			GG["MissionAPI"].ManagedObjectives = {
-				[7] = {
-					{
-						objectiveID = "kills",
-						amount = { difficulties = { Easy = 2, Hard = 5 } },
-						nextStage = { difficulties = { Easy = "s1", Hard = "s2" } },
-					},
-				},
-			}
-
-			difficulty.ResolveObjectives({})
-
-			local metadata = GG["MissionAPI"].ManagedObjectives[7][1]
-			assert.are.equal(5, metadata.amount)
-			assert.are.equal("s2", metadata.nextStage)
-		end)
-
-		it("leaves the trigger field itself untouched, even when shaped like a difficulties table", function()
-			local trigger = { difficulties = { Easy = { type = 1 } } }
-			local objectives = { o = { trigger = trigger } }
+		it("copies wrapped metric bounds onto the condition record", function()
+			withDifficulty(EASY)
+			GG["MissionAPI"].ObjectiveTriggers.o = "__objective_o"
+			GG["MissionAPI"].Triggers.__objective_o = { settings = {}, condition = {} }
+			local objectives = { o = { type = 1, atLeast = { difficulties = { Easy = 500, Hard = 2000 } } } }
 
 			difficulty.ResolveObjectives(objectives)
 
-			assert.are.equal(trigger, objectives.o.trigger)
+			local record = GG["MissionAPI"].Triggers.__objective_o.condition
+			assert.are.equal(500, record.atLeast)
+			assert.is_nil(record.atMost)
+			assert.are.equal(500, objectives.o.target)
+		end)
+
+		it("sets a target of one on an objective without a condition", function()
+			local objectives = { o = { textKey = "t" } }
+
+			difficulty.ResolveObjectives(objectives)
+
+			assert.are.equal(1, objectives.o.target)
 		end)
 
 		describe("ResolveCutscenes", function()
@@ -242,14 +274,14 @@ describe("mission_api.difficulty", function()
 				withDifficulty(HARD)
 				local cutscenes = {
 					intro = { videoFile = { difficulties = { Easy = "videos/easy.mp4", Hard = "videos/hard.mp4" } } },
-					landing = { script = "landingParty" },
+					landing = { script = { duration = 10 } },
 				}
 
 				difficulty.ResolveCutscenes(cutscenes)
 
 				assert.are.same({
 					intro = { videoFile = "videos/hard.mp4" },
-					landing = { script = "landingParty" },
+					landing = { script = { duration = 10 } },
 				}, cutscenes)
 			end)
 		end)

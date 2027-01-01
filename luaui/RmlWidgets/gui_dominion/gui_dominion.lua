@@ -323,11 +323,8 @@ local function getAllyTeamPlayers(allyTeamID, teamList, fallbackColor)
 	local isSpectating = Spring.GetSpectatingState()
 	local localTeamID = Spring.GetLocalTeamID()
 	if not widgetState.anonymousColor then
-		widgetState.anonymousColor = {
-			red = Spring.GetConfigInt("anonymousColorR", COLOR_BYTE_MAXIMUM) / COLOR_BYTE_MAXIMUM,
-			green = Spring.GetConfigInt("anonymousColorG", 0) / COLOR_BYTE_MAXIMUM,
-			blue = Spring.GetConfigInt("anonymousColorB", 0) / COLOR_BYTE_MAXIMUM,
-		}
+		local red, green, blue = BAR.Utilities.Color.GetAnonymousTeamColor()
+		widgetState.anonymousColor = { red = red, green = green, blue = blue }
 	end
 
 	for teamIndex = 1, #teamList do
@@ -373,10 +370,6 @@ local function getAllyTeamPlayers(allyTeamID, teamList, fallbackColor)
 	return players
 end
 
-local function escapeRmlText(value)
-	return tostring(value or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
-end
-
 local function buildTooltipPlayersRml(players)
 	local fallbackColor = makeColorString(DEFAULT_COLOR)
 	local playerMarkupParts = {}
@@ -386,7 +379,7 @@ local function buildTooltipPlayersRml(players)
 			playerMarkupParts[#playerMarkupParts + 1] = string.format(
 				'<div class="dominion-tooltip-player" style="color: %s;">%s</div>',
 				player.color or fallbackColor,
-				escapeRmlText(player.name)
+				string.escapeXml(player.name)
 			)
 		end
 	end

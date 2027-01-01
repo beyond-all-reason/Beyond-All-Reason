@@ -1,10 +1,10 @@
 local base64 = require("common/luaUtilities/base64")
 
 if not string.split then
-	-- Split a string into a table of substrings, based on a delimiter.
-	-- If not supplied, delimiter defaults to whitespace.
-	-- Consecutive delimiters are treated as one.
-	-- string.split(csvText, ',')	csvText:split(',')
+	---Splits a string at any of the delimiter characters; empty fields are dropped.
+	---@param val string
+	---@param delimiter string? characters of a Lua [] class, so a "%" is written "%%" (default "%s")
+	---@return string[]
 	function string.split(val, delimiter)
 		delimiter = delimiter or "%s"
 		local results = {}
@@ -18,72 +18,51 @@ if not string.split then
 end
 
 if not string.trim then
-	-- fast (for LuaJIT) space trimming, e.g.: " a sd   ".trim() == "a sd"
+	---Removes the spaces and control bytes around the text, e.g. " a sd   " gives "a sd".
+	---@param str string
+	---@return string
 	function string.trim(str)
-		if str == "" then
-			return str
-		else
-			local startPos = 1
-			local endPos = #str
-
-			while startPos < endPos and str:byte(startPos) <= 32 do
-				startPos = startPos + 1
-			end
-
-			if startPos >= endPos then
-				return ""
-			else
-				while endPos > 0 and str:byte(endPos) <= 32 do
-					endPos = endPos - 1
-				end
-
-				return str:sub(startPos, endPos)
-			end
-		end
+		return str:match("[^%z\1-\32].*%f[%z\1-\32]") or ""
 	end
 end
 
 if not string.base64Encode then
+	---@return string
 	function string:base64Encode()
 		return base64.Encode(self)
 	end
 
+	---@return string
 	function string:base64Decode()
 		return base64.Decode(self)
 	end
 end
 
 if not string.lines then
+	---Splits text at \n or \r\n. Text that ends with a newline gives a last empty line.
+	---@return string[]
 	function string:lines()
 		local text = {}
 		local n = 0
-		local function helper(line)
-			n = n + 1
-			text[n] = line
+		local ended = false
+		-- not find or gmatch: a byte position above 2^24 is not exact in the engine's 32-bit numbers
+		self:gsub("([^\n]*)(\n?)", function(line, newline)
+			if not ended then
+				ended = newline == ""
+				if not ended and line:byte(-1) == 13 then
+					line = line:sub(1, -2)
+				end
+				n = n + 1
+				text[n] = line
+			end
 			return ""
-		end
-		helper((self:gsub("(.-)\r?\n", helper)))
+		end)
 		return text
 	end
 end
 
--- Returns python style tuple string.partition()
-if not string.partition then
-	function string:partition(sep)
-		local seppos = self:find(sep, nil, true)
-		if seppos == nil then
-			return self, nil, nil
-		else
-			if seppos == 1 then
-				return nil, sep, self:sub(sep:len() + 1)
-			else
-				return self:sub(1, seppos - 1), sep, self:sub(seppos + sep:len())
-			end
-		end
-	end
-end
-
 if not string.formatTime then
+	---@return string
 	function string:formatTime()
 		local hours = math.floor(self / 3600)
 		local minutes = math.floor((self % 3600) / 60)
@@ -95,9 +74,48 @@ if not string.formatTime then
 		end
 	end
 end
--- Unit test:
--- print(string.partition("blaksjdfsaldkj","ldkj"))
--- print(string.partition("blaksjdfsaldkj","aks"))
+
+if not string.formatThousands then
+	---Formats a number with a space between its thousands, e.g. 1234567 as "1 234 567".
+	---@param number number not negative
+	---@return string
+	function string.formatThousands(number)
+		if number < 1000 then
+			return tostring(number)
+		end
+		return string.format("%s %03d", string.formatThousands(math.floor(number / 1000)), number % 1000)
+	end
+end
+
+if not string.stripColorCodes then
+	-- the engine's inline colour codes, and how many colour bytes follow each
+	local COLOR_BYTES = { ["\8"] = 0, ["\17"] = 3, ["\18"] = 8, ["\254"] = 8, ["\255"] = 3 }
+
+	---Removes the engine's inline colour codes.
+	---@param text string
+	---@return string
+	function string.stripColorCodes(text)
+		local skip = 0
+		local stripped = text:gsub("([\8\17\18\254\255])([^\8\17\18\254\255]*)", function(code, rest)
+			skip = skip > 0 and skip - 1 or COLOR_BYTES[code]
+			local kept = rest:sub(skip + 1)
+			skip = math.max(skip - #rest, 0)
+			return kept
+		end)
+		return stripped
+	end
+end
+
+if not string.escapeXml then
+	local XML_ENTITIES = { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;" }
+
+	---Escapes text for RML and XML, both as content and in a quoted attribute.
+	---@param value any nil gives an empty string
+	---@return string
+	function string.escapeXml(value)
+		return (tostring(value or ""):gsub('[&<>"]', XML_ENTITIES))
+	end
+end
 
 if not string.randomString then
 	local mathRandom = math.random
@@ -111,6 +129,8 @@ if not string.randomString then
 	for c = 97, 122 do
 		randomCharset[#randomCharset + 1] = string.char(c)
 	end
+	---@param length integer? (default 4)
+	---@return string
 	function string.randomString(length)
 		length = length or 4
 		local result = {}
@@ -123,6 +143,7 @@ end
 
 if not string.formatSI then
 	local mathFloor = math.floor
+	local mathMax = math.max
 	local mathLog10 = math.log10
 	local mathPow = math.pow
 	local stringFormat = string.format
@@ -139,20 +160,10 @@ if not string.formatSI then
 		[2] = "M",
 		[1] = "k",
 		[0] = "",
-		[-1] = "m",
-		[-2] = "u",
-		[-3] = "n",
-		[-4] = "p",
-		[-5] = "f",
-		[-6] = "a",
-		[-7] = "z",
-		[-8] = "y",
-		[-9] = "r",
-		[-10] = "q",
 	}
 
 	local DIVIDE_LOG1K = {}
-	for i = -10, 10 do
+	for i = 0, 10 do
 		DIVIDE_LOG1K[i] = 1 / mathPow(1000, i)
 	end
 
@@ -161,18 +172,20 @@ if not string.formatSI then
 		PRECISION_FORMATS[p] = "%." .. p .. "f"
 	end
 
-	--- Formats a number with an SI prefix, and at most 3 significant figures
+	---@class FormatSIOptions
+	---@field leaveTrailingZeros boolean? Whether to leave any trailing zeros (default: false)
+	---@field showSign boolean? Whether to show a "+" for positive numbers (default: false)
+
+	--- Formats a number with an SI prefix, and at most 3 significant figures; below 1 as a plain decimal
 	---@param number number
-	---@param options table Optional parameters for formatting
-	---@param options.leaveTrailingZeros boolean Whether to leave any trailing zeros (default: false)
-	---@param options.showSign boolean Whether to show a "+" for positive numbers (default: false)
+	---@param options FormatSIOptions?
 	---@return string
 	function string.formatSI(number, options)
 		if number == nil then
 			return nil
 		end
 
-		if number == 0 then
+		if number >= -0.005 and number <= 0.005 then
 			return "0"
 		end
 
@@ -183,13 +196,14 @@ if not string.formatSI then
 		end
 
 		local numberLog10 = mathLog10(number)
-		local numberLog1k = mathFloor(numberLog10 / 3 + 1e-4)
+		-- 999.5 and up rounds to 1000, so it takes the next prefix (-log10(0.9995) / 3 is 7.24e-5)
+		local numberLog1k = mathMax(mathFloor(numberLog10 / 3 + 7.3e-5), 0)
 		local siPrefix = SI_PREFIXES_LOG1K[numberLog1k]
 		if siPrefix == nil then
 			return nil
 		end
 
-		local precision = 2 - mathFloor(numberLog10 - 3 * numberLog1k)
+		local precision = 2 - mathMax(mathFloor(numberLog10 - 3 * numberLog1k), 0)
 
 		local str = stringFormat(PRECISION_FORMATS[precision], sign * number * DIVIDE_LOG1K[numberLog1k])
 

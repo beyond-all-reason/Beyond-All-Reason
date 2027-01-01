@@ -30,7 +30,6 @@ local pairs = pairs
 local ipairs = ipairs
 local tonumber = tonumber
 local string_format = string.format
-local pcall = pcall
 --- CHANGE START ---
 -- Helper function to clear a table without creating garbage, using the standard Lua method.
 local function clearTable(t)
@@ -178,26 +177,59 @@ local activeCmdDescsCacheDelay = 0.05 -- Cache for 50ms
 -------------------------------------------------------------------------------
 
 local unitName = {}
-local unitBuildOptions = {}
+local defBuildOptions = {} -- unitDefID -> the def's build options, shared by every team
+local unitBuildOptions = {} -- unitDefID -> build options for myTeamID; the def list until a change copies it
 local unitBuildOptionSet = {} -- unitDefID -> { buildOptionDefID = true }
 local unitMetal_extractor = {}
 local unitTranslatedHumanName = {}
 local unitTranslatedTooltip = {}
 local iconTypes = {}
-local function refreshUnitDefs()
-	unitName = {}
-	unitBuildOptions = {}
-	unitBuildOptionSet = {}
-	unitMetal_extractor = {}
-	unitTranslatedHumanName = {}
-	unitTranslatedTooltip = {}
-	iconTypes = {}
+
+local function patchBuildOption(builderDefID, builtDefID, added)
+	local buildOptions = unitBuildOptions[builderDefID]
+	if not buildOptions then
+		return
+	end
+	if buildOptions == defBuildOptions[builderDefID] then
+		buildOptions = { unpack(buildOptions) }
+		unitBuildOptions[builderDefID] = buildOptions
+	end
+	dynamicBuildOptions.patch(buildOptions, builtDefID, added)
+	unitBuildOptionSet[builderDefID][builtDefID] = added or nil
+end
+
+-- Resets the builders an earlier team's changes patched, then applies myTeamID's
+local function refreshBuildOptions()
+	for udid, buildOptions in pairs(defBuildOptions) do
+		if unitBuildOptions[udid] ~= buildOptions then
+			unitBuildOptions[udid] = buildOptions
+			local set = {}
+			for i = 1, #buildOptions do
+				set[buildOptions[i]] = true
+			end
+			unitBuildOptionSet[udid] = set
+		end
+	end
+	for builderDefID, options in pairs(dynamicBuildOptions.getChanges(myTeamID)) do
+		for builtDefID, added in pairs(options) do
+			patchBuildOption(builderDefID, builtDefID, added)
+		end
+	end
+end
+
+local function refreshUnitNames()
+	for udid, ud in pairs(UnitDefs) do
+		unitTranslatedHumanName[udid] = ud.translatedHumanName
+		unitTranslatedTooltip[udid] = ud.translatedTooltip
+	end
+end
+
+-- Once: icontypes.lua includes every unit file, and each UnitDefs buildOptions read builds a new table
+local function loadUnitDefs()
 	local orgIconTypes = require("gamedata/icontypes")
 	for udid, ud in pairs(UnitDefs) do
 		unitName[udid] = ud.name
-		unitBuildOptions[udid] = ud.buildOptions
-		unitTranslatedHumanName[udid] = ud.translatedHumanName
-		unitTranslatedTooltip[udid] = ud.translatedTooltip
+		defBuildOptions[udid] = ud.buildOptions
 		if ud.customParams.metal_extractor then
 			unitMetal_extractor[udid] = ud.customParams.metal_extractor
 		end
@@ -205,14 +237,8 @@ local function refreshUnitDefs()
 			iconTypes[ud.name] = orgIconTypes[ud.iconType].bitmap
 		end
 	end
-	dynamicBuildOptions.apply(unitBuildOptions, myTeamID)
-	for udid, buildOptions in pairs(unitBuildOptions) do
-		local set = {}
-		for i = 1, #buildOptions do
-			set[buildOptions[i]] = true
-		end
-		unitBuildOptionSet[udid] = set
-	end
+	refreshUnitNames()
+	refreshBuildOptions()
 end
 
 local spIsUnitSelected = Spring.IsUnitSelected
@@ -416,8 +442,9 @@ local function checkGuishader(force)
 			dlistGuishader = gl.CreateList(function()
 				RectRound(backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4], elementCorner)
 			end)
-			if selectedBuilderCount > 0 then
-				WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
+			if buildmenuShows then
+				-- forced: a new list can get the id of the one deleted above
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", true)
 			end
 		end
 	elseif dlistGuishader then
@@ -430,9 +457,19 @@ function widget:PlayerChanged(playerID)
 	local previousTeamID = myTeamID
 	myTeamID = spGetMyTeamID()
 	if myTeamID ~= previousTeamID then
-		-- build options can differ per team
-		refreshUnitDefs()
+		-- build options and blocks can differ per team
+		units.loadBlocked()
+		refreshBuildOptions()
 		cachedActiveCmdDescs = nil
+		doUpdate = true
+	end
+	if preGamestartPlayer and isSpec then
+		-- no commander to place
+		preGamestartPlayer = false
+		selBuildQueueDefID = nil
+		if WG["pregame-build"] then
+			WG["pregame-build"].setPreGamestartDefID(nil)
+		end
 		doUpdate = true
 	end
 end
@@ -648,6 +685,8 @@ end
 function widget:ViewResize()
 	tracy.ZoneBeginN("W:BuildMenu:ViewResize")
 	vsx, vsy = spGetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 
 	local outlineMult = math.clamp(1 / (vsy / 1400), 1, 1.5)
 	font2 = WG.fonts.getFont(2)
@@ -727,7 +766,7 @@ function widget:ViewResize()
 end
 
 function widget:LanguageChanged()
-	refreshUnitDefs()
+	refreshUnitNames()
 	clear()
 	doUpdate = true
 end
@@ -792,7 +831,8 @@ function widget:Update(dt)
 					end
 				end
 
-				if selectedFactoryCount ~= prevSelectedFactoryCount then
+				-- queue counts and quotas belong to the selected factories, another one of the same type has its own
+				if selectedFactoryCount > 0 or prevSelectedFactoryCount > 0 then
 					doUpdate = true
 				end
 
@@ -1569,6 +1609,7 @@ function widget:DrawScreen()
 	if raceConditionUpdateCountdown > 0 then
 		raceConditionUpdateCountdown = raceConditionUpdateCountdown - 1
 		if raceConditionUpdateCountdown == 0 then
+			cachedActiveCmdDescs = nil -- may be from before the order went through
 			doUpdate = true
 		end
 	end
@@ -2084,7 +2125,9 @@ function widget:MousePress(x, y, button)
 								if preGamestartPlayer then
 									setPreGamestartDefID(-uDefID)
 								elseif spGetCmdDescIndex(uDefID) then
-									local isRepeatMex = unitMetal_extractor[-uDefID] and unitName[-uDefID] == activeCmd
+									local isRepeatMex = WG.areamex
+										and unitMetal_extractor[-uDefID]
+										and unitName[-uDefID] == activeCmd
 									local cmd = isRepeatMex and "areamex" or spGetCmdDescIndex(uDefID)
 									if isRepeatMex then
 										WG.areamex.setAreaMexType(uDefID)
@@ -2286,7 +2329,7 @@ end
 function widget:Initialize()
 	widgetHandler:RegisterUnitCommand(widget, CMD.BUILD)
 	widgetHandler:RegisterUnitCommand(widget, CMD_STOP_PRODUCTION)
-	refreshUnitDefs()
+	loadUnitDefs()
 	units.loadBlocked()
 
 	if widgetHandler:IsWidgetKnown("Grid menu") then
@@ -2394,7 +2437,7 @@ function widget:Initialize()
 	end
 	WG.buildmenu.setMaxPosY = function(value)
 		maxPosY = value
-		clear()
+		widget:ViewResize()
 	end
 	WG.buildmenu.reloadBindings = function()
 		bindBuildUnits(self)
@@ -2489,11 +2532,7 @@ function widget:BuildOptionsChanged(builderUnitDefID, builtUnitDefID, added, tea
 	if teamID and teamID ~= myTeamID then
 		return
 	end
-	local buildOptions = unitBuildOptions[builderUnitDefID]
-	if buildOptions then
-		dynamicBuildOptions.patch(buildOptions, builtUnitDefID, added)
-		unitBuildOptionSet[builderUnitDefID][builtUnitDefID] = added or nil
-	end
+	patchBuildOption(builderUnitDefID, builtUnitDefID, added)
 	if currentSelBuilderDefs[builderUnitDefID] then
 		cachedActiveCmdDescs = nil
 		doUpdate = true

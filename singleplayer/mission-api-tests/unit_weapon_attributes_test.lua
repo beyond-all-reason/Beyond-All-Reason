@@ -1,49 +1,85 @@
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnUnitsCountdown',
+			'setRangeCountdown',
+			'doubleDamageCountdown',
+			'boostDeathExplosionCountdown',
+			'clearDamageCountdown',
+		},
+	},
+
 	spawnUnits = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'spawnUnits',
 		},
 		actions = { 'spawnTank', 'spawnBots', 'messageSpawnUnits' },
 	},
 
 	setRange = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'setRange',
 		},
 		actions = { 'setBotRange', 'messageSetRange' },
 	},
 
 	doubleDamage = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 12,
+			countdownID = 'doubleDamage',
 		},
 		actions = { 'doubleTankDamage', 'messageDoubleDamage' },
 	},
 
 	boostDeathExplosion = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 18,
+			countdownID = 'boostDeathExplosion',
 		},
 		actions = { 'boostBotDeathExplosion', 'destroyBots', 'messageBoostDeathExplosion' },
 	},
 
 	clearDamage = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 24,
+			countdownID = 'clearDamage',
 		},
 		actions = { 'clearTankDamage', 'messageClearDamage' },
 	},
 }
 
 local actions = {
+	spawnUnitsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnUnits', seconds = 2, displayed = false },
+	},
+
+	setRangeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'setRange', seconds = 6, displayed = false },
+	},
+
+	doubleDamageCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'doubleDamage', seconds = 12, displayed = false },
+	},
+
+	boostDeathExplosionCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'boostDeathExplosion', seconds = 18, displayed = false },
+	},
+
+	clearDamageCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'clearDamage', seconds = 24, displayed = false },
+	},
+
 	spawnTank = {
 		type = actionTypes.SpawnUnits,
 		parameters = {

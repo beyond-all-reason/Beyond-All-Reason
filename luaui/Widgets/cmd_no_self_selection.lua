@@ -18,7 +18,7 @@ end
 
 ---@return number # in seconds, read each time as it can change in game
 local function getDoubleClickTime()
-	return Spring.GetConfigInt("DoubleClickTime", 200) / 1000
+	return Spring.GetConfigFloat("DoubleClickTime", 200) / 1000
 end
 ---@type integer # in pixels, as the Manhattan norm
 local doubleClickDist = 12

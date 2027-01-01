@@ -1,70 +1,65 @@
 ---
 --- Statistics engine for the Mission API.
 ---
---- Owns the shared per-trigger counting for the statistics trigger types
---- (TotalUnitsLost/Built/Killed/Captured, UnitsOwned) and bridges those events
---- to managed objectives.
+--- Owns the shared per-condition counting for the statistics condition types
+--- (TotalUnitsLost/Built/Killed/Captured, UnitsOwned), which declare no call-ins
+--- of their own.
+---
+--- The TotalUnits* types are events: cumulative tallies that only ever rise, so
+--- each matching occurrence defers a call to ActivateTrigger, which applies `count`.
+--- UnitsOwned is a metric: a level that moves in both directions, so its running
+--- value defers a call to EvaluateMetric, which applies `atLeast`/`atMost`.
 ---
 --- Trigger activation and iteration belong to the triggers gadget, so they are
 --- injected via Init() rather than imported.
 ---
 
-local statisticsTriggerCounts = {}
-local processTriggersOfType, activateTrigger
+local ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua")
+
+local statisticsConditionCounts = {}
+local processConditionsOfType, deferActivation, deferEvaluation, conditionKinds
 
 local function init(dependencies)
-	processTriggersOfType = dependencies.processTriggersOfType
-	activateTrigger = dependencies.activateTrigger
+	processConditionsOfType = dependencies.processConditionsOfType
+	deferActivation = dependencies.deferActivation
+	deferEvaluation = dependencies.deferEvaluation
+	conditionKinds = dependencies.conditionKinds
 end
 
-local function updateUnitStatistics(triggerType, teamID, unitDefName, unitNames, direction)
+local function updateUnitStatistics(conditionType, teamID, unitDefName, unitNames, direction)
 	unitNames = unitNames or {}
 
-	processTriggersOfType(triggerType, function(trigger, triggerID)
-		if teamID ~= trigger.parameters.teamName then
+	local isMetric = conditionKinds[conditionType] == ConditionKinds.Metric
+
+	processConditionsOfType(conditionType, function(condition)
+		local parameters = condition.parameters
+		if teamID ~= parameters.teamName then
 			return
 		end
-		if trigger.parameters.unitDefName and unitDefName ~= trigger.parameters.unitDefName then
+		if parameters.unitDefName and unitDefName ~= parameters.unitDefName then
 			return
 		end
-		if trigger.parameters.unitName and not unitNames[trigger.parameters.unitName] then
+		if parameters.unitName and not unitNames[parameters.unitName] then
 			return
 		end
 
-		statisticsTriggerCounts[triggerID] = (statisticsTriggerCounts[triggerID] or 0) + direction
+		local count = (statisticsConditionCounts[condition] or 0) + direction
+		statisticsConditionCounts[condition] = count
 
-		-- quantity > 0: fire each time the count crosses a milestone (quantity, 2*quantity, ...), and only when incrementing.
-		-- quantity == 0 is a special case: fire only when count reaches 0
-		local quantity = trigger.parameters.quantity
-		if quantity > 0 and direction > 0 then
-			local nextThreshold = (trigger.repeatCount + 1) * quantity
-			if statisticsTriggerCounts[triggerID] >= nextThreshold then
-				activateTrigger(trigger)
-			end
-		elseif quantity == 0 and statisticsTriggerCounts[triggerID] == 0 then
-			activateTrigger(trigger)
+		if isMetric then
+			deferEvaluation(condition, count)
+		elseif direction > 0 then
+			deferActivation(condition)
 		end
 	end)
-
-	-- Update managed objectives:
-	for _, managedObjective in ipairs(GG["MissionAPI"].ManagedObjectives[triggerType] or {}) do
-		GG["MissionAPI"].Modules.Objectives.UpdateObjectiveProgress(
-			managedObjective.objectiveID,
-			teamID,
-			unitDefName,
-			unitNames,
-			direction,
-			managedObjective
-		)
-	end
 end
 
-local function increment(triggerType, teamID, unitDefName, unitNames)
-	updateUnitStatistics(triggerType, teamID, unitDefName, unitNames, 1)
+local function increment(conditionType, teamID, unitDefName, unitNames)
+	updateUnitStatistics(conditionType, teamID, unitDefName, unitNames, 1)
 end
 
-local function decrement(triggerType, teamID, unitDefName, unitNames)
-	updateUnitStatistics(triggerType, teamID, unitDefName, unitNames, -1)
+local function decrement(conditionType, teamID, unitDefName, unitNames)
+	updateUnitStatistics(conditionType, teamID, unitDefName, unitNames, -1)
 end
 
 return {

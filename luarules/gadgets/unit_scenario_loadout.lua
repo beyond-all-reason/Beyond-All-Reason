@@ -22,26 +22,6 @@ local nanoturretunitIDs = {}
 
 local loadoutcomplete = false
 
-local function rot_to_facing(rotation)
-	--[[
-	"south" | "s" | 0 == 0
-	"east" | "e" | 1  == 16384
-	"north" | "n" | 2 == +32 or -32k
-	"west" | "w" | 3 == -16384
-	]]
-	--
-	if rotation < 8192 and rotation > -8192 then
-		return 0
-	end
-	if rotation > 8192 and rotation < 24576 then
-		return 1
-	end
-	if rotation < -8192 and rotation > -24576 then
-		return 3
-	end
-	return 2
-end
-
 local additionalStorage = {}
 local gaiaTeamID = Spring.GetGaiaTeamID()
 
@@ -69,7 +49,7 @@ function gadget:GamePreload()
 					for k, unit in pairs(unitloadout) do
 						-- make sure unitdefname is valid
 						if UnitDefNames[unit.name] then
-							local rot = rot_to_facing(unit.rot)
+							local rot = BAR.Utilities.HeadingToFacing(unit.rot)
 							local unitID = Spring.CreateUnit(
 								unit.name,
 								unit.x,

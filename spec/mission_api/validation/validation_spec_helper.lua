@@ -21,8 +21,8 @@ local modules = MissionSpecEnv.registerModules(env)
 local definitions = {
 	ParameterTypes = modules.ParameterTypes --[[@as table<string, any>]],
 	ActionDefinitions = MissionSpecEnv.include(env, "luarules/mission_api/actions_loader.lua").LoadActionDefinitions(),
-	TriggerDefinitions = MissionSpecEnv.include(env, "luarules/mission_api/triggers_loader.lua")
-		.LoadTriggerDefinitions(),
+	ConditionDefinitions = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
+		.LoadConditionDefinitions(),
 }
 definitions.ParameterTypes.Enums[definitions.ParameterTypes.Types.EffectType] =
 	MissionSpecEnv.include(env, "luarules/mission_api/effects_loader.lua").LoadEffectDefinitions().Types
@@ -33,7 +33,7 @@ GG["MissionAPI"] = previousMissionAPI
 local missionAPI = {
 	Modules = modules,
 	ActionDefinitions = definitions.ActionDefinitions,
-	TriggerDefinitions = definitions.TriggerDefinitions,
+	ConditionDefinitions = definitions.ConditionDefinitions,
 }
 
 local validation = MissionSpecEnv.include(env, "luarules/mission_api/validation.lua")
@@ -43,7 +43,7 @@ local helper = {
 	env = env,
 	validation = validation,
 	definitions = definitions,
-	triggerTypes = definitions.TriggerDefinitions.Types,
+	conditionTypes = definitions.ConditionDefinitions.Types,
 	actionTypes = definitions.ActionDefinitions.Types,
 }
 
@@ -53,11 +53,15 @@ function helper.mockEngineGlobals()
 	-- The named team and alliance of a single player start script.
 	missionAPI.Teams = { player = 0, [0] = "player" }
 	missionAPI.Alliances = { players = 0, [0] = "players" }
+	missionAPI.DummyTeams = {}
 	missionAPI.Variables = {}
 	missionAPI.GameSetupErrors = nil
 	env.Spring.GetAllyTeamList = function()
 		return { 0 }
 	end
+	-- No team is run by an AI.
+	env.Spring.GetAIInfo = function() end
+	env.Spring.GetTeamLuaAI = function() end
 	env.UnitDefNames = { armwar = { id = 1 } }
 	env.FeatureDefNames = { rockdef = { id = 1 } }
 	env.WeaponDefNames = {}
@@ -151,8 +155,7 @@ function helper.validateAction(action)
 	return helper.validate(helper
 		.mission()
 		:WithTrigger("t", {
-			type = helper.triggerTypes.TimeElapsed,
-			parameters = { seconds = 1 },
+			type = helper.conditionTypes.MissionStarted,
 			actions = { "a" },
 		})
 		:WithAction("a", action))
@@ -169,8 +172,8 @@ function helper.validateTrigger(trigger)
 end
 
 --- A valid trigger of the given type, referencing the 'ok' action from validateTrigger.
-function helper.trigger(triggerType, parameters)
-	return { type = triggerType, parameters = parameters, actions = { "ok" } }
+function helper.trigger(conditionType, parameters)
+	return { type = conditionType, parameters = parameters, actions = { "ok" } }
 end
 
 return helper

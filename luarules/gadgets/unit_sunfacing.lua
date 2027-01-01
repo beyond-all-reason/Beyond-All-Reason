@@ -18,14 +18,13 @@ end
 
 local spCallCOBScript = Spring.CallCOBScript
 local mathAtan2 = math.atan2
-local COBSCALE_HEADING = (COBSCALE / math.deg(math.tau)) / math.pi
 
 local sundir, mapinfo
 local success = false
 
 local function solarpoint(unitID, unitDefID, team)
 	if success then
-		local sunheading = mathAtan2(sundir[1], sundir[3]) * COBSCALE_HEADING -- WIZARDRY INTENSIFIES (182.04)
+		local sunheading = math.deg(mathAtan2(sundir[1], sundir[3])) -- degrees; solarreturn multiplies by 182
 		spCallCOBScript(unitID, "solarreturn", 3, 1, sunheading)
 	else
 		spCallCOBScript(unitID, "solarreturn", 3, 0, 0)

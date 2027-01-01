@@ -1,4 +1,4 @@
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 -- An enemy attacks a named tank, which fires the trigger on the first hit and again on each hit
@@ -8,45 +8,49 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnSceneCountdown', 'allySelfDestructsCountdown', 'enemyAttacksCountdown' },
+	},
+
 	spawnScene = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScene',
 		},
 		actions = { 'spawnTarget', 'spawnAlly', 'spawnEnemy' },
 	},
 
 	-- Split off the spawn, since an order does not take on the frame its target unit is spawned.
 	allySelfDestructs = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'allySelfDestructs',
 		},
 		actions = { 'selfDestructAlly' },
 	},
 
 	enemyAttacks = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'enemyAttacks',
 		},
 		actions = { 'orderEnemyAttack' },
 	},
 
 	-- Never fires before the enemy attacks: the self-destruct is allied, environmental damage.
 	targetAttacked = {
-		type = triggerTypes.UnitAttacked,
+		type = conditionTypes.UnitAttacked,
 		parameters = {
-			unitName = 'target',
+			includeUnit = { unitName = 'target' },
 		},
 		actions = { 'messageTargetAttacked' },
 	},
 
 	tankAttackedRepeatedly = {
-		type = triggerTypes.UnitAttacked,
+		type = conditionTypes.UnitAttacked,
 		parameters = {
-			unitDefName = 'armstump',
-			teamName = 'player',
+			includeUnit = { unitDefName = 'armstump', teamName = 'player' },
 		},
 		settings = {
 			repeating = true,
@@ -57,10 +61,9 @@ local triggers = {
 
 	-- Never fires: the tank belongs to team 0.
 	wrongTeamAttacked = {
-		type = triggerTypes.UnitAttacked,
+		type = conditionTypes.UnitAttacked,
 		parameters = {
-			unitDefName = 'armstump',
-			teamName = 'enemy',
+			includeUnit = { unitDefName = 'armstump', teamName = 'enemy' },
 		},
 		actions = { 'messageWrongTeam' },
 	},
@@ -68,6 +71,21 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnSceneCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScene', seconds = 1, displayed = false },
+	},
+
+	allySelfDestructsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'allySelfDestructs', seconds = 3, displayed = false },
+	},
+
+	enemyAttacksCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'enemyAttacks', seconds = 6, displayed = false },
+	},
 
 	spawnTarget = {
 		type = actionTypes.SpawnUnits,

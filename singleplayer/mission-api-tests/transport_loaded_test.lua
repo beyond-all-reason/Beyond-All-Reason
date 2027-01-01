@@ -1,4 +1,4 @@
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 -- A transport loads and unloads a pawn. A construction vehicle with an attached turret is spawned
@@ -8,25 +8,30 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnSceneCountdown', 'orderTransportCountdown' },
+	},
+
 	spawnScene = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScene',
 		},
 		actions = { 'spawnDropship', 'spawnPassenger', 'spawnConstructor' },
 	},
 
 	-- Split off the spawn, since an order does not take on the frame its target unit is spawned.
 	orderTransport = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'orderTransport',
 		},
 		actions = { 'orderDropshipLoadAndUnload' },
 	},
 
 	dropshipLoaded = {
-		type = triggerTypes.TransportLoaded,
+		type = conditionTypes.TransportLoaded,
 		parameters = {
 			transportName = 'dropship',
 		},
@@ -34,7 +39,7 @@ local triggers = {
 	},
 
 	atlasLoadedPawn = {
-		type = triggerTypes.TransportLoaded,
+		type = conditionTypes.TransportLoaded,
 		parameters = {
 			transportDefName = 'armatlas',
 			teamName = 'player',
@@ -44,17 +49,17 @@ local triggers = {
 	},
 
 	dropshipUnloaded = {
-		type = triggerTypes.TransportUnloaded,
+		type = conditionTypes.TransportUnloaded,
 		parameters = {
 			transportName = 'dropship',
-			unitName = 'passenger',
+			passengerName = 'passenger',
 		},
 		actions = { 'messageDropshipUnloaded' },
 	},
 
 	-- The construction vehicle is not a transport, so it counts only by its definition name.
 	constructorAttachedTurret = {
-		type = triggerTypes.TransportLoaded,
+		type = conditionTypes.TransportLoaded,
 		parameters = {
 			transportDefName = 'corvac',
 			passengerDefName = 'corvacct',
@@ -64,7 +69,7 @@ local triggers = {
 
 	-- Never fires: a unit name alone does not make the construction vehicle a transport.
 	constructorByNameOnly = {
-		type = triggerTypes.TransportLoaded,
+		type = conditionTypes.TransportLoaded,
 		parameters = {
 			transportName = 'constructor',
 		},
@@ -74,6 +79,16 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnSceneCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScene', seconds = 1, displayed = false },
+	},
+
+	orderTransportCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderTransport', seconds = 3, displayed = false },
+	},
 
 	spawnDropship = {
 		type = actionTypes.SpawnUnits,

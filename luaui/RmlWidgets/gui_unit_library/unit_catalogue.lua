@@ -312,7 +312,12 @@ end
 function Catalogue.build(unitDefs, fileExists, iconTypes, weaponDefs)
 	local entries = {}
 	for _, def in pairs(unitDefs or {}) do
-		if type(def) == "table" and type(def.name) == "string" and not Catalogue.HIDDEN[def.name] then
+		if
+			type(def) == "table"
+			and type(def.name) == "string"
+			and not Catalogue.HIDDEN[def.name]
+			and not def.customParams.not_drawn
+		then
 			local pic = "unitpics/" .. def.name .. ".dds"
 			local hasPic = fileExists and fileExists(pic) or false
 			local img

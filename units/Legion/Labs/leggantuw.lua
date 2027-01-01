@@ -8,7 +8,6 @@ return {
 		buildpic = "LEGGANTUW.DDS",
 		buildtime = 67300,
 		canmove = true,
-		canReclaim = false,
 		collisionvolumeoffsets = "0 12 0",
 		collisionvolumescales = "196 105 196",
 		collisionvolumetype = "Box",
@@ -39,7 +38,7 @@ return {
 		},
 		customparams = {
 			usebuildinggrounddecal = true,
-			buildinggrounddecaltype = "decals/leggant_aoplane.dds",
+			buildinggrounddecaltype = "decals/leggant_15_15_aoplane.png",
 			buildinggrounddecalsizey = 15,
 			buildinggrounddecalsizex = 15,
 			buildinggrounddecaldecayspeed = 30,

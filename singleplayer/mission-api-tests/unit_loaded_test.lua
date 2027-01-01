@@ -1,4 +1,4 @@
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 -- A transport loads and unloads a named pawn. A construction vehicle with an attached turret is
@@ -7,25 +7,30 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnSceneCountdown', 'orderTransportCountdown' },
+	},
+
 	spawnScene = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScene',
 		},
 		actions = { 'spawnDropship', 'spawnPassenger', 'spawnConstructor' },
 	},
 
 	-- Split off the spawn, since an order does not take on the frame its target unit is spawned.
 	orderTransport = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'orderTransport',
 		},
 		actions = { 'orderDropshipLoadAndUnload' },
 	},
 
 	passengerLoaded = {
-		type = triggerTypes.UnitLoaded,
+		type = conditionTypes.UnitLoaded,
 		parameters = {
 			passengerName = 'passenger',
 		},
@@ -33,7 +38,7 @@ local triggers = {
 	},
 
 	pawnLoadedByAtlas = {
-		type = triggerTypes.UnitLoaded,
+		type = conditionTypes.UnitLoaded,
 		parameters = {
 			passengerDefName = 'armpw',
 			teamName = 'player',
@@ -43,9 +48,9 @@ local triggers = {
 	},
 
 	passengerUnloaded = {
-		type = triggerTypes.UnitUnloaded,
+		type = conditionTypes.UnitUnloaded,
 		parameters = {
-			unitName = 'passenger',
+			includeUnit = { unitName = 'passenger' },
 			transportName = 'dropship',
 		},
 		actions = { 'messagePassengerUnloaded' },
@@ -53,7 +58,7 @@ local triggers = {
 
 	-- Never fires: the construction vehicle is not a transport.
 	turretAttached = {
-		type = triggerTypes.UnitLoaded,
+		type = conditionTypes.UnitLoaded,
 		parameters = {
 			passengerDefName = 'corvacct',
 		},
@@ -63,6 +68,16 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnSceneCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScene', seconds = 1, displayed = false },
+	},
+
+	orderTransportCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderTransport', seconds = 3, displayed = false },
+	},
 
 	spawnDropship = {
 		type = actionTypes.SpawnUnits,

@@ -70,6 +70,10 @@ local MapExport = VFS.Include("common/map_export.lua")
 ---@field done boolean
 ---@field ok boolean?
 ---@field uploadReady boolean?
+---@field kept string[]? sections not captured, still there as last saved
+---@field missed string[]? sections that failed with nothing saved to fall back on
+---@field replaced string[]? sections whose older files were copied to MapProjects/_replaced
+---@field left string[]? sections saved without what the old project has of them
 
 ---@class MapProjectDntsRecord
 ---@field textures table<integer, string>
@@ -95,6 +99,13 @@ local MapExport = VFS.Include("common/map_export.lua")
 ---@field prev table? the manifest of the previous save, if any
 ---@field mapOptions table<string, any>
 ---@field heightRange { min: number, max: number }?
+---@field source { dir: string, own: boolean, loaded: boolean, manifest: table, sections: table }? this session's project as it is on disk
+---@field asidePath string start of the names in _replaced
+---@field aside table<string, { name: string, copy: string }> by path: files copied there before being written over
+---@field empty table<string, boolean> sections known to be empty
+---@field kept string[] sections left as last saved
+---@field replaced string[] sections whose older files are in _replaced
+---@field left string[] sections whose saved version stays behind in the source's folder
 ---@field diffuse table?
 ---@field diffuseOnDiskUnloaded boolean?
 ---@field diffuseStateEmpty boolean?
@@ -148,20 +159,45 @@ local lastSaveInfo = nil
 -- updates trickle in.
 local dirtyCount = 0
 local dirtyGraceUntil = 0.0
--- The project whose diffuse/ squares the painter is known to hold. A save over a
--- project whose squares this session never loaded must not read the painter's
--- empty state as "no paint" and delete them.
+-- The folder this session's work was loaded from (a project, a snapshot, a transform's
+-- staging copy) or last saved to.
 ---@type string?
-local diffuseLoadedSlug = nil
+local sourceSlug = nil
+-- Sections whose state lives in one tool's Lua: gone with a /luaui reload, or when the
+-- tool is switched off and on. The others are engine state or kept by their widget.
+local TOOL_OF = {
+	splat = "SplatPainter",
+	surface = "SurfacePainter",
+	tileset = "TilesetTerrain",
+	diffuse = "DiffusePainter",
+	lights = "LightPlacer",
+	startpos = "StartPosTool",
+	startboxes = "StartPosTool",
+	weather = "WeatherBrush",
+	edge_extension = "mapedgeextension",
+	grass = "grassgl4",
+}
+-- Per section, the tool (its WG table) that loaded or saved the source's file, or true for
+-- a section without one. Only such a tool being empty means the section is.
+---@type table<string, any>
+local seen = setmetatable({}, { __mode = "v" })
+-- Per markDirty source, the tool that reported the edit.
+---@type table<string, any>
+local edited = setmetatable({}, { __mode = "v" })
+-- A reload before the game had an ID can lose the open project: then a save deletes nothing.
+local projectLost = false
 -- What the last load could not put on this canvas, carried to every save of the
 -- session so open + save never drops data. features: placements whose FeatureDef
 -- this session lacks (a captured map's own trees on a blank canvas). metal: the
 -- project's amounts by cell (mz * width + mx), which the canvas may clamp at
 -- maxMetal * 255 and truncate to maxMetal steps; a cell still within one step of
 -- its clamped source is saved as the source. env: the loaded environment.lua, whose keys
--- this build does not write are saved back as they came. Widget memory: /luaui reload drops it.
+-- this build does not write are saved back as they came. /luaui reload reads it back from disk.
 ---@type { features: table[]?, metal: table<integer, number>?, metalW: integer?, env: table? }
 local loadCarry = {}
+---@type table?
+local envState = nil -- what the terraform UI alone knew of the environment before a /luaui reload
+local envRestorePending = false -- until that UI is there to take it back
 
 -- Autosave (Settings > General): snapshots of the open project while it has
 -- unsaved changes, in MapProjects/_autosave/<project>-YYYYMMDDHHMM. Settings
@@ -294,18 +330,20 @@ local function fileSize(path)
 	return size
 end
 
--- Byte copy; returns the size written, nil when either end fails.
-local function copyFile(from, to)
-	local f = io.open(from, "rb")
+local function readFile(path)
+	local f = io.open(path, "rb")
 	if not f then
 		return nil
 	end
 	local data = f:read("*a")
 	f:close()
-	if not data then
-		return nil
-	end
-	return writeFile(to, data)
+	return data
+end
+
+-- Byte copy; returns the size written, nil when either end fails.
+local function copyFile(from, to)
+	local data = readFile(from)
+	return data and writeFile(to, data)
 end
 
 -- Numbers in the manifest: integers stay integers, floats get fixed precision
@@ -340,13 +378,8 @@ local function readRecent()
 	end
 	local raw = f:read("*a")
 	f:close()
-	raw = raw:gsub("^\239\187\191", "")
-	local chunk = loadstring(raw, nil, {})
-	if not chunk then
-		return {}
-	end
-	local ok, data = pcall(chunk)
-	if not ok or type(data) ~= "table" then
+	local data = MapExport.loadTable(raw)
+	if not data then
 		return {}
 	end
 	local out = {}
@@ -383,20 +416,7 @@ local function readLuaFile(path)
 	end
 	local raw = f:read("*a")
 	f:close()
-	-- A text editor may save the file with a UTF-8 byte order mark, which Lua cannot parse.
-	raw = raw:gsub("^\239\187\191", "")
-	local chunk, err = loadstring(raw, nil, {})
-	if not chunk then
-		return nil, "parse error: " .. tostring(err)
-	end
-	local ok, data = pcall(chunk)
-	if not ok then
-		return nil, "run error: " .. tostring(data)
-	end
-	if type(data) ~= "table" then
-		return nil, "not a table"
-	end
-	return data
+	return MapExport.loadTable(raw, "@" .. path)
 end
 
 -- Read a previously saved manifest (created timestamp + canonical height range
@@ -427,15 +447,30 @@ end
 -- Section reporting
 ----------------------------------------------------------------
 
-local function sectionOk(name, file, bytes, extra)
-	job.sections[#job.sections + 1] = { name = name, file = file, bytes = bytes or 0, extra = extra }
-end
+-- The files of each section; diffuse/ is a folder with its own handling.
+local SECTION_FILES = {
+	heightmap = { "heightmap.png" },
+	minimap = { "minimap.png" },
+	splat = { "splat.png" },
+	surface = { "surface.png", "surface.lua", "surface_v4.png" },
+	tileset = { "tileset.lua" },
+	metal = { "metal.lua" },
+	features = { "features.lua" },
+	units = { "units.lua" },
+	decals = { "decals.lua" },
+	startpos = { "startpos.lua" },
+	startboxes = { "startboxes.lua" },
+	lights = { "lights.lua" },
+	labels = { "labels.lua" },
+	environment = { "environment.lua" },
+	weather = { "weather.lua" },
+	edge_extension = { "edge_extension.lua" },
+	grass = { "grass_dist.tga", "grass_config.lua" },
+}
 
-local function sectionSkip(name, reason, failed)
-	job.skipped[#job.skipped + 1] = { name = name, reason = reason }
-	if failed then
-		job.uploadBlocked = true
-	end
+local function markSeen(name)
+	local tool = TOOL_OF[name]
+	seen[name] = tool and WG[tool] or true
 end
 
 local function warn(msg, informational)
@@ -444,6 +479,82 @@ local function warn(msg, informational)
 		job.uploadBlocked = true
 	end
 	echoP("WARNING: " .. msg)
+end
+
+-- The tool of the section loaded or saved the source's file.
+local function held(name)
+	local tool = TOOL_OF[name]
+	return seen[name] ~= nil and (tool == nil or seen[name] == WG[tool])
+end
+
+-- The source has this section on disk, but the tool that should hold it never loaded it.
+local function unseen(name)
+	return name ~= "minimap" and job.source ~= nil and job.source.sections[name] ~= nil and not held(name)
+end
+
+-- As unseen, and nobody edited it either. A compiled map fills these tools with its own
+-- content after a reload; that is no work of this session and must not replace the project's.
+local function untouched(name)
+	return unseen(name) and (edited[name] == nil or edited[name] ~= WG[TOOL_OF[name]])
+end
+
+-- Copies a file of the target folder to _replaced before the save changes it.
+local function keepAside(name, file)
+	local path = job.dir .. file
+	if job.aside[path] or not fileSize(path) then
+		return
+	end
+	local copy = job.asidePath .. file
+	Spring.CreateDir(copy:match("^(.*)/"))
+	if copyFile(path, copy) then
+		job.aside[path] = { name = name, copy = copy }
+	else
+		warn("could not keep a copy of the older " .. file)
+	end
+end
+
+-- The one rule for writing over or deleting a section: what this session has not loaded is
+-- copied aside first. `always`: for a write that keeps less than the tool holds.
+local function preserve(name, always)
+	local source = job.source
+	if not always and source and source.own and source.loaded and held(name) then
+		return
+	end
+	if name ~= "diffuse" then
+		for _, file in ipairs(SECTION_FILES[name]) do
+			keepAside(name, file)
+		end
+	elseif not (source and source.own) or seen.diffuseAside ~= WG.DiffusePainter then
+		seen.diffuseAside = WG.DiffusePainter -- once per painter: after that it holds what it writes over
+		for _, path in ipairs(VFS.DirList(job.dir .. "diffuse/", "*.png", VFS.RAW) or {}) do
+			keepAside(name, "diffuse/" .. basename(path))
+		end
+	end
+end
+
+-- Where a step writes its section.
+local function sectionPath(name, always)
+	preserve(name, always)
+	return job.dir .. SECTION_FILES[name][1]
+end
+
+local function sectionOk(name, file, bytes, extra)
+	local section = { name = name, file = file, bytes = bytes or 0, extra = extra }
+	job.sections[#job.sections + 1] = section
+	return section
+end
+
+local function sectionSkip(name, reason, failed)
+	job.skipped[#job.skipped + 1] = { name = name, reason = reason, failed = failed }
+	if failed then
+		job.uploadBlocked = true
+	end
+end
+
+-- The tool holds nothing for the section, so the saved files go too, unless it never held them.
+local function sectionEmpty(name, reason)
+	sectionSkip(name, reason)
+	job.empty[name] = not unseen(name)
 end
 
 local function findSection(name)
@@ -455,9 +566,96 @@ local function findSection(name)
 	return nil
 end
 
+-- A section this save did not capture and does not know to be empty stays as last saved: its
+-- files and its manifest entry, copied over when the save goes to another folder.
+local function carrySection(name)
+	local entry = job.source and job.source.sections[name]
+	if not (type(entry) == "table" and type(entry.file) == "string") then
+		return false
+	end
+	if not job.source.own then
+		preserve(name)
+	end
+	for _, file in ipairs(SECTION_FILES[name]) do
+		local path = job.dir .. file
+		local aside = job.aside[path]
+		if not job.source.own then
+			if not copyFile(job.source.dir .. file, path) then
+				os.remove(path)
+			end
+		elseif aside and readFile(path) ~= readFile(aside.copy) then
+			copyFile(aside.copy, path) -- the tool wrote its empty state first
+		end
+	end
+	local bytes = fileSize(job.dir .. entry.file)
+	if not bytes then
+		return false
+	end
+	if name == "heightmap" then
+		local range = job.source.manifest.map and job.source.manifest.map.height_range
+		job.heightRange = range and tonumber(range.min) and tonumber(range.max) and range or nil
+	elseif name == "units" then
+		job.unitsCount = tonumber(entry.count)
+	elseif name == "grass" then
+		job.grassPatchResolution = tonumber(entry.patch_resolution)
+	end
+	sectionOk(name, entry.file, bytes).carried = true
+	job.kept[#job.kept + 1] = name
+	return true
+end
+
+-- The source's diffuse/ images, except the names in `skip`, to another folder. Returns how many.
+local function copyDiffuse(to, skip)
+	local from, copied = job.source.dir .. "diffuse/", 0
+	Spring.CreateDir(to)
+	for _, path in ipairs(VFS.DirList(from, "*.png", VFS.RAW) or {}) do
+		local name = basename(path)
+		if not (skip and skip[name]) and copyFile(from .. name, to .. name) then
+			copied = copied + 1
+		end
+	end
+	return copied
+end
+
+local function wipeDiffuse()
+	for _, path in ipairs(VFS.DirList(job.dir .. "diffuse/", "*.png", VFS.RAW) or {}) do
+		os.remove(job.dir .. "diffuse/" .. basename(path))
+	end
+end
+
 ----------------------------------------------------------------
 -- Save steps (each returns true when finished; job.cursor holds chunk state)
 ----------------------------------------------------------------
+
+-- This session's project on disk: where it was loaded from or, with that gone, the project it
+-- saves to. Without a readable manifest (a git conflict in it) the files that are there count.
+local function findSource()
+	for _, fromFiles in ipairs({ false, true }) do
+		for _, slug in ipairs({ sourceSlug or false, currentSlug or false }) do
+			local dir = slug and (PROJECTS_DIR .. slug .. "/")
+			local manifest = dir and readPrevManifest(dir)
+			local sections = manifest and type(manifest.sections) == "table" and manifest.sections
+			if dir and fromFiles then
+				sections = {}
+				for name, files in pairs(SECTION_FILES) do
+					sections[name] = fileSize(dir .. files[1]) and { file = files[1] } or nil
+				end
+				local squares = #(VFS.DirList(dir .. "diffuse/", "sq_*.png", VFS.RAW) or {})
+				sections.diffuse = squares > 0 and { dir = "diffuse/", squares = squares } or nil
+			end
+			if sections and next(sections) then
+				return {
+					dir = dir,
+					own = dir == job.dir,
+					loaded = slug == sourceSlug,
+					manifest = manifest or {},
+					sections = sections,
+				}
+			end
+		end
+	end
+	return nil
+end
 
 local function stepPrepare()
 	Spring.CreateDir(job.dir .. "assets/decals")
@@ -465,6 +663,7 @@ local function stepPrepare()
 	Spring.CreateDir(job.dir .. "mission")
 
 	job.prev = readPrevManifest(job.dir)
+	job.source = findSource()
 	job.mapOptions = Spring.GetMapOptions() or {}
 
 	local mo = job.mapOptions
@@ -568,13 +767,13 @@ local function stepHeightmap()
 	local png = heightmapPNG.encodeGray16(c.w, c.h, samples, minH, maxH)
 	if not png then
 		warn("heightmap PNG encode failed; section skipped")
-		sectionSkip("heightmap", "encode failed")
+		sectionSkip("heightmap", "encode failed", true)
 		return true
 	end
-	local bytes = writeFile(job.dir .. "heightmap.png", png)
+	local bytes = writeFile(sectionPath("heightmap"), png)
 	if not bytes then
 		warn("could not write heightmap.png")
-		sectionSkip("heightmap", "write failed")
+		sectionSkip("heightmap", "write failed", true)
 		return true
 	end
 	job.heightRange = { min = minH, max = maxH }
@@ -589,11 +788,16 @@ local function stepSplat()
 	if not c.requested then
 		local hasState = sp and sp.hasSplatState and sp.hasSplatState()
 		local mapHas = sp and sp.hasMapDistribution and sp.hasMapDistribution()
-		if not (hasState or mapHas) then
-			sectionSkip("splat", "no splat paint state (painter inactive or blank map without DNTS)")
+		if not sp then
+			sectionSkip("splat", "splat painter not loaded")
 			return true
 		end
-		sp.saveSplats(job.dir .. "splat.png")
+		-- the map's own distribution stands in for paint only where none is saved
+		if not (hasState or (mapHas and not unseen("splat"))) then
+			sectionEmpty("splat", "no splat paint state (painter unused or blank map without DNTS)")
+			return true
+		end
+		sp.saveSplats(sectionPath("splat"))
 		c.requested = true
 		c.ticks = 0
 		return false
@@ -601,13 +805,13 @@ local function stepSplat()
 	c.ticks = c.ticks + 1
 	if not sp then
 		warn("splat painter was turned off during the save")
-		sectionSkip("splat", "painter turned off during the save")
+		sectionSkip("splat", "painter turned off during the save", true)
 		return true
 	end
 	if sp.isSavePending() then
 		if c.ticks > SPLAT_TIMEOUT_TICKS then
 			warn("splat save timed out (painter draw pump never ran)")
-			sectionSkip("splat", "timeout")
+			sectionSkip("splat", "timeout", true)
 			return true
 		end
 		return false
@@ -648,8 +852,12 @@ local function stepSurface()
 	local sp = WG.SurfacePainter
 	local c = job.cursor
 	if not c.requested then
-		if not (sp and sp.hasMaskState and sp.hasMaskState()) then
-			sectionSkip("surface", "no surface paint state (painter inactive or never used)")
+		if not (sp and sp.hasMaskState) then
+			sectionSkip("surface", "surface painter not loaded")
+			return true
+		end
+		if not sp.hasMaskState() then
+			sectionEmpty("surface", "no surface paint state")
 			return true
 		end
 		-- the painter writes no _v4 without variant 4 paint, so a leftover one
@@ -665,20 +873,22 @@ local function stepSurface()
 	if not sp then
 		surfaceStage.clear()
 		warn("surface painter was turned off during the save")
-		sectionSkip("surface", "painter turned off during the save")
+		sectionSkip("surface", "painter turned off during the save", true)
 		return true
 	end
 	if sp.isSavePending() then
 		if c.ticks > SPLAT_TIMEOUT_TICKS then
 			warn("surface mask save timed out (painter draw pump never ran)")
-			sectionSkip("surface", "timeout")
+			sectionSkip("surface", "timeout", true)
 			return true
 		end
 		return false
 	end
 	local staged = fileSize(surfaceStage.main)
-	local bytes = staged and copyFile(surfaceStage.main, job.dir .. "surface.png")
-	if bytes and fileSize(surfaceStage.v4) and not copyFile(surfaceStage.v4, job.dir .. "surface_v4.png") then
+	local bytes = staged and copyFile(surfaceStage.main, sectionPath("surface"))
+	if bytes and not fileSize(surfaceStage.v4) then
+		os.remove(job.dir .. "surface_v4.png") -- the loader takes it wherever it finds one
+	elseif bytes and not copyFile(surfaceStage.v4, job.dir .. "surface_v4.png") then
 		warn("could not copy surface_v4.png into the project; variant 4 paint is not saved")
 	end
 	surfaceStage.clear()
@@ -754,8 +964,6 @@ end
 
 -- Full tileset configuration (knobs, metal-spot style and lights, slot-4 extra
 -- layer, ramp, tints, pattern frame), so a project round-trips the TILESET window.
--- Not in SECTION_FILES on purpose: a save without the tileset widget keeps the
--- previous tileset.lua (its state cannot have changed) instead of deleting it.
 local function stepTileset()
 	local T = WG.TilesetTerrain
 	if not (T and T.getKnobs and T.getActiveBiome) then
@@ -858,11 +1066,11 @@ local function stepTileset()
 	lines[#lines + 1] = "\t},"
 	lines[#lines + 1] = "}"
 	lines[#lines + 1] = ""
-	local bytes = writeFile(job.dir .. "tileset.lua", table.concat(lines, "\n"))
+	local bytes = writeFile(sectionPath("tileset"), table.concat(lines, "\n"))
 	if bytes then
 		sectionOk("tileset", "tileset.lua", bytes, #keys .. " knobs, biome '" .. tostring(biomeKey) .. "'")
 	else
-		sectionSkip("tileset", "write failed")
+		sectionSkip("tileset", "write failed", true)
 	end
 	return true
 end
@@ -874,7 +1082,7 @@ end
 -- manifest section is carried forward so the loader still sees the old files.
 -- Only a genuine "no paint state" marks the folder deletable.
 local function diffuseFailSkip(reason, notLoaded)
-	local prev = job.prev and job.prev.sections and job.prev.sections.diffuse
+	local prev = job.source and job.source.sections.diffuse
 	if prev or reason ~= "diffuse painter widget not loaded" then
 		job.uploadBlocked = true
 	end
@@ -890,9 +1098,18 @@ local function diffuseFailSkip(reason, notLoaded)
 			squareSize = tonumber(prev.square_size) or 1024,
 			count = tonumber(prev.squares) or 0,
 		}
-		sectionOk("diffuse", "diffuse/", tonumber(prev.bytes) or 0, "carried forward from previous save")
+		if not job.source.own then
+			preserve("diffuse")
+			wipeDiffuse()
+			if copyDiffuse(job.dir .. "diffuse/") < job.diffuse.count then
+				warn("not every diffuse square could be copied from " .. job.source.dir)
+			end
+		end
+		local extra = "carried forward from previous save"
+		sectionOk("diffuse", "diffuse/", tonumber(prev.bytes) or 0, extra).carried = true
+		job.kept[#job.kept + 1] = "diffuse"
 	else
-		sectionSkip("diffuse", reason)
+		sectionSkip("diffuse", reason, reason ~= "diffuse painter widget not loaded")
 	end
 	return true
 end
@@ -905,32 +1122,26 @@ local function stepDiffuse()
 		if not (dp and dp.saveProject) then
 			return diffuseFailSkip("diffuse painter widget not loaded")
 		end
-		-- Guard the open project when its squares on disk were never loaded this
-		-- session. A Save As over another project replaces it on purpose.
-		local prevDiffuse = job.prev and job.prev.sections and job.prev.sections.diffuse
-		local guarded = prevDiffuse and prevDiffuse.dir and job.slug == currentSlug
-		job.diffuseOnDiskUnloaded = (guarded and diffuseLoadedSlug ~= job.slug) and true or false
+		job.diffuseOnDiskUnloaded = unseen("diffuse")
 		local mo = job.mapOptions
 		local isBlank = (mo.blank_map_x or mo.blank_map_y) and true or false
-		if isBlank and not (dp.hasProjectState and dp.hasProjectState()) then
+		if (isBlank or job.diffuseOnDiskUnloaded) and not (dp.hasProjectState and dp.hasProjectState()) then
 			if job.diffuseOnDiskUnloaded then
 				-- The painter's empty state says nothing about squares never
 				-- loaded, and cleanup would delete them: carry the section forward.
 				return diffuseFailSkip(
 					"diffuse/ holds "
-						.. (tonumber(job.prev.sections.diffuse.squares) or 0)
+						.. (tonumber(job.source.sections.diffuse.squares) or 0)
 						.. " square(s) this session never loaded",
 					true
 				)
 			end
 			sectionSkip("diffuse", "no diffuse paint state")
-			job.diffuseStateEmpty = true -- the ONE case where cleanup may wipe diffuse/
-			if not (job.autosave or job.internal) then
-				diffuseLoadedSlug = job.slug -- an empty painter now matches an empty folder
-			end
+			job.diffuseStateEmpty = true
 			return true
 		end
 		Spring.CreateDir(job.dir .. "diffuse")
+		preserve("diffuse")
 		if not dp.saveProject(job.dir .. "diffuse/", not isBlank) then
 			return diffuseFailSkip("painter is busy")
 		end
@@ -954,10 +1165,7 @@ local function stepDiffuse()
 	end
 	-- The loader globs diffuse/, so remove anything this save did not write. The
 	-- VFS listing reliably covers files from earlier sessions, not this one.
-	local writtenSet = {}
-	for _, f in ipairs(res.squares) do
-		writtenSet[f] = true
-	end
+	local writtenSet = table.toSet(res.squares)
 	for _, key in ipairs(res.channels) do
 		writtenSet["channel_" .. key .. ".png"] = true
 	end
@@ -966,7 +1174,7 @@ local function stepDiffuse()
 	for _, p in ipairs(existing) do
 		local name = basename(p)
 		if not writtenSet[name] then
-			if job.diffuseOnDiskUnloaded then
+			if job.diffuseOnDiskUnloaded and job.source.own then
 				-- Squares this session never loaded are not stale, they are
 				-- unseen: leave them for the next load's glob to pick up.
 				kept = kept + 1
@@ -975,12 +1183,11 @@ local function stepDiffuse()
 			end
 		end
 	end
+	if job.diffuseOnDiskUnloaded and not job.source.own then
+		kept = copyDiffuse(job.dir .. "diffuse/", writtenSet)
+	end
 	if kept > 0 then
 		warn(string.format("kept %d unloaded diffuse square(s) beside the %d captured", kept, #res.squares))
-	elseif not (job.autosave or job.internal) then
-		-- The folder is exactly what the painter holds. A snapshot's folder is
-		-- too, but the painter's project is still the one it was loaded from.
-		diffuseLoadedSlug = job.slug
 	end
 	local bytes = 0
 	for name in pairs(writtenSet) do
@@ -998,7 +1205,8 @@ local function stepDiffuse()
 		"diffuse/",
 		bytes,
 		#res.squares .. " squares" .. (#res.channels > 0 and (", channels: " .. table.concat(res.channels, " ")) or "")
-	)
+	).partial = kept
+		> 0
 	if (res.failed or 0) > 0 then
 		warn(res.failed .. " diffuse square(s) failed to capture")
 	end
@@ -1057,16 +1265,16 @@ local function stepMetal()
 	end
 
 	if c.spots == 0 then
-		sectionSkip("metal", "no metal on map")
+		sectionEmpty("metal", "no metal on map")
 		return true
 	end
 	lines[#lines + 1] = "  },"
 	lines[#lines + 1] = "}"
-	local bytes = writeFile(job.dir .. "metal.lua", table.concat(lines, "\n"))
+	local bytes = writeFile(sectionPath("metal"), table.concat(lines, "\n"))
 	if bytes then
 		sectionOk("metal", "metal.lua", bytes, c.spots .. " spots")
 	else
-		sectionSkip("metal", "write failed")
+		sectionSkip("metal", "write failed", true)
 	end
 	return true
 end
@@ -1101,7 +1309,7 @@ local function writeFeaturesUnsynced(reason)
 		entries[#entries + 1] = e -- unspawnable placements from the load
 	end
 	if #entries == 0 then
-		sectionSkip("features", "no features on map")
+		sectionEmpty("features", "no features on map")
 		return true
 	end
 	table.sort(entries, function(a, b)
@@ -1123,12 +1331,12 @@ local function writeFeaturesUnsynced(reason)
 	lines[#lines + 1] = "\t},"
 	lines[#lines + 1] = "}"
 	lines[#lines + 1] = "return setcfg"
-	local bytes = writeFile(job.dir .. "features.lua", table.concat(lines, "\n"))
+	local bytes = writeFile(sectionPath("features", true), table.concat(lines, "\n"))
 	if bytes then
 		warn("features saved without transform data (" .. reason .. ")")
 		sectionOk("features", "features.lua", bytes, #entries .. " features")
 	else
-		sectionSkip("features", "write failed")
+		sectionSkip("features", "write failed", true)
 	end
 	return true
 end
@@ -1178,7 +1386,7 @@ local function stepFeatures()
 		entries[#entries + 1] = e -- unspawnable placements from the load
 	end
 	if #entries == 0 then
-		sectionSkip("features", "no features on map")
+		sectionEmpty("features", "no features on map")
 		return true
 	end
 
@@ -1243,11 +1451,11 @@ local function stepFeatures()
 	lines[#lines + 1] = "	},"
 	lines[#lines + 1] = "}"
 	lines[#lines + 1] = "return setcfg"
-	local bytes = writeFile(job.dir .. "features.lua", table.concat(lines, "\n"))
+	local bytes = writeFile(sectionPath("features"), table.concat(lines, "\n"))
 	if bytes then
 		sectionOk("features", "features.lua", bytes, #entries .. " features")
 	else
-		sectionSkip("features", "write failed")
+		sectionSkip("features", "write failed", true)
 	end
 	return true
 end
@@ -1338,6 +1546,7 @@ local function stepUnits()
 			warn("'save units loadout' was OFF — the previous save's units.lua will be removed", true)
 		end
 		sectionSkip("units", "'save units loadout' toggle off")
+		job.empty.units = true -- the user's choice, asked in the dialog
 		return true
 	end
 	local c = job.cursor
@@ -1352,7 +1561,7 @@ local function stepUnits()
 	if not (unitsRx and unitsRx.done) then
 		if c.ticks > UNITS_TIMEOUT_TICKS then
 			warn("units export timed out (is the Map Project Unit Loadout gadget loaded?)")
-			sectionSkip("units", "export timeout")
+			sectionSkip("units", "export timeout", true)
 			unitsRx = nil
 			return true
 		end
@@ -1362,12 +1571,12 @@ local function stepUnits()
 	unitsRx = nil
 	if rx.denied then
 		warn("units export refused: " .. rx.denied)
-		sectionSkip("units", rx.denied)
+		sectionSkip("units", rx.denied, true)
 		return true
 	end
 	local entries = parseUnitBatches(rx.batches)
 	if #entries == 0 then
-		sectionSkip("units", "no units on map")
+		sectionEmpty("units", "no units on map")
 		return true
 	end
 	-- Unit IDs are transient; order by content for deterministic diffs.
@@ -1407,12 +1616,12 @@ local function stepUnits()
 	end
 	lines[#lines + 1] = "\t},"
 	lines[#lines + 1] = "}"
-	local bytes = writeFile(job.dir .. "units.lua", table.concat(lines, "\n"))
+	local bytes = writeFile(sectionPath("units"), table.concat(lines, "\n"))
 	if bytes then
 		job.unitsCount = #entries
 		sectionOk("units", "units.lua", bytes, #entries .. " units")
 	else
-		sectionSkip("units", "write failed")
+		sectionSkip("units", "write failed", true)
 	end
 	return true
 end
@@ -1423,13 +1632,13 @@ local function stepDecals()
 		sectionSkip("decals", "decal placer not loaded")
 		return true
 	end
-	local path = job.dir .. "decals.lua"
+	local path = sectionPath("decals")
 	local n = dp.saveProject(path)
 	if not n then
 		sectionSkip("decals", "save failed", true)
 	elseif n == 0 then
 		os.remove(path)
-		sectionSkip("decals", "no placed decals")
+		sectionEmpty("decals", "no placed decals")
 	else
 		sectionOk("decals", "decals.lua", fileSize(path), n .. " decals")
 	end
@@ -1445,16 +1654,16 @@ local function stepLights()
 	---@type number
 	local count = lp.getPlacedCount and lp.getPlacedCount() or 0
 	if count == 0 then
-		sectionSkip("lights", "no placed lights")
+		sectionEmpty("lights", "no placed lights")
 		return true
 	end
-	local path = job.dir .. "lights.lua"
+	local path = sectionPath("lights")
 	lp.save(path)
 	local bytes = fileSize(path)
 	if bytes then
 		sectionOk("lights", "lights.lua", bytes, count .. " lights")
 	else
-		sectionSkip("lights", "write failed")
+		sectionSkip("lights", "write failed", true)
 	end
 	return true
 end
@@ -1465,13 +1674,13 @@ local function stepLabels()
 		sectionSkip("labels", "map labels widget not loaded")
 		return true
 	end
-	local path = job.dir .. "labels.lua"
+	local path = sectionPath("labels")
 	local n = ml.saveProject(path)
 	if not n then
 		sectionSkip("labels", "save failed", true)
 	elseif n == 0 then
 		os.remove(path)
-		sectionSkip("labels", "no comments placed")
+		sectionEmpty("labels", "no comments placed")
 	else
 		sectionOk("labels", "labels.lua", fileSize(path), n .. " comments")
 	end
@@ -1485,17 +1694,20 @@ local function stepStartPos()
 		sectionSkip("startboxes", "startpos tool not loaded")
 		return true
 	end
-	local posPath = job.dir .. "startpos.lua"
-	if st.saveStartPositions(nil, posPath) then
-		sectionOk("startpos", "startpos.lua", fileSize(posPath))
+	local state = st.getState()
+	if untouched("startpos") or (unseen("startpos") and #state.positions == 0) then
+		sectionSkip("startpos", "the saved ones were not loaded, and nothing was placed since")
+	elseif st.saveStartPositions(nil, sectionPath("startpos")) then
+		sectionOk("startpos", "startpos.lua", fileSize(job.dir .. "startpos.lua"))
 	else
-		sectionSkip("startpos", "write failed")
+		sectionSkip("startpos", "write failed", true)
 	end
-	local boxPath = job.dir .. "startboxes.lua"
-	if st.saveStartboxes(nil, boxPath) then
-		sectionOk("startboxes", "startboxes.lua", fileSize(boxPath))
+	if untouched("startboxes") or (unseen("startboxes") and #state.startboxes == 0) then
+		sectionSkip("startboxes", "the saved ones were not loaded, and nothing was placed since")
+	elseif st.saveStartboxes(nil, sectionPath("startboxes")) then
+		sectionOk("startboxes", "startboxes.lua", fileSize(job.dir .. "startboxes.lua"))
 	else
-		sectionSkip("startboxes", "write failed")
+		sectionSkip("startboxes", "write failed", true)
 	end
 	return true
 end
@@ -1528,11 +1740,11 @@ local function stepEnvironment()
 		return true
 	end
 	content = MapExport.carryKeys(content, loadCarry.env)
-	local bytes = writeFile(job.dir .. "environment.lua", content)
+	local bytes = writeFile(sectionPath("environment"), content)
 	if bytes then
 		sectionOk("environment", "environment.lua", bytes)
 	else
-		sectionSkip("environment", "write failed")
+		sectionSkip("environment", "write failed", true)
 	end
 	return true
 end
@@ -1543,9 +1755,13 @@ local function stepWeather()
 		sectionSkip("weather", "weather brush not loaded")
 		return true
 	end
+	if untouched("weather") then
+		sectionSkip("weather", "the saved weather was not loaded, and none was placed since")
+		return true
+	end
 	local spawners = wb.getPersistentSpawners()
 	if #spawners == 0 then
-		sectionSkip("weather", "no persistent weather spawners")
+		sectionEmpty("weather", "no persistent weather spawners")
 		return true
 	end
 	-- Absolute frame fields are session-local; persist the configured lifetime in
@@ -1597,11 +1813,11 @@ local function stepWeather()
 	end
 	lines[#lines + 1] = "\t},"
 	lines[#lines + 1] = "}"
-	local bytes = writeFile(job.dir .. "weather.lua", table.concat(lines, "\n"))
+	local bytes = writeFile(sectionPath("weather"), table.concat(lines, "\n"))
 	if bytes then
 		sectionOk("weather", "weather.lua", bytes, #spawners .. " spawners")
 	else
-		sectionSkip("weather", "write failed")
+		sectionSkip("weather", "write failed", true)
 	end
 	return true
 end
@@ -1617,15 +1833,15 @@ local function stepEdgeExtension()
 	end
 	local settings = ee.getProjectSettings()
 	if type(settings) ~= "table" or next(settings) == nil then
-		sectionSkip("edge_extension", "no settings")
+		sectionEmpty("edge_extension", "no settings")
 		return true
 	end
-	local path = job.dir .. "edge_extension.lua"
+	local path = sectionPath("edge_extension")
 	local bytes = writeFile(path, "return " .. MapExport.serialize(settings) .. "\n")
 	if bytes then
 		sectionOk("edge_extension", "edge_extension.lua", bytes)
 	else
-		sectionSkip("edge_extension", "write failed")
+		sectionSkip("edge_extension", "write failed", true)
 	end
 	return true
 end
@@ -1636,11 +1852,15 @@ local function stepGrass()
 		sectionSkip("grass", "grass widget not loaded")
 		return true
 	end
-	if not (api.hasGrass and api.hasGrass()) then
-		sectionSkip("grass", "no grass on map")
+	if untouched("grass") then
+		sectionSkip("grass", "the saved grass was not loaded, and none was painted since")
 		return true
 	end
-	local tgaPath = job.dir .. "grass_dist.tga"
+	if not (api.hasGrass and api.hasGrass()) then
+		sectionEmpty("grass", "no grass on map")
+		return true
+	end
+	local tgaPath = sectionPath("grass")
 	if not api.saveGrassTGA(tgaPath) then
 		sectionSkip("grass", "TGA write failed", true)
 		return true
@@ -1838,48 +2058,65 @@ local function stepAssets()
 	return true
 end
 
--- Canonical section files: anything present on disk but NOT written this save is
--- stale state from a previous save (e.g. metal cleared since) and must go, or a
--- file-presence loader would resurrect deleted state.
-local SECTION_FILES = {
-	heightmap = { "heightmap.png" },
-	-- The thumbnail too: when the minimap step skips, an older picture would
-	-- show terrain the project no longer has.
-	minimap = { "minimap.png" },
-	splat = { "splat.png" },
-	metal = { "metal.lua" },
-	features = { "features.lua" },
-	units = { "units.lua" },
-	decals = { "decals.lua" },
-	startpos = { "startpos.lua" },
-	startboxes = { "startboxes.lua" },
-	lights = { "lights.lua" },
-	labels = { "labels.lua" },
-	environment = { "environment.lua" },
-	weather = { "weather.lua" },
-	grass = { "grass_dist.tga", "grass_config.lua" },
-}
-
+-- What this save did not write: kept as last saved, unless the section is known to be empty.
+-- Another project that is saved over loses its sections, but nothing is deleted while this
+-- session cannot tell what its own project holds.
 local function stepCleanupStale()
+	local source = job.source
+	local isNew = not (sourceSlug or currentSlug or projectLost) -- a canvas never saved
+	local replaces = isNew or (source ~= nil and not source.own)
+	-- A transform's staging copy goes with the next start: what stays behind there is copied out.
+	local staged = source and not job.autosave and source.dir:find(PROJECTS_DIR .. TRANSFORM_DIR .. "/", 1, true) == 1
+	local listed = {}
+	local function listReplaced(name)
+		if not listed[name] then
+			listed[name] = true
+			job.replaced[#job.replaced + 1] = name
+		end
+	end
+	if staged and job.diffuseOnDiskUnloaded and findSection("diffuse") then
+		if copyDiffuse(job.asidePath .. "transformed-diffuse/") > 0 then
+			listReplaced("diffuse")
+		end
+	end
 	for name, files in pairs(SECTION_FILES) do
-		if not findSection(name) then
-			for _, file in ipairs(files) do
-				local path = job.dir .. file
-				if fileSize(path) then
-					os.remove(path)
+		if findSection(name) then
+			if replaces and unseen(name) and staged then
+				Spring.CreateDir(PROJECTS_DIR .. "_replaced")
+				for _, file in ipairs(files) do
+					copyFile(source.dir .. file, job.asidePath .. "transformed-" .. file)
 				end
+				listReplaced(name)
+			elseif replaces and unseen(name) then
+				job.left[#job.left + 1] = name
+			end
+		elseif name == "minimap" then
+			os.remove(job.dir .. files[1]) -- an older picture would show terrain the project no longer has
+		elseif not (not job.empty[name] and carrySection(name)) and (replaces or (source and job.empty[name])) then
+			preserve(name)
+			for _, file in ipairs(files) do
+				os.remove(job.dir .. file)
 			end
 		end
 	end
-	-- Clear diffuse/ only when the paint state is genuinely empty. Failure skips
-	-- carry the previous section forward: wiping it because the painter was
-	-- disabled would lose data.
-	if not findSection("diffuse") and job.diffuseStateEmpty then
-		local existing = VFS.DirList(job.dir .. "diffuse/", "*.png", VFS.RAW) or {}
-		for _, p in ipairs(existing) do
-			os.remove(job.dir .. "diffuse/" .. basename(p))
+	if not findSection("diffuse") then
+		if source and not job.diffuseStateEmpty and source.sections.diffuse then
+			diffuseFailSkip("the diffuse step stopped")
+		elseif replaces or (source and job.diffuseStateEmpty) then
+			preserve("diffuse")
+			wipeDiffuse()
 		end
 	end
+	for path, aside in pairs(job.aside) do
+		if readFile(path) == readFile(aside.copy) then
+			os.remove(aside.copy)
+		else
+			listReplaced(aside.name)
+		end
+	end
+	table.sort(job.replaced)
+	table.sort(job.kept)
+	table.sort(job.left)
 	return true
 end
 
@@ -2006,20 +2243,21 @@ local function stepManifest()
 		if job.dnts.detail then
 			add(string.format("\t\t\tdetail = %q,", job.dnts.detail))
 		end
-		local function quad(name, t)
+		local function quad(name, t, fmt)
 			add(
 				string.format(
 					"\t\t\t%s = { %s, %s, %s, %s },",
 					name,
-					fmtNum(t[1] or 0),
-					fmtNum(t[2] or 0),
-					fmtNum(t[3] or 0),
-					fmtNum(t[4] or 0)
+					fmt(t[1] or 0),
+					fmt(t[2] or 0),
+					fmt(t[3] or 0),
+					fmt(t[4] or 0)
 				)
 			)
 		end
-		quad("scales", job.dnts.scales)
-		quad("mults", job.dnts.mults)
+		-- Exact: a scale like 1/96 does not fit four decimals
+		quad("scales", job.dnts.scales, MapExport.fmtNumber)
+		quad("mults", job.dnts.mults, fmtNum)
 		add(string.format("\t\t\tdiffuse_alpha = %s,", fmtNum(job.dnts.diffuse_alpha)))
 		add("\t\t},")
 	end
@@ -2116,6 +2354,9 @@ local function stepManifest()
 	add("}")
 	add("")
 
+	if not prev then
+		keepAside("project", "project.lua") -- there, but unreadable
+	end
 	local bytes = writeFile(job.dir .. "project.lua", table.concat(lines, "\n"))
 	if not bytes then
 		job.failed = "could not write project.lua (the manifest is the commit marker — this save is INVALID)"
@@ -2185,7 +2426,7 @@ local function stepMinimap()
 		job.minimapSize = { w = w, h = h }
 		sectionOk("minimap", "minimap.png", fileSize(path), string.format("%dx%d", w, h))
 	else
-		sectionSkip("minimap", "write failed")
+		sectionSkip("minimap", "write failed", true)
 	end
 	return true
 end
@@ -2209,8 +2450,8 @@ local STEPS = {
 	{ name = "weather", run = stepWeather },
 	{ name = "edge_extension", run = stepEdgeExtension },
 	{ name = "grass", run = stepGrass },
+	{ name = "cleanup", run = stepCleanupStale }, -- before assets: they follow the decals the project ends up with
 	{ name = "assets", run = stepAssets },
-	{ name = "cleanup", run = stepCleanupStale },
 	{ name = "manifest", run = stepManifest },
 }
 
@@ -2223,6 +2464,15 @@ local function finishSave()
 	job.result.done = true
 	job.result.ok = not job.failed
 	job.result.uploadReady = not job.failed and not job.uploadBlocked and findSection("heightmap") ~= nil
+	job.result.kept = job.kept
+	job.result.replaced = job.replaced
+	job.result.left = job.left
+	job.result.missed = {}
+	for _, s in ipairs(job.skipped) do
+		if s.failed and not findSection(s.name) then
+			table.insert(job.result.missed, s.name)
+		end
+	end
 	if job.internal then
 		-- neither receipt: the transform holds its own
 	elseif job.autosave then
@@ -2258,6 +2508,12 @@ local function finishSave()
 	else
 		echoP("saved project '" .. job.slug .. "' to " .. job.dir)
 		currentSlug = job.slug
+		sourceSlug = job.slug
+		for _, s in ipairs(job.sections) do
+			if not (s.carried or s.partial) then
+				markSeen(s.name)
+			end
+		end
 		dirtyCount = 0
 		autosaveDirtyMark = 0
 		dirtyGraceUntil = os.clock() + 2
@@ -2265,6 +2521,15 @@ local function finishSave()
 	end
 	for _, s in ipairs(job.skipped) do
 		echoP(string.format("  %-12s skipped: %s", s.name, s.reason))
+	end
+	if #job.kept > 0 then
+		echoP("  kept as last saved: " .. table.concat(job.kept, ", "))
+	end
+	if #job.replaced > 0 then
+		echoP("  older files of " .. table.concat(job.replaced, ", ") .. " are at " .. job.asidePath .. "*")
+	end
+	if #job.left > 0 then
+		echoP("  not loaded, so only in " .. job.source.dir .. ": the earlier " .. table.concat(job.left, ", "))
 	end
 	if #job.warnings > 0 then
 		echoP(#job.warnings .. " warning(s) above")
@@ -2294,6 +2559,12 @@ local function startSave(slug, opts)
 		return false
 	end
 	slug = ok
+	-- Windows folders ignore case: another spelling of the open project is still that project.
+	for _, open in pairs({ current = currentSlug, source = sourceSlug }) do
+		if slug:lower() == open:lower() then
+			slug = open
+		end
+	end
 	if not heightmapPNG then
 		heightmapPNG = require("luaui/Widgets/cmd_terraform_brush_png")
 	end
@@ -2305,6 +2576,13 @@ local function startSave(slug, opts)
 		cursor = {},
 		sections = {},
 		skipped = {},
+		-- "." cannot be in a slug, so Team Sync's own copies there never match (and prune) these
+		asidePath = PROJECTS_DIR .. "_replaced/saved." .. slug:gsub("/", "__") .. os.date("-%Y%m%d%H%M%S-"),
+		aside = {},
+		empty = {},
+		kept = {},
+		replaced = {},
+		left = {},
 		warnings = {},
 		saveUnits = (opts and opts.saveUnits) and true or false,
 		autosave = (opts and opts.autosave) and true or false,
@@ -2704,6 +2982,9 @@ local function moveProject(slug, target)
 	if currentSlug == from then
 		currentSlug = to
 	end
+	if sourceSlug == from then
+		sourceSlug = to
+	end
 	-- The journal addresses projects by slug, so the entry has to follow.
 	local kept = {}
 	for _, e in ipairs(readRecent()) do
@@ -3017,8 +3298,8 @@ local function writePointer(t)
 	return writeFile(POINTER_PATH, content) ~= nil
 end
 
--- Counts clients rather than team-attached players: a map editor session runs with no teams
--- at all, so its lone spectator counts as zero. api_permissions gates the same way.
+-- The count leaves out spectators, so a map editor session, which runs with no teams, counts
+-- as zero. api_permissions gates the same way.
 local function isLocalSession()
 	local count = BAR.Utilities and BAR.Utilities.GetPlayerCount and BAR.Utilities.GetPlayerCount()
 
@@ -3035,12 +3316,8 @@ local function readPointer()
 	if not raw or raw == "" then
 		return nil
 	end
-	local chunk = loadstring(raw, nil, {})
-	if not chunk then
-		return nil
-	end
-	local ok, t = pcall(chunk)
-	if ok and type(t) == "table" and type(t.path) == "string" then
+	local t = MapExport.loadTable(raw)
+	if t and type(t.path) == "string" then
 		return t
 	end
 	return nil
@@ -3112,6 +3389,7 @@ end
 ----------------------------------------------------------------
 
 local function loadOk(name, detail)
+	markSeen(name)
 	loadJob.loaded[#loadJob.loaded + 1] = { name = name, detail = detail }
 end
 
@@ -3489,7 +3767,6 @@ end
 local function phaseDiffuse(c)
 	local sec = loadJob.manifest.sections and loadJob.manifest.sections.diffuse
 	if not (sec and sec.dir) then
-		diffuseLoadedSlug = loadJob.slug -- nothing on disk for the painter to be missing
 		return true
 	end
 	local dp = WG.DiffusePainter
@@ -3549,7 +3826,6 @@ local function phaseDiffuse(c)
 	if not res or res.error or ((res.loaded or 0) == 0 and (res.channels or 0) == 0) then
 		loadSkip("diffuse", (res and (res.error or ((res.failed or 0) .. " square(s) failed"))) or "no result reported")
 	else
-		diffuseLoadedSlug = loadJob.slug
 		loadOk(
 			"diffuse",
 			(res.loaded or 0)
@@ -3561,6 +3837,58 @@ local function phaseDiffuse(c)
 		end
 	end
 	return true
+end
+
+-- Remember the amounts of a metal.lua for the save (see loadCarry).
+local function carryMetal(data)
+	local width = tonumber(data.width)
+	local carry = {}
+	for _, s in ipairs(data.spots) do
+		local mx, mz, amount = tonumber(s.mx), tonumber(s.mz), tonumber(s.amount)
+		if width and mx and mz and amount then
+			carry[mz * width + mx] = amount
+		end
+	end
+	loadCarry.metal, loadCarry.metalW = carry, width
+end
+
+-- The placements of an object list whose FeatureDef this session lacks, and their counts by name.
+local function unknownFeatures(list)
+	local carried, missing = {}, {}
+	for _, f in ipairs(type(list) == "table" and list or {}) do
+		if type(f) == "table" and type(f.name) == "string" and not FeatureDefNames[f.name] then
+			local x, z = tonumber(f.x), tonumber(f.z)
+			if x and z then
+				carried[#carried + 1] = {
+					name = f.name,
+					x = x,
+					z = z,
+					rot = tonumber(f.rot or f.heading) or 0,
+					pitch = tonumber(f.pitch),
+					roll = tonumber(f.roll),
+					y = tonumber(f.y),
+					scale = tonumber(f.scale),
+				}
+				missing[f.name] = (missing[f.name] or 0) + 1
+			end
+		end
+	end
+	return carried, missing
+end
+
+-- After a /luaui reload: loadCarry again, from the project on disk.
+local function recallCarry()
+	local dir = PROJECTS_DIR .. sourceSlug .. "/"
+	local metal = readLuaFile(dir .. "metal.lua")
+	if metal and type(metal.spots) == "table" then
+		carryMetal(metal)
+	end
+	local features = readLuaFile(dir .. "features.lua")
+	if features then
+		loadCarry.features = unknownFeatures(features.objectlist or features)
+	end
+	loadCarry.env = readLuaFile(dir .. "environment.lua")
+	envRestorePending = (envState or loadCarry.env) ~= nil
 end
 
 -- Phase 4: metal. Direct $metal_clear$/$metal_load$ batching (mirrors the
@@ -3578,17 +3906,9 @@ local function phaseMetal(c)
 		end
 		c.spots = data.spots
 		c.i = 1
-		-- Remember the amounts for the save (loadCarry), and have the gadget
-		-- publish this canvas's per-square cap (mb_square_cap) to compare against.
-		local width = tonumber(data.width)
-		local carry = {}
-		for _, s in ipairs(data.spots) do
-			local mx, mz, amount = tonumber(s.mx), tonumber(s.mz), tonumber(s.amount)
-			if width and mx and mz and amount then
-				carry[mz * width + mx] = amount
-			end
-		end
-		loadCarry.metal, loadCarry.metalW = carry, width
+		-- The gadget publishes this canvas's per-square cap (mb_square_cap), which the
+		-- save compares the carried amounts against.
+		carryMetal(data)
 		Spring.SendLuaRulesMsg("$metal_clear$")
 		Spring.SendLuaRulesMsg("$metal_cap$")
 		return false
@@ -3652,27 +3972,7 @@ local function phaseFeatures(c)
 	-- The gadget skips names this session has no FeatureDef for (a captured map's
 	-- own features on a blank canvas). Keep those placements for the save.
 	local data = readLuaFile(path)
-	local list = data and (data.objectlist or data) or {}
-	local carried, missing = {}, {}
-	for i = 1, #list do
-		local f = list[i]
-		if type(f) == "table" and type(f.name) == "string" and not FeatureDefNames[f.name] then
-			local x, z = tonumber(f.x), tonumber(f.z)
-			if x and z then
-				carried[#carried + 1] = {
-					name = f.name,
-					x = x,
-					z = z,
-					rot = tonumber(f.rot or f.heading) or 0,
-					pitch = tonumber(f.pitch),
-					roll = tonumber(f.roll),
-					y = tonumber(f.y),
-					scale = tonumber(f.scale),
-				}
-				missing[f.name] = (missing[f.name] or 0) + 1
-			end
-		end
-	end
+	local carried, missing = unknownFeatures(data and (data.objectlist or data))
 	loadCarry.features = carried
 	Spring.SendLuaRulesMsg("$feature_clearall$")
 	fp.load(path)
@@ -3989,11 +4289,15 @@ local function phaseStartposGrass(c)
 				if type(gc) == "table" and type(gc.custom) == "table" then
 					api.applyProjectConfig(gc.custom.grassConfig)
 				end
-				api.loadGrass(grassPath)
+				local loaded = api.loadGrass(grassPath)
 				if not wasEdit and api.disableEditMode then
 					api.disableEditMode()
 				end
-				loadOk("grass", tw .. "x" .. th .. " patches grid")
+				if loaded then
+					loadOk("grass", tw .. "x" .. th .. " patches grid")
+				else
+					loadSkip("grass", "grass widget rejected the file")
+				end
 			end
 		end
 	end
@@ -4220,6 +4524,10 @@ local function maybeStartLoad()
 	}
 	loadCarry.env = nil
 	currentSlug = loadJob.slug
+	sourceSlug = loadJob.slug
+	if startPhase == 0 then
+		seen = setmetatable({}, { __mode = "v" })
+	end
 	-- A snapshot opens as the project it was taken from: FILE > Save writes
 	-- back to that project, the snapshot itself is never a Save target, and
 	-- the sweep spares it while it is the session's origin. A snapshot of a
@@ -4521,6 +4829,11 @@ local function mapProjectAction(_, optLine, params)
 end
 
 function widget:Initialize()
+	-- Only this widget was switched off and on: the tools still hold what they held.
+	if WG.MapProjectSeen then
+		seen, edited = WG.MapProjectSeen.seen, WG.MapProjectSeen.edited
+		WG.MapProjectSeen = nil
+	end
 	mapLibrary = require("luaui/Include/map_library").new({
 		validateSlug = validateSlug,
 		downloaded = touchRecent,
@@ -4587,7 +4900,8 @@ function widget:Initialize()
 		-- Unsaved changes. Tools call markDirty when they change the map; the
 		-- terraform UI polls the terrain version for the heightmap. Cleared by
 		-- a finished save or load.
-		markDirty = function(_source)
+		markDirty = function(source)
+			edited[source] = TOOL_OF[source] and WG[TOOL_OF[source]]
 			if loadJob or job or os.clock() < dirtyGraceUntil then
 				return
 			end
@@ -4644,7 +4958,10 @@ function widget:Initialize()
 	-- points the session's DNTS textures there until the map is saved elsewhere.
 	-- So it is swept on the next start that is not a project load.
 	if not readPointer() then
-		clearTransformStaging()
+		-- ... nor one this session still keeps its work in (a /luaui reload before the save)
+		if not (sourceSlug and sourceSlug:sub(1, #TRANSFORM_DIR + 1) == TRANSFORM_DIR .. "/") then
+			clearTransformStaging()
+		end
 		-- A compiled map's placements whose feature def this game lacks were skipped by the
 		-- feature gadget: carry them into every save of this session, as a project load does.
 		local mapSet = "mapconfig/featureplacer/set.lua"
@@ -4653,25 +4970,10 @@ function widget:Initialize()
 			ok, set = pcall(VFS.Include, mapSet, {}, VFS.MAP)
 		end
 		if ok and type(set) == "table" and set.exporter == "terraform-brush" then
-			local carried = {}
-			for _, f in ipairs(type(set.objectlist) == "table" and set.objectlist or {}) do
-				local x, z = type(f) == "table" and tonumber(f.x), type(f) == "table" and tonumber(f.z)
-				if x and z and type(f.name) == "string" and not FeatureDefNames[f.name] then
-					carried[#carried + 1] = {
-						name = f.name,
-						x = x,
-						z = z,
-						rot = tonumber(f.rot) or 0,
-						pitch = tonumber(f.pitch),
-						roll = tonumber(f.roll),
-						y = tonumber(f.y),
-						scale = tonumber(f.scale),
-					}
-				end
-			end
-			if #carried > 0 then
-				loadCarry.features = carried
-			end
+			loadCarry.features = unknownFeatures(set.objectlist)
+		end
+		if sourceSlug then
+			recallCarry()
 		end
 	end
 	maybeStartLoad()
@@ -4681,11 +4983,63 @@ function widget:Update(dt)
 	if mapLibrary then
 		mapLibrary.update(dt)
 	end
+	if envRestorePending then
+		local ui = WG.TerraformBrushUI
+		if ui and ui.restoreEnvState then
+			ui.restoreEnvState(envState or loadCarry.env)
+			envRestorePending = false
+		end
+	end
 	autosaveTick()
+end
+
+-- Which project is open, across a /luaui reload of the same game. The tools' own state is
+-- gone then, so only the sections without a tool stay marked as seen.
+local function gameKey()
+	-- Before the start there is no ID, but a /luaui reload stays within one draw frame.
+	return Spring.GetGameRulesParam("GameID") or (Game.mapName .. " pregame " .. Spring.GetDrawFrame())
+end
+
+function widget:GetConfigData()
+	local ui = WG.TerraformBrushUI
+	local engineHeld = {}
+	for name, by in pairs(seen) do
+		if by == true then
+			engineHeld[#engineHeld + 1] = name
+		end
+	end
+	return {
+		gameID = gameKey(),
+		current = currentSlug,
+		source = sourceSlug,
+		seen = engineHeld,
+		dirty = dirtyCount > 0,
+		lost = projectLost,
+		env = ui and ui.getEnvState and ui.getEnvState() or nil,
+	}
+end
+
+function widget:SetConfigData(data)
+	if data.gameID ~= gameKey() then
+		local noID = not data.gameID or data.gameID:find(" pregame ", 1, true)
+		projectLost = noID and (data.current or data.source or data.lost) and true or false
+		return
+	end
+	projectLost = data.lost == true
+	currentSlug, sourceSlug = data.current, data.source
+	for _, name in ipairs(data.seen or {}) do
+		seen[name] = true
+	end
+	dirtyCount = data.dirty and 1 or 0
+	envState = data.env
+	if sourceSlug and sourceSlug:sub(1, #AUTOSAVE_DIR + 1) == AUTOSAVE_DIR .. "/" then
+		autosaveLoadedSlug = sourceSlug
+	end
 end
 
 function widget:Shutdown()
 	WG.MapProject = nil
+	WG.MapProjectSeen = { seen = seen, edited = edited } -- a full LuaUI reload starts a new WG
 	widgetHandler:RemoveAction("mapproject")
 	widgetHandler:DeregisterGlobal("mapproject_units_save_begin")
 	widgetHandler:DeregisterGlobal("mapproject_units_save_data")

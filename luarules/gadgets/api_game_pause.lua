@@ -16,12 +16,16 @@ end
 	Provides the synced API:
 		GG.GamePause.Pause(source, publish)
 		GG.GamePause.Unpause(source)
+		GG.GamePause.SourceChanged(onSourceChanged)
 
 	Pausing twice from one source pauses once. A source added with publish=true
 	can also be unpaused from widgets, with `widgetHandler:Unpause(source)`.
 
+	onSourceChanged(source, paused) is called when a source begins or ends its pause,
+	whether or not another source or a player has the game paused.
+
 	Game rulesparams (for widgets):
-		"gamePaused"          `1` while any gadget source holds the game, so widgets can tell
+		"gamePaused"          `1` while any gadget source has the game paused, so widgets can tell
 		                      it apart from player, host, and server pauses. Lots of pausing.
 		"gamePauseGeneration" the generation of the gadget pause in progress
 		"gamePausePublished"  a JSON array of [source, generation] for unpausing named sources
@@ -43,7 +47,7 @@ local RULESPARAM_PAUSED = "gamePaused"
 local RULESPARAM_GENERATION = "gamePauseGeneration"
 local RULESPARAM_PUBLISH = "gamePausePublished"
 local SYNCACTION = "GamePause"
-local MESSAGE_UNPAUSE = SYNCACTION .. "Unpause:"
+local MESSAGE_UNPAUSE = SYNCACTION .. "Unpause"
 local MESSAGE_WIDGETS_UNPAUSED = SYNCACTION .. "WidgetsUnpaused"
 
 local getPauseControllerID = BAR.Utilities.GetHostCommandPlayerID
@@ -55,6 +59,7 @@ if gadgetHandler:IsSyncedCode() then
 	local pauseSources = {} ---@type table<string, { generation: integer, publish: boolean }>
 	local generation = 0
 	local pausedGeneration = 0 -- first generation that began the current gadget paus
+	local onSourceChanged ---@type fun(source: string, paused: boolean)?
 
 	local function publishSources()
 		local published = {}
@@ -70,9 +75,9 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function pause(source, publish)
-		local held = pauseSources[source]
-		if held then
-			held.publish = publish == true
+		local data = pauseSources[source]
+		if data then
+			data.publish = publish == true
 		else
 			generation = generation + 1
 			if next(pauseSources) == nil then
@@ -84,6 +89,9 @@ if gadgetHandler:IsSyncedCode() then
 			pauseSources[source] = { generation = generation, publish = publish == true }
 		end
 		publishSources()
+		if not data and onSourceChanged then
+			onSourceChanged(source, true)
+		end
 	end
 
 	local function unpause(source)
@@ -96,11 +104,19 @@ if gadgetHandler:IsSyncedCode() then
 			spSetGameRulesParam(RULESPARAM_PAUSED, 0)
 			SendToUnsynced(SYNCACTION, false)
 		end
+		if onSourceChanged then
+			onSourceChanged(source, false)
+		end
+	end
+
+	local function sourceChanged(callback)
+		onSourceChanged = callback
 	end
 
 	GG.GamePause = {
 		Pause = pause,
 		Unpause = unpause,
+		SourceChanged = sourceChanged,
 	}
 
 	-- A spectator can only release a pause by hosting a game with no players.
@@ -109,23 +125,19 @@ if gadgetHandler:IsSyncedCode() then
 		return (active and not spectator) or playerID == getPauseControllerID()
 	end
 
-	function gadget:RecvLuaMsg(message, playerID)
-		if message:sub(1, #MESSAGE_WIDGETS_UNPAUSED) == MESSAGE_WIDGETS_UNPAUSED then
-			local messageGeneration = tonumber(message:sub(#MESSAGE_WIDGETS_UNPAUSED + 2))
-			if next(pauseSources) ~= nil and messageGeneration == pausedGeneration and canRelease(playerID) then
-				SendToUnsynced(MESSAGE_WIDGETS_UNPAUSED)
-			end
-			return true
-		end
-		if message:sub(1, #MESSAGE_UNPAUSE) ~= MESSAGE_UNPAUSE then
-			return
-		end
-		local generationText, source = message:match("^(%d+):(.*)$", #MESSAGE_UNPAUSE + 1)
-		local held = source and pauseSources[source]
-		if held and held.publish and held.generation == tonumber(generationText) and canRelease(playerID) then
+	local function onUnpause(payload, playerID)
+		local generationText, source = payload:match("^(%d+):(.*)$")
+		local data = source and pauseSources[source]
+		if data and data.publish and data.generation == tonumber(generationText) and canRelease(playerID) then
 			unpause(source)
 		end
-		return true -- consume
+	end
+
+	local function onWidgetsUnpaused(payload, playerID)
+		local messageGeneration = tonumber(payload)
+		if next(pauseSources) ~= nil and messageGeneration == pausedGeneration and canRelease(playerID) then
+			SendToUnsynced(MESSAGE_WIDGETS_UNPAUSED)
+		end
 	end
 
 	function gadget:Initialize()
@@ -133,6 +145,8 @@ if gadgetHandler:IsSyncedCode() then
 		spSetGameRulesParam(RULESPARAM_PAUSED, 0)
 		spSetGameRulesParam(RULESPARAM_GENERATION, 0)
 		spSetGameRulesParam(RULESPARAM_PUBLISH, "[]")
+		gadgetHandler:RegisterLuaMsg(MESSAGE_UNPAUSE, onUnpause)
+		gadgetHandler:RegisterLuaMsg(MESSAGE_WIDGETS_UNPAUSED, onWidgetsUnpaused)
 	end
 
 	function gadget:Shutdown()
@@ -169,7 +183,7 @@ else
 			return
 		end
 		if not paused and Script.LuaUI("GameUnpausing") and Script.LuaUI.GameUnpausing() then
-			return -- the widgets still hold their own pause, and they resume the game when they release it
+			return -- the widgets' pause is still active, and they resume the game when they release it
 		end
 		sentPaused = paused
 		spSendCommands(paused and "pause 1" or "pause 0")
@@ -239,14 +253,16 @@ else
 	-- A client replaying a backlog would send its pauses to the live game.
 	function gadget:GameProgress(serverFrameNum)
 		serverFrame = serverFrameNum
-		if spGetGameFrame() < serverFrame - CATCH_UP_FRAMES then
+		if not catchingUp and spGetGameFrame() < serverFrame - CATCH_UP_FRAMES then
 			catchingUp = true
+			gadgetHandler:UpdateCallIn("GameFrame")
 		end
 	end
 
 	function gadget:GameFrame(frame)
 		if catchingUp and frame >= serverFrame - CATCH_UP_FRAMES then
 			catchingUp = false
+			gadgetHandler:RemoveCallIn("GameFrame")
 			applyPendingPause()
 		end
 	end
@@ -256,6 +272,7 @@ else
 		controllerID = getPauseControllerID()
 		gadgetHandler:AddSyncAction(SYNCACTION, onGamePause)
 		gadgetHandler:AddSyncAction(MESSAGE_WIDGETS_UNPAUSED, onWidgetsUnpaused)
+		gadgetHandler:RemoveCallIn("GameFrame")
 	end
 
 	function gadget:Shutdown()

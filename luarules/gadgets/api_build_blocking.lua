@@ -298,9 +298,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 
 				for unitDefID, unitDef in pairs(UnitDefs) do
-					if unitDef.maxThisUnit == 0 then
-						GG.BuildBlocking.AddBlockedUnit(unitDefID, teamID, "max_this_unit")
-					elseif unitDef.customParams.modoption_blocked then
+					if unitDef.customParams.modoption_blocked then
 						GG.BuildBlocking.AddBlockedUnit(unitDefID, teamID, "modoption_blocked")
 					end
 				end

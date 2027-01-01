@@ -143,14 +143,12 @@ local windDirX, _, windDirZ, _ = spGetWind()
 local startOsClock = os.clock()
 
 local function removeParticleLists()
-	if particleLists[1] ~= nil then
-		for layer = 1, 3 do
-			for step = 1, particleSteps do
-				glDeleteList(particleLists[layer][step])
-			end
+	for _, lists in pairs(particleLists) do
+		for step = 1, particleSteps do
+			glDeleteList(lists[step])
 		end
-		particleLists = {}
 	end
+	particleLists = {}
 end
 
 local function removeSnow()
@@ -159,11 +157,6 @@ local function removeSnow()
 		shader:Finalize()
 		shader = nil
 	end
-end
-
-function widget:Shutdown()
-	removeSnow()
-	WG.snow = nil
 end
 
 -- creating multiple lists per particleType so we can switch to less particles without causing lag
@@ -320,6 +313,10 @@ end
 function widget:Initialize()
 	widget:ViewResize()
 
+	if not autoReduce then
+		particleStep = particleSteps -- nothing raises it later
+	end
+
 	WG.snow = {}
 	WG.snow.getSnowMap = function()
 		if enabled or widgetDisabledSnow then
@@ -473,10 +470,9 @@ end
 
 function widget:Shutdown()
 	enabled = false
+	removeSnow()
 	widgetHandler:RemoveAction("snow")
-	if shader then
-		shader:Finalize()
-	end
+	WG.snow = nil
 end
 
 local pausedTime = 0
@@ -564,7 +560,7 @@ function widget:GetConfigData(data)
 	return {
 		snowMaps = snowMaps,
 		averageFps = mathFloor(averageFps),
-		articleStep = particleStep,
+		particleStep = particleStep,
 		gameframe = spGetGameFrame(),
 		customParticleMultiplier = customParticleMultiplier,
 		autoReduce = autoReduce,

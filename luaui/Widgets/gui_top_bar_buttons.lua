@@ -125,6 +125,8 @@ local quitscreenResignArea
 local quitscreenTeamResignArea
 ---@type any
 local showQuitscreen
+-- Set while the quit screen answers the window's close button or Alt+F4: when it was asked.
+local closeRequest
 ---@type any
 local hideQuitWindow
 ---@type boolean
@@ -223,9 +225,6 @@ local function updateButtons()
 	if WG.options then
 		addButton("options", BAR.I18N("ui.topbar.button.settings"))
 	end
-	if WG.keybinds then
-		addButton("keybinds", BAR.I18N("ui.topbar.button.keys"))
-	end
 	if WG.changelog and not isScenario then
 		addButton("changelog", BAR.I18N("ui.topbar.button.changes"))
 	end
@@ -305,7 +304,7 @@ local function applyGuishader()
 		return
 	end
 	if wanted then
-		WG.guishader.InsertDlist(dlist.background, "topbar_buttons", nil, widget)
+		WG.guishader.InsertDlist(dlist.background, "topbar_buttons", nil, "Top Bar Buttons")
 	else
 		WG.guishader.RemoveDlist("topbar_buttons")
 	end
@@ -370,6 +369,8 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = gl.GetViewSizes()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	height = orgHeight * (1 + (ui_scale - 1) / 1.7)
 
 	bgpadding = WG.FlowUI.elementPadding
 	RectRound = WG.FlowUI.Draw.RectRound
@@ -410,8 +411,10 @@ local function drawQuitScreen()
 			local fontSize = h / 6
 			local text = BAR.I18N("ui.topbar.quit.reallyQuit")
 			teamResign = false
+			-- a close request leaves the game for good, so the lobby's variant does not apply
+			local lobby = chobbyLoaded and not closeRequest
 
-			if not spec then
+			if not spec and not closeRequest then
 				text = BAR.I18N("ui.topbar.quit.reallyQuitResign")
 				if not gameIsOver and chobbyLoaded then
 					if numPlayers < 3 then
@@ -511,7 +514,7 @@ local function drawQuitScreen()
 			fontSize = fontSize * 0.92
 
 			-- stay button
-			if gameIsOver or not chobbyLoaded then
+			if gameIsOver or not lobby then
 				if
 					mathIsInRect(
 						mx,
@@ -659,7 +662,7 @@ local function drawQuitScreen()
 			end
 
 			-- quit button
-			if gameIsOver or not chobbyLoaded then
+			if gameIsOver or not lobby then
 				if
 					mathIsInRect(
 						mx,
@@ -1004,6 +1007,7 @@ local function applyButtonAction(button)
 					end
 				end
 			else
+				closeRequest = nil
 				showQuitscreen = now
 			end
 		end
@@ -1018,8 +1022,6 @@ local function applyButtonAction(button)
 		toggleWindow("scavengerinfo")
 	elseif button == "mission" then
 		toggleWindow("missioninfo")
-	elseif button == "keybinds" then
-		toggleWindow("keybinds")
 	elseif button == "changelog" then
 		toggleWindow("changelog")
 	elseif button == "stats" then
@@ -1162,6 +1164,9 @@ function widget:DrawScreen()
 end
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
 	if saveDialog then
 		if button == 1 then
 			pressOnSaveDialog(x, y)
@@ -1192,7 +1197,7 @@ function widget:MousePress(x, y, button)
 					end
 				end
 				if
-					(gameIsOver or not chobbyLoaded)
+					(gameIsOver or not chobbyLoaded or closeRequest)
 					and mathIsInRect(
 						x,
 						y,
@@ -1206,7 +1211,7 @@ function widget:MousePress(x, y, button)
 						Spring.PlaySoundFile(leftclick, 0.75, "ui")
 					end
 
-					if not chobbyLoaded then
+					if closeRequest or not chobbyLoaded then
 						Spring.SendCommands("QuitForce") -- Exit the game completely
 					else
 						Spring.SendCommands("ReloadForce") -- Exit to the lobby
@@ -1282,6 +1287,26 @@ function widget:MousePress(x, y, button)
 	if hoveringButtons then
 		return true
 	end
+end
+
+-- The window's close button and Alt+F4 (engine 2026.09+): a player in a running game is asked first.
+-- Asking again once the dialog has been up for a moment quits; SDL can report one click twice.
+function widget:AllowQuit()
+	if spec or gameIsOver or not gameStarted or hideQuitWindow then
+		return true
+	end
+	-- nothing to ask with: the lobby covers the game, or the interface is hidden
+	if widgetHandler.chobbyInterface or Spring.IsGUIHidden() then
+		return true
+	end
+	if showQuitscreen and closeRequest then
+		return Spring.DiffTimers(Spring.GetTimer(), closeRequest) > 0.5
+	end
+
+	hideWindows()
+	closeRequest = Spring.GetTimer()
+	showQuitscreen = now
+	return false
 end
 
 function widget:MouseWheel(up, value) -- up = true/false , value = -1/1
@@ -1404,7 +1429,6 @@ local function currentButtonSignature()
 	end
 	return table.concat({
 		WG.options and 1 or 0,
-		WG.keybinds and 1 or 0,
 		WG.changelog and 1 or 0,
 		WG.teamstats and 1 or 0,
 		WG.scavengerinfo and 1 or 0,
