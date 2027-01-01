@@ -71,6 +71,15 @@ local options = {
 
 	-- NOTE: update language/en/interface.json when you change name or desc
 	{
+		key = "fixedspeed",
+		name = "Fixed Game Speed",
+		desc = "Keep game speed at 1x for the entire match. Disable to let players change speed during play.",
+		type = "bool",
+		section = "options_main",
+		def = true,
+	},
+
+	{
 		key = "allowuserwidgets",
 		name = "Allow Custom Widgets",
 		desc = "Allow custom user widgets or disallow them",
