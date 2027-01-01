@@ -15,7 +15,7 @@ return function(ai)
 	local needsCount, firstOrders = ai.needsCount, ai.firstOrders
 	local SimpleFactories, teams = ai.SimpleFactories, ai.teams
 	local antiAirCount, antiAirWanted = ai.antiAirCount, ai.antiAirWanted
-	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
+	local isDefenderAI = ai.isDefenderAI
 	local commanderHome, commanderStart, areaWorkEnds = ai.commanderHome, ai.commanderStart, ai.areaWorkEnds
 	local SimpleCommanderDefs, AddTeam, ForgetUnit = ai.SimpleCommanderDefs, ai.AddTeam, ai.ForgetUnit
 	local levelOf, seesAll, armies, aiCommanders = ai.levelOf, ai.seesAll, ai.armies, ai.aiCommanders
@@ -28,7 +28,7 @@ return function(ai)
 		end
 		-- The handler adds the callins when the running one has ended, so the units created until then are missed. The next
 		-- frame counts them.
-		AddTeam(teamID, false, false)
+		AddTeam(teamID, false)
 		isAdopted[teamID] = true
 		SetLevel(teamID)
 		JoinView(teamID)
@@ -90,7 +90,6 @@ return function(ai)
 		antiAirWanted[teamID] = nil
 		teams[teamID] = nil
 		isDefenderAI[teamID] = nil
-		isConstructorAI[teamID] = nil
 		isAdopted[teamID] = nil
 		levelOf[teamID] = nil
 		ai.RenewHarvesting()

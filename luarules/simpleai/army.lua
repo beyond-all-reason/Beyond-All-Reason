@@ -35,6 +35,8 @@ return function(ai)
 	local ESCORT = { DISTANCE = 2500, LEAST_HOME = 5 }
 	-- A resurrected unit gets no order while the game makes it wait for its healing, see unit_resurrected.lua.
 	local LETS_RESURRECTED_WAIT = true
+	-- At the base of an ally that is protected: this SHARE of those at home, at least so many UNITS, but never all.
+	local WATCH = { SHARE = 0.25, UNITS = 3 }
 	local UNITS_PER_QUERY = 10 -- a list of so many units that are looked at takes as long as one more query
 	local SCOUT_ORDER_FRAMES = 1800 -- until a scout that was ordered but never came is ordered again
 
@@ -66,7 +68,7 @@ return function(ai)
 	local SimpleAITeamIDs, levelOf, viewOf, armies = ai.SimpleAITeamIDs, ai.levelOf, ai.viewOf, ai.armies
 	local groupOf, orderOf, orderedAt, arrivedAt = ai.groupOf, ai.orderOf, ai.orderedAt, ai.arrivedAt
 	local memberOf, guardOf, inRepair, fleesUntil = ai.memberOf, ai.guardOf, ai.inRepair, ai.fleesUntil
-	local teams, TURNS = ai.teams, ai.TURNS
+	local teams, TURNS, isProtected = ai.teams, ai.TURNS, ai.isProtected
 	local RandomOwnBuilding, FightTowards, GiveOrderAt = ai.RandomOwnBuilding, ai.FightTowards, ai.GiveOrderAt
 	local ThreatAt, IsReachable, BestTarget = ai.ThreatAt, ai.IsReachable, ai.BestTarget
 	local Look, Seen = ai.Look, ai.Seen
@@ -231,6 +233,7 @@ return function(ai)
 	---@field answerAt number frame from which home reacts
 	---@field last integer frame in which the danger was last seen
 	---@field isFar boolean? only a building far from the base was lost
+	---@field isAtProtected boolean? at the base of an ally that is protected, whatever the odds
 
 	local paceOf = {} ---@type table<integer, number?> by unitID, elmos per second to which it is limited
 
@@ -349,7 +352,7 @@ return function(ai)
 	-- waves and the units of humans that are there already.
 	local function DaresToAnswer(teamID, home, alarm)
 		local odds = levelOf[teamID].alarmOdds * (home.state == "alarm" and STAY_SHARE or 1)
-		if odds <= 0 then
+		if odds <= 0 or alarm.isAtProtected then
 			return true
 		end
 		local strength = SumAround(viewOf[teamID].humanCover, alarm.x, alarm.z) + ai.CoverAt(teamID, alarm.x, alarm.z)
@@ -400,10 +403,90 @@ return function(ai)
 		end
 	end
 
+	-- The ally that this team watches over: a protected one to whose base no other team of SimpleAI is nearer.
+	---@return integer? teamID
+	local function WatchedBy(teamID)
+		for _, protectedID in ipairs(next(isProtected) and SimpleAITeamIDs or {}) do
+			local base = isProtected[protectedID] and armies[protectedID] and armies[protectedID].base
+			if base and allyTeamOf[protectedID] == allyTeamOf[teamID] then
+				local nearestID, least = nil, math_huge ---@type integer?, number
+				for _, otherID in ipairs(SimpleAITeamIDs) do
+					local isAlly = allyTeamOf[otherID] == allyTeamOf[teamID] and not ai.isAdopted[otherID]
+					local other = isAlly and not isProtected[otherID] and armies[otherID]
+					if other and not select(3, Spring.GetTeamInfo(otherID, false)) then
+						local distance = distance2d(base.x, base.z, other.base.x, other.base.z)
+						if distance < least or (distance == least and otherID < nearestID) then
+							nearestID, least = otherID, distance
+						end
+					end
+				end
+				if nearestID == teamID then
+					return protectedID
+				end
+			end
+		end
+	end
+
+	-- From those at home, the nearest to the place first.
+	local function FillWatch(army, place)
+		local home, watch = army.home, army.watch
+		local all = home.count + watch.count
+		local missing = min(max(math_ceil(WATCH.SHARE * all), WATCH.UNITS), all - 1) - watch.count
+		if missing <= 0 then
+			return
+		end
+		ai.queriesLeft = ai.queriesLeft - home.count / UNITS_PER_QUERY
+		local free = {} ---@type table[]
+		for _, unitID in ipairs(ai.slotUnits) do
+			local unitDefID, member = groupOf[unitID] == home and spGetUnitDefID(unitID), memberOf[unitID]
+			local x, z = member and member.x, member and member.z
+			if unitDefID and x and z and distance2d(x, z, army.base.x, army.base.z) <= HOME_RANGE then
+				local isFit = threat[unitDefID] > 0 and not (canFly[unitDefID] or staysBehind[unitDefID])
+				if isFit and IsReachable(ai.GroundOf(unitDefID), x, z, place.x, place.z) then
+					local distance = distance2d(x, z, place.x, place.z)
+					free[#free + 1] = { unitID = unitID, defID = unitDefID, distance = distance }
+				end
+			end
+		end
+		table.sort(free, function(a, b)
+			return a.distance < b.distance or (a.distance == b.distance and a.unitID < b.unitID)
+		end)
+		for i, unit in ipairs(free) do
+			if i <= missing then
+				JoinGroup(unit.unitID, unit.defID, watch)
+			end
+		end
+	end
+
+	-- They stand on the enemy's side of that base and go home when it can defend itself again, or when their own base is
+	-- attacked.
+	function ai.PlanWatch(teamID, army, alarm)
+		local watchedID, watch = WatchedBy(teamID), army.watch
+		local isCalled = alarm and alarm.isAtProtected
+		local isAttacked = alarm
+			and not isCalled
+			and distance2d(alarm.x, alarm.z, army.base.x, army.base.z) <= ALARM_RANGE
+		if not watchedID or isAttacked then
+			if watch then
+				MoveMembers(watch, army.home, nil, 0)
+				army.watch = nil
+			end
+			return
+		end
+		watch = watch or NewGroup(teamID)
+		army.watch = watch
+		local other = armies[watchedID]
+		local state, place = isCalled and "alarm" or "gather", isCalled and alarm or other.rally
+		if watch.state ~= state or distance2d(watch.goal.x, watch.goal.z, place.x, place.z) > ALARM_MOVED then
+			SetGoal(watch, state, CMD_FIGHT, place, not isCalled and other.waterRally or nil)
+		end
+		FillWatch(army, place)
+	end
+
 	---@return SimpleAIArmy
 	function ai.NewArmy(teamID)
 		-- With everything in sight a scout would get a new goal at home in every turn.
-		local mayScout = not (isDefenderAI[teamID] or ai.isConstructorAI[teamID] or ai.seesAll[teamID])
+		local mayScout = not (isDefenderAI[teamID] or ai.seesAll[teamID])
 		local x, _, z = spGetUnitPosition(RandomOwnBuilding(10) or ai.slotUnits[1]) ---@type any, any, any
 		---@class SimpleAIArmy
 		local army = {
@@ -412,6 +495,7 @@ return function(ai)
 			atHome = nil, ---@type number? strength of those of them that are there in this turn, once somebody asks for it
 			waves = {}, ---@type SimpleAIGroup[] those that are out
 			guards = NewGroup(teamID), -- each one follows a builder, see guardOf, so it has no goal
+			watch = nil, ---@type SimpleAIGroup? those at the base of an ally that is protected
 			scout = nil, ---@type SimpleAIGroup?
 			frontGroup = nil, ---@type SimpleAIGroup? those that wait at the forward point, neither in `waves` nor at home
 			isFarAhead = false, -- its side, at the last search for a target
@@ -893,6 +977,7 @@ return function(ai)
 	end
 
 	-- After each scan of the view. A team answers the enemies that are nearest to it, near its own base or that of an ally.
+	-- The base of an ally that is protected counts as its own one, however far away it is.
 	function ai.RaiseAlarms(view)
 		-- One list of cells for all bases, and one of dangers for all teams: a large map with many teams costs too much else.
 		local seenCells, dangers = {}, {}
@@ -902,19 +987,25 @@ return function(ai)
 			end
 		end
 		for _, allyID in ipairs(Spring.GetTeamList(view.allyTeamID) or {}) do
-			dangers[#dangers + 1] = EnemiesNear(view, seenCells, allyID)
+			local danger = EnemiesNear(view, seenCells, allyID)
+			if danger then
+				danger.protectedID = isProtected[allyID] and allyID or nil
+				dangers[#dangers + 1] = danger
+			end
 		end
 		for _, teamID in ipairs(SimpleAITeamIDs) do
 			local army = viewOf[teamID] == view and armies[teamID] ---@type any
 			local nearest, danger = isDefenderAI[teamID] and math_huge or HELP_RANGE, nil ---@type number, any
 			for _, place in ipairs(army and dangers or {}) do
 				local distance = distance2d(army.base.x, army.base.z, place.x, place.z)
-				if distance < nearest then
+				distance = place.protectedID and min(distance, ALARM_RANGE) or distance
+				if distance < nearest or (distance == nearest and place.protectedID) then -- the same enemies
 					nearest, danger = distance, place
 				end
 			end
 			if danger then
 				SetAlarm(teamID, danger.x, danger.z, danger.strength, view.scannedAt)
+				army.alarm.isAtProtected = (danger.protectedID or teamID) ~= teamID or nil
 			end
 		end
 	end

@@ -2,7 +2,7 @@
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
-local PLAIN_NAMES = { "SimpleAI", "SimpleDefenderAI", "SimpleConstructorAI" }
+local PLAIN_NAMES = { "SimpleAI", "SimpleDefenderAI" }
 local LEVEL_NAMES = { SimpleAIEasy = "easy", SimpleAIHard = "hard" }
 
 ---@param luaAI string|false of team 1, next to a human team 0; false for an AI on a player's machine
@@ -105,7 +105,7 @@ describe("SimpleAI's levels", function()
 		guard = { 0, 0, 1 },
 		alarmOdds = { 0, 0, 0.7 },
 		fund = { 0, 0.25, 0.25 },
-		techRole = { 0, 1, 1 },
+		techRole = { 0, 0, 0 },
 		gift = { 1, 1, 1 },
 		leadT2 = { 0, 0, 0 },
 	}) do
@@ -184,22 +184,14 @@ describe("SimpleAI's levels", function()
 		end
 	end)
 
-	it("leave Defenders, Constructors and adopted teams out of the way to T2 that the others go together", function()
-		for luaAI, part in pairs({ SimpleAI = 0.25, SimpleDefenderAI = 0, SimpleConstructorAI = 0, [false] = 0 }) do
+	it("leave Defenders and adopted teams out of the way to T2 that the others go together", function()
+		for luaAI, part in pairs({ SimpleAI = 0.25, SimpleDefenderAI = 0, [false] = 0 }) do
 			local ai = loadTeam(luaAI, "hard")
 			if not luaAI then
 				ai.AdoptTeam(1)
 			end
 			assert.are.same({ part, part > 0 and 1 or 0 }, { ai.levelOf[1].fund, ai.levelOf[1].gift })
 			assert.are.same({ 0.25, 1 }, { ai.LEVELS.hard.fund, ai.LEVELS.hard.gift })
-		end
-	end)
-
-	it("let a SimpleConstructorAI harvest like any other team of its level", function()
-		for name, harvest in pairs({ easy = 0, normal = 0, hard = 3 }) do
-			local ai = loadTeam("SimpleConstructorAI", name)
-			assert.are.equal(harvest, ai.levelOf[1].harvest)
-			assert.are.equal(harvest > 0, ai.harvesting)
 		end
 	end)
 
@@ -216,8 +208,6 @@ describe("SimpleAI's levels", function()
 end)
 
 describe("SimpleAI's names", function()
-	local VARIANTS = { SimpleDefenderAI = "isDefenderAI", SimpleConstructorAI = "isConstructorAI" }
-
 	it("all play, the ones with a level as plain SimpleAI", function()
 		local names = { unpack(PLAIN_NAMES) }
 		for luaAI in pairs(LEVEL_NAMES) do
@@ -227,9 +217,24 @@ describe("SimpleAI's names", function()
 			local ai, gadget = loadTeam(luaAI)
 			assert.is_true(gadget:GetInfo().enabled, luaAI)
 			assert.are.same({ 1 }, ai.SimpleAITeamIDs, luaAI)
-			assert.are.equal(VARIANTS[luaAI] == "isDefenderAI", ai.isDefenderAI[1], luaAI)
-			assert.are.equal(VARIANTS[luaAI] == "isConstructorAI", ai.isConstructorAI[1], luaAI)
+			assert.are.equal(luaAI == "SimpleDefenderAI", ai.isDefenderAI[1], luaAI)
 		end
+	end)
+
+	-- The engine knows no such AI any more, so to the game it is one on a player's machine that never came.
+	it("play like SimpleAI for a team that a start script gives to the former SimpleConstructorAI", function()
+		local game = SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = false, [2] = false },
+			aiNames = { [1] = "SimpleConstructorAI(1)", [2] = "BARbarian(2)" },
+			teamOrder = { 0, 1, 2 },
+			modOptions = { simpleai_level = "hard" },
+		})
+		local ai = assert(game.ai)
+		assert.are.same({ 0, 1 }, ai.SimpleAITeamIDs)
+		assert.are.equal(false, ai.isDefenderAI[1])
+		assert.are.same(ai.levelOf[0], ai.levelOf[1])
+		assert.are.same({ [1] = true }, ai.isAdopted) -- without this game_end.lua ends the team
+		assert.is_true(loadTeam(false).isAdopted[1] == nil)
 	end)
 
 	it("are Lua AIs of the game, and no other Lua AI is one of them", function()

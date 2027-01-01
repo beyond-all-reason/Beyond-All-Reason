@@ -1296,6 +1296,7 @@ return function(ai)
 			end
 		end
 		ai.PlanHome(teamID, army, alarm)
+		ai.PlanWatch(teamID, army, alarm)
 		if army.waves[1] then
 			CountWaves(army)
 			if levelOf[teamID].regroup > 0 then

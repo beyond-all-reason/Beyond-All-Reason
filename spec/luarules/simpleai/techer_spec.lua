@@ -96,7 +96,7 @@ describe("SimpleAI's team for T2", function()
 			units = units,
 			metalSpots = {},
 			income = 40,
-			dials = { scout = math.huge, firstWave = 1e9 },
+			dials = { scout = math.huge, firstWave = 1e9, techRole = 1 }, -- which is off at every level
 			afterFile = {
 				["targets.lua"] = function(context)
 					function context.SideStrength()
@@ -117,10 +117,19 @@ describe("SimpleAI's team for T2", function()
 	end
 
 	---@param isBeingBuilt boolean?
-	local function addLab(isBeingBuilt)
-		local lab = { defID = LAB, team = 0, x = 1300, z = Z + 300, isBeingBuilt = isBeingBuilt, queue = 5 }
+	---@param progress number? from 0.6 on its metal needs that of the T1 factories
+	local function addLab(isBeingBuilt, progress)
+		local lab = { defID = LAB, team = 0, x = 1300, z = Z + 300, isBeingBuilt = isBeingBuilt, queue = 5 } ---@type any
+		lab.progress = progress or 0.6
 		game.add(LAB_ID, lab --[[@as SimpleAISpecWorldUnit]])
 		run(30)
+	end
+
+	-- So its T1 factory stays.
+	local function leaveOneConstructor()
+		for unitID = 11, 17 do
+			game.remove(unitID)
+		end
 	end
 
 	local function alarm(isOver)
@@ -171,53 +180,73 @@ describe("SimpleAI's team for T2", function()
 		return table.contains(products(factoryID), TANK) or table.contains(products(factoryID), ADVANCED_TANK)
 	end
 
-	it("makes no T1 army for good, and the others go on with it", function()
+	it("makes T1 army until its T2 factory is finished, and the others go on with it", function()
 		load()
 		assert.is_true(ai.techers[0])
-		assert.are.same({ false, true }, { isMakingArmy(1), isMakingArmy(201) })
-		addLab()
-		ai.ListOldFactories(0, false)
-		ai.ListOldFactories = function() end -- as if it kept the factory
+		assert.are.same({ true, true }, { isMakingArmy(1), isMakingArmy(201) })
+		addLab(true, 0.59)
+		assert.are.same({ true, LAB_ID }, { ai.SavesForAdvanced(0) })
+		assert.are.same({ true, true }, { isMakingArmy(1), isMakingArmy(201) })
+		leaveOneConstructor()
+		game.units[LAB_ID].progress = 0.9
+		assert.are.same({ true, true }, { isMakingArmy(1), isMakingArmy(201) })
+		game.finish(LAB_ID)
 		run(3000)
 		assert.are.same({ false, true }, { isMakingArmy(1), isMakingArmy(201) })
 		alarm()
 		assert.is_true(isMakingArmy(1))
 	end)
 
-	it("sends no scout out of a T1 factory", function()
+	it("sends no scout out of a T1 factory once its T2 factory is finished", function()
 		for role, isSent in pairs({ [0] = true, [1] = false }) do
 			local defs = SimpleAISupport.ADVANCED_DEFS
 			load({ unitDefs = defs, dials = { techRole = role, scout = 1, firstWave = 1e9 } })
+			leaveOneConstructor()
 			ai.WantsScout = function()
 				return true
 			end
 			ai.scoutOf[FACTORY] = SimpleAISupport.SCOUT
+			assert.is_true(table.contains(products(1), SimpleAISupport.SCOUT))
+			addLab()
 			assert.are.equal(isSent, table.contains(products(1), SimpleAISupport.SCOUT))
 		end
 	end)
 
-	it("takes the army back out of the queue of its T1 factory when it begins to save, but no constructor", function()
+	it("takes the army out of the queue of its T1 factory when its T2 factory is finished", function()
 		for role, count in pairs({ [0] = 0, [1] = 1 }) do
 			local queue = { TANK, CONSTRUCTOR, TANK }
 			local factory = { defID = SECOND_FACTORY, team = 0, x = 1300, z = Z, queue = 3, buildQueue = queue }
 			load({ dials = { techRole = role, scout = math.huge, firstWave = 1e9 } }, { [3] = factory })
-			local taken = {}
-			for _, order in ipairs(game.orders) do
-				taken[#taken + 1] = order.unitID == 3 and order.options == RIGHT + SHIFT + CTRL and order.cmdID or nil
+			leaveOneConstructor()
+			local function taken()
+				return table.map(
+					table.filterArray(game.orders, function(order)
+						return order.unitID == 3 and order.options == RIGHT + SHIFT + CTRL
+					end),
+					function(order)
+						return order.cmdID, nil
+					end
+				)
 			end
-			assert.are.same(count == 1 and { -TANK } or {}, taken)
+			addLab(true, 0.9)
+			assert.are.same({}, taken())
+			game.finish(LAB_ID)
+			run(60)
+			assert.are.same(count == 1 and { -TANK } or {}, taken())
 		end
 	end)
 
 	describe("reclaims its T1 factory", function()
-		it("once the T2 factory has begun: two builders, and a turret that goes on with its work after that", function()
+		it("once 0.6 of the T2 factory is built: two builders, and a turret that goes on with its work then", function()
 			load()
 			free(10)
 			run(60)
+			addLab(true, 0.59)
 			for _, order in ipairs(game.orders) do
 				assert.are_not.equal(RECLAIM, order.cmdID)
 			end
-			addLab(true)
+			game.units[LAB_ID].progress = 0.6
+			run(30)
 			assert.are.same({ { RECLAIM, FIGHT }, 1 }, { queueOf(2) })
 			local sent = {}
 			for unitID = 10, 13 do
@@ -374,6 +403,137 @@ describe("SimpleAI's team for T2", function()
 			assert.are.same({ { RECLAIM, 3, 0 } }, ordersOf(10))
 			game.remove(3)
 			assert.is_false(ai.ReclaimOldFactory(10, CONSTRUCTOR, 0)) -- in the same turn
+		end)
+	end)
+
+	-- Team 2 stands at 2000, team 3 at 3000 or where the setup says. The army of each, from 1000 * teamID on, is at home.
+	describe("is protected", function()
+		---@param tanks integer of each ally
+		---@param setup table<string, any>?
+		---@param x3 number?
+		local function loadArmies(tanks, setup, x3)
+			local more = { [301] = { defID = FACTORY, team = 3, x = x3 or 3000, z = Z } } ---@type table<integer, any>
+			for teamID, x in pairs({ [2] = 2000, [3] = x3 or 3000 }) do
+				for i = 1, tanks do
+					more[1000 * teamID + i] = { defID = TANK, team = teamID, x = x + 10 * i, z = Z }
+				end
+			end
+			load(
+				table.merge({
+					teams = { [0] = "SimpleAIHard", [ENEMY] = "", [2] = "SimpleAIHard", [3] = "SimpleAIHard" },
+					allyTeams = { [0] = 0, [ENEMY] = 1, [2] = 0, [3] = 0 },
+					startPositions = {
+						[0] = { x = 1000, z = Z },
+						[2] = { x = 2000, z = Z },
+						[3] = { x = x3 or 3000, z = Z },
+					},
+				}, setup or {}),
+				more
+			)
+		end
+
+		---How many of each ally watch over it, and how many are at home.
+		local function counts()
+			local found = {}
+			for _, teamID in ipairs({ 2, 3 }) do
+				local army = ai.armies[teamID]
+				found[#found + 1], found[#found + 2] = army.watch and army.watch.count or 0, army.home.count
+			end
+			return found
+		end
+
+		it("by a watch of the nearest ally, from when its T1 factory goes until it has a T2 army unit", function()
+			loadArmies(16)
+			addLab(true, 0.59)
+			run(60)
+			assert.are.same({ 0, 16, 0, 16 }, counts())
+			local strength = ai.ArmyStrength(2)
+			game.units[LAB_ID].progress = 0.6
+			run(90)
+			assert.are.same({ 4, 12, 0, 16 }, counts())
+			assert.are.equal(strength, ai.ArmyStrength(2))
+			local cmdIDs, x = queueOf(2001) -- those that are nearest to the other base, on its side to the enemy
+			assert.are.same({ FIGHT }, cmdIDs)
+			assert.is_near(1600, x, 100)
+			assert.is_nil(ai.orderOf[2016] and ai.groupOf[2016] == ai.armies[2].watch or nil)
+			game.remove(1)
+			game.finish(LAB_ID)
+			game.add(40, { defID = TANK, team = 0, x = 1000, z = Z + 100 })
+			game.add(41, { defID = ADVANCED_TANK, team = 0, x = 1000, z = Z + 200, isBeingBuilt = true })
+			run(600)
+			assert.are.same({ 4, 12, 0, 16 }, counts())
+			game.finish(41)
+			run(90)
+			assert.are.same({ 0, 16, 0, 16 }, counts())
+			game.remove(41)
+			run(90)
+			assert.are.same({ 0, 16, 0, 16 }, counts()) -- once only
+		end)
+
+		it("by a quarter of those at home there, at least three, but never by all", function()
+			for tanks, expected in pairs({ [1] = 0, [3] = 2, [4] = 3, [12] = 3, [13] = 4 }) do
+				loadArmies(tanks)
+				addLab(true)
+				run(90)
+				assert.are.same({ expected, tanks - expected }, { unpack(counts(), 1, 2) })
+			end
+		end)
+
+		it("by the one with the lowest teamID of two as near, but by no adopted or dead team", function()
+			for name, case in pairs({
+				["both"] = { expected = { 4, 0 } },
+				["adopted"] = { expected = { 0, 4 } },
+				["dead"] = { expected = { 0, 4 } },
+			}) do
+				loadArmies(16, nil, 2000)
+				if name == "dead" then
+					game.deadTeams[2] = true
+				elseif name == "adopted" then
+					ai.isAdopted[2] = true
+				end
+				addLab(true)
+				run(90)
+				local found = counts()
+				assert.are.same(case.expected, { found[1], found[3] }, name)
+			end
+		end)
+
+		it("not while the base of the ally itself is attacked, but after that", function()
+			loadArmies(16)
+			addLab(true)
+			run(90)
+			assert.are.same({ 4, 12, 0, 16 }, counts())
+			ai.armies[2].alarm = { x = 2500, z = Z, strength = 1, answerAt = 0, last = 1e9 }
+			run(60)
+			assert.are.same({ 0, 16, 0, 16 }, counts())
+			ai.armies[2].alarm = nil
+			run(60)
+			assert.are.same({ 4, 12, 0, 16 }, counts())
+		end)
+
+		it("not any more when its T2 factory is lost", function()
+			loadArmies(16)
+			addLab(true)
+			run(90)
+			game.remove(LAB_ID, ENEMY)
+			run(90)
+			assert.are.same({ 0, 16, 0, 16 }, counts())
+		end)
+
+		it("by all allies in an alarm, whatever the odds and however far away they are", function()
+			for progress, state in pairs({ [0.59] = "gather", [0.6] = "alarm" }) do
+				local dials = { scout = math.huge, firstWave = 1e9, alarmOdds = 100, react = 0 }
+				loadArmies(16, { dials = dials, mapSize = 16384, mapSizeZ = 8192 }, 6000)
+				addLab(true, progress)
+				run(60)
+				local seenBy = { [0] = "los", [2] = "los", [3] = "los" }
+				game.add(60, { defID = TANK, team = ENEMY, x = 1300, z = Z, seenBy = seenBy })
+				run(300)
+				assert.are.equal(progress == 0.6 or nil, ai.isProtected[0])
+				assert.are.same({ state, state }, { ai.armies[2].home.state, ai.armies[3].home.state })
+				assert.are.equal(progress == 0.6 and "alarm" or nil, ai.armies[2].watch and ai.armies[2].watch.state)
+				assert.is_nil(ai.armies[0].alarm.isAtProtected) -- its own units wait for the others
+			end
 		end)
 	end)
 

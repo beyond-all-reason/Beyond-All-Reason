@@ -713,7 +713,7 @@ describe("SimpleAI's side as a whole", function()
 			units = units,
 			metalSpots = spots,
 			income = 40,
-			dials = { scout = math.huge, firstWave = 1e9, bots = 0 },
+			dials = { scout = math.huge, firstWave = 1e9, bots = 0, techRole = 1 }, -- which is off at every level
 		}, setup))
 		local ai = game.ai --[[@as any]]
 		units = game.units -- the merge made a copy
@@ -763,7 +763,11 @@ describe("SimpleAI's side as a whole", function()
 		local labDefID = -order.cmdID
 		assert.is_true(ai.isAdvancedFactory[labDefID] and ai.factoryKind[labDefID] == "land")
 		local x, z = order.params[1], order.params[3]
-		game.add(LAB_ID, { defID = labDefID, team = 0, x = x, z = z, isBeingBuilt = true, queue = 0 }, 102)
+		local lab = { defID = labDefID, team = 0, x = x, z = z, isBeingBuilt = true, progress = 0.1, queue = 0 }
+		game.add(LAB_ID, lab, 102)
+		assert.are.same({ true, true }, { makesArmy(100), makesArmy(200) })
+		units[LAB_ID].progress = 0.7
+		orderOf(0, 30)
 		-- Two builders and the turret for construction reclaim the T1 factory, the next one helps with the new one.
 		for unitID = 103, 105 do
 			units[unitID].commands, units[unitID].isWorking = 0, nil

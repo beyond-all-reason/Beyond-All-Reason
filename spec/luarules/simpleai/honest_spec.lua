@@ -158,7 +158,6 @@ describe("An honest SimpleAI team", function()
 		["on the normal level"] = { luaAI = "SimpleAI", last = 9000 },
 		["on the hard level"] = { luaAI = "SimpleAIHard", last = 3000 },
 		["as a Defender"] = { luaAI = "SimpleDefenderAI", last = 3000 },
-		["as a Constructor"] = { luaAI = "SimpleConstructorAI", last = 3000 },
 	}) do
 		it("orders and draws the same with enemies that its side does not see as without them, " .. name, function()
 			case.hidden = false
@@ -179,7 +178,7 @@ describe("An honest SimpleAI team", function()
 	end
 
 	-- The mod option is all that changes: its orders follow the enemies that its side does not see.
-	for luaAI, last in pairs({ SimpleAI = 900, SimpleDefenderAI = 900, SimpleConstructorAI = 1800 }) do
+	for luaAI, last in pairs({ SimpleAI = 900, SimpleDefenderAI = 900 }) do
 		it("differs in that from one with full sight: " .. luaAI, function()
 			local orders, _, honest = play({ luaAI = luaAI, hidden = "unseen", last = last })
 			assertSame(orders, (play({ luaAI = luaAI, hidden = false, last = last })))

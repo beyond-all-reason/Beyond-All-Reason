@@ -69,7 +69,7 @@ return function(ai)
 
 	-- For the team that its side chose to build one, see cooperation.lua: it spends on little else, so it can begin with less.
 	-- Besides the one that began it, so many builders within BASE_RANGE help. With the dial `techRole` it begins with still
-	-- less, as the metal of its T1 factories comes back then, and TECH_HELPERS help unless energy is low.
+	-- less, though its T1 army goes on, and TECH_HELPERS help unless energy is low.
 	local SHARED = { PAY_SECONDS = 90, HELPERS = 2, TECH_PAY_SECONDS = 180, TECH_HELPERS = 4 }
 
 	-- Units that a factory gets at once when no more than one is left. Later ones follow what the team has by then.
@@ -137,7 +137,7 @@ return function(ai)
 	local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 	local spGetFactoryCommandCount = Spring.GetFactoryCommandCount
 
-	local BuildOptions, isConstructorAI, areaWorkEnds = ai.BuildOptions, ai.isConstructorAI, ai.areaWorkEnds
+	local BuildOptions, areaWorkEnds = ai.BuildOptions, ai.areaWorkEnds
 	local SimpleFactories, antiAirCount, antiAirWanted = ai.SimpleFactories, ai.antiAirCount, ai.antiAirWanted
 	local SimpleCommanderDefs, leftOutNeeds, nextProject = ai.SimpleCommanderDefs, ai.leftOutNeeds, ai.nextProject
 	local commanderHome, commanderRetreats = ai.commanderHome, ai.commanderRetreats
@@ -983,7 +983,7 @@ return function(ai)
 
 		ReadResources(teamID)
 		if techers[teamID] and ai.ReclaimOldFactory(unitID, unitDefID, teamID, home) then
-			return -- before all else, as the metal pays for the T2 factory
+			return -- before all else, as the metal finishes its T2 factory
 		end
 		local team = teams[teamID]
 		team.character = team.character or random(1, 1000)
@@ -1108,8 +1108,7 @@ return function(ai)
 		local isTurn = constructorDefID
 			and (team.constructorsOrdered < 2 or sinceLast > 0)
 			and WantsConstructor(unitTeam, constructorDefID)
-		local isDue = isConstructorAI[unitTeam]
-			or (isAdvancedConstructor[constructorDefID] and WantsAdvancedConstructor(unitTeam))
+		local isDue = (isAdvancedConstructor[constructorDefID] and WantsAdvancedConstructor(unitTeam))
 			or (isTurn and not Slips(unitTeam))
 		if constructorDefID and isDue and IsAllowed(constructorDefID, unitDefID) then
 			team.constructorsOrdered = team.constructorsOrdered + 1
@@ -1138,7 +1137,7 @@ return function(ai)
 			return
 		end
 		local x, y, z = spGetUnitPosition(unitID)
-		local mayScout = not techers[unitTeam] or isAdvancedFactory[unitDefID]
+		local mayScout = not ai.hasLeftT1[unitTeam] or isAdvancedFactory[unitDefID]
 		if mayScout and ai.WantsScout(unitTeam, unitDefID) then
 			GiveOrderAt(unitID, -ai.scoutOf[unitDefID], x, y, z, 0, 0)
 			return

@@ -428,6 +428,9 @@ local function loadGadget(world)
 				local teamKeys = { simpleai_level = world.level }
 				return teamID, 0, teamID == world.deadTeam, isAI, "", allyTeamOf(teamID), 1, teamKeys
 			end,
+			GetAIInfo = function()
+				return 0, "AI", 0
+			end,
 			GetTeamStartPosition = function()
 				local position = world.startPosition or { 0, 0, 0 }
 				return position[1], position[2], position[3], world.startPosition ~= nil
@@ -1356,20 +1359,9 @@ describe("SimpleAI factories", function()
 			expected = { CONSTRUCTOR, CONSTRUCTOR, TANK },
 		},
 		["nothing with two units in the queue"] = { options = BOTH, queue = 2, expected = {} },
-		["only constructors for a SimpleConstructorAI"] = {
-			luaAI = "SimpleConstructorAI",
-			options = BOTH,
-			expected = { CONSTRUCTOR, CONSTRUCTOR, CONSTRUCTOR },
-		},
-		["an army unit for a SimpleConstructorAI when they have no constructor"] = {
-			luaAI = "SimpleConstructorAI",
-			options = { TANK },
-			expected = { TANK, TANK, TANK },
-		},
 	}) do
 		it("order " .. name, function()
 			local world = newWorld({
-				luaAI = case.luaAI,
 				unitDefs = table.shallowCopy(UNIT_DEFS),
 				random = lowestDraw,
 			})

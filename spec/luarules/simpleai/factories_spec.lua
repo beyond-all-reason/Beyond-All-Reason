@@ -348,15 +348,6 @@ describe("SimpleAI's constructors", function()
 		end
 	end)
 
-	it("have no limit for a SimpleConstructorAI, which makes nothing else while it can", function()
-		local world = newWorld({ luaAI = "SimpleConstructorAI", level = "easy" })
-		world.slipRoll = 0
-		add(world, CONSTRUCTOR, 50)
-		assert.are.same({ CONSTRUCTOR, CONSTRUCTOR, CONSTRUCTOR }, visitFactory(world))
-		world.blocked[CONSTRUCTOR] = true
-		assert.are.equal(PEEWEE, visitFactory(world)[1])
-	end)
-
 	it("give way to other units while they are blocked", function()
 		assert.are.equal(PEEWEE, visitFactory(newWorld({ blocked = { [CONSTRUCTOR] = true } }))[1])
 	end)

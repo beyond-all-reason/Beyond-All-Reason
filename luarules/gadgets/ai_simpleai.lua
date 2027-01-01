@@ -1,23 +1,24 @@
 local enabled = false
 local allyTeamOf = {} ---@type table<integer, integer> teamID -> allyTeamID, of every team
 local playedTeams = {} -- those that SimpleAI plays from the start, in the order of their turns
+-- It is gone, so the engine starts no AI for a team that a start script still gives to it. Plain SimpleAI plays that team.
+local OLD_NAME = "SimpleConstructorAI"
 
 for _, teamID in ipairs(Spring.GetTeamList() or {}) do
 	local luaAI = Spring.GetTeamLuaAI(teamID)
 	allyTeamOf[teamID] = Spring.GetTeamAllyTeamID(teamID)
 	if luaAI and luaAI ~= "" then
-		if
-			string.sub(luaAI, 1, 8) == "SimpleAI"
-			or string.sub(luaAI, 1, 16) == "SimpleDefenderAI"
-			or string.sub(luaAI, 1, 19) == "SimpleConstructorAI"
-		then
+		local isDefender = string.sub(luaAI, 1, 16) == "SimpleDefenderAI"
+		if isDefender or string.sub(luaAI, 1, 8) == "SimpleAI" then
 			enabled = true
-			local isDefender = string.sub(luaAI, 1, 16) == "SimpleDefenderAI"
-			local isConstructor = string.sub(luaAI, 1, 19) == "SimpleConstructorAI"
-			playedTeams[#playedTeams + 1] = { teamID = teamID, isDefender = isDefender, isConstructor = isConstructor }
+			playedTeams[#playedTeams + 1] = { teamID = teamID, isDefender = isDefender }
 		end
 	elseif select(4, Spring.GetTeamInfo(teamID, false)) then
 		enabled = true -- an AI that runs on a player's machine, whose team can lose it
+		local _, name = Spring.GetAIInfo(teamID)
+		if name and string.sub(name, 1, #OLD_NAME) == OLD_NAME then
+			playedTeams[#playedTeams + 1] = { teamID = teamID, isDefender = false, hasOldName = true }
+		end
 	end
 end
 -- for the dev command
@@ -80,7 +81,7 @@ local newSweep, sweep, push, drain = workQueue.newSweep, workQueue.sweep, workQu
 
 local ai = require("luarules/simpleai/context")(allyTeamOf) ---@type SimpleAIContext
 for _, team in ipairs(playedTeams) do
-	ai.AddTeam(team.teamID, team.isDefender, team.isConstructor)
+	ai.AddTeam(team.teamID, team.isDefender)
 end
 
 -- Without a team to play, the gadget sleeps. GameOver stays.
@@ -129,6 +130,9 @@ require("luarules/simpleai/economy")(ai)
 require("luarules/simpleai/adoption")(ai)
 
 local SimpleAITeamIDs, isAdopted, needsCount = ai.SimpleAITeamIDs, ai.isAdopted, ai.needsCount
+for _, team in ipairs(playedTeams) do
+	isAdopted[team.teamID] = team.hasOldName -- after its level was set; game_end.lua would end the team otherwise
+end
 local teams, DescribeLevel = ai.teams, ai.DescribeLevel
 local SimpleFactories, firstOrders = ai.SimpleFactories, ai.firstOrders
 local aiCommanders, interruptedBuild, areaWorkEnds = ai.aiCommanders, ai.interruptedBuild, ai.areaWorkEnds

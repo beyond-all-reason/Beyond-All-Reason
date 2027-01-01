@@ -1410,7 +1410,6 @@ describe("SimpleAI's army", function()
 				["SimpleAIHard"] = { true },
 				["SimpleAIEasy"] = { false },
 				["SimpleDefenderAI"] = { false },
-				["SimpleConstructorAI"] = { false },
 				["SimpleAI that sees all"] = { false, seesAll = true },
 			}) do
 				units = {}

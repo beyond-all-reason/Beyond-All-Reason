@@ -1011,6 +1011,10 @@ local function builderFunctions(setup, game, allyTeamOf)
 			local teamKeys = setup.teamKeys and setup.teamKeys[teamID] or {}
 			return teamID, 0, isDead, isAI, "", allyTeamOf(teamID), bonus, teamKeys
 		end,
+		-- setup.aiNames by teamID, those that the start script gives.
+		GetAIInfo = function(teamID)
+			return 0, setup.aiNames and setup.aiNames[teamID] or "AI", 0
+		end,
 		-- setup.isBlockedAt(unitDefID, x, z): nothing fits there.
 		TestBuildOrder = function(unitDefID, x, _, z)
 			if setup.isBlockedAt and setup.isBlockedAt(unitDefID, x, z) then
@@ -1403,6 +1407,7 @@ end
 ---@field mapSizeZ number? of a map that is not a square, mapSize by default
 ---@field random (fun(low: integer, high: integer): integer)?
 ---@field teams table<integer, string|false> teamID -> its Lua AI, "" for a human, false for an AI on a player's machine
+---@field aiNames table<integer, string>? teamID -> the name of its AI
 ---@field teamOrder integer[]? these teams in the order in which GetTeamList has them, any by default
 ---@field singlePlayer boolean?
 ---@field unsynced boolean?

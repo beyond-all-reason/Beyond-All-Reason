@@ -73,7 +73,6 @@ describe("game_dynamic_maxunits", function()
 			SimpleAIEasy = false,
 			SimpleAIHard = false,
 			SimpleDefenderAI = false,
-			SimpleConstructorAI = false,
 			ScavengersAI = true,
 			RaptorsAI = true,
 		}, fixedShare)

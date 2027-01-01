@@ -393,7 +393,7 @@ local options = {
 	{
 		key = "simpleai_level",
 		name = "SimpleAI Level",
-		desc = "How well SimpleAI, SimpleDefenderAI and SimpleConstructorAI play. An AI with a level in its name ignores this.",
+		desc = "How well SimpleAI and SimpleDefenderAI play. An AI with a level in its name ignores this.",
 		type = "list",
 		def = "normal",
 		section = "options_main",
@@ -408,7 +408,7 @@ local options = {
 	{
 		key = "simpleai_fullsight",
 		name = "SimpleAI Sees Everything",
-		desc = "SimpleAI, SimpleDefenderAI and SimpleConstructorAI know where all enemy units are, also those that they cannot see.",
+		desc = "SimpleAI and SimpleDefenderAI know where all enemy units are, also those that they cannot see.",
 		type = "bool",
 		section = "options_main",
 		def = false,

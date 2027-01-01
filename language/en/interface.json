@@ -3955,7 +3955,7 @@
 		},
 		"simpleai_level": {
 			"name": "SimpleAI Level",
-			"desc": "How well SimpleAI, SimpleDefenderAI and SimpleConstructorAI play. An AI with a level in its name ignores this.",
+			"desc": "How well SimpleAI and SimpleDefenderAI play. An AI with a level in its name ignores this.",
 			"items": {
 				"easy": {
 					"name": "Easy",
@@ -3973,7 +3973,7 @@
 		},
 		"simpleai_fullsight": {
 			"name": "SimpleAI Sees Everything",
-			"desc": "SimpleAI, SimpleDefenderAI and SimpleConstructorAI know where all enemy units are, also those that they cannot see."
+			"desc": "SimpleAI and SimpleDefenderAI know where all enemy units are, also those that they cannot see."
 		},
 		"tax_resource_sharing_amount": {
 			"name": "Resource Sharing Tax",

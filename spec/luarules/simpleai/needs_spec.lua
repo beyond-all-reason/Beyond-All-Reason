@@ -440,12 +440,10 @@ describe("SimpleAI's needs", function()
 		end)
 	end
 
-	it("give a SimpleConstructorAI turrets by its constructors, as it has no army", function()
-		for luaAI, expected in pairs({ SimpleConstructorAI = TURRET, SimpleAI = -GUARD }) do
-			local world = newWorld({ luaAI = luaAI, builders = { COMMANDER } })
-			addUnits(world, CONSTRUCTOR, 1)
-			assert.are.equal(expected, projectOf(world))
-		end
+	it("give no turrets for constructors", function()
+		local world = newWorld({ luaAI = "SimpleAI", builders = { COMMANDER } })
+		addUnits(world, CONSTRUCTOR, 1)
+		assert.are.equal(-GUARD, projectOf(world))
 	end)
 end)
 

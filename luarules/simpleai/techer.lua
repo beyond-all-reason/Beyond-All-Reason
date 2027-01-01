@@ -1,7 +1,8 @@
 -- techer.lua ------------------------------------------------------------------
 -- The team that goes to tech level 2 for its side: how safe each base is, by which cooperation.lua chooses that team, and
--- what it does with its T1 factories. Its builders reclaim them once the T2 factory has begun, which the metal goes into.
--- So does each team that follows, once its own T2 factory is finished.
+-- what it does with its T1 factories. They make army until its T2 factory is well under way. Then its builders reclaim them,
+-- so that their metal finishes that one. A team that follows does it once its own T2 factory is finished. And how long the
+-- allies protect the first one, which cannot make army units in between.
 
 ---@param ai SimpleAIContext
 return function(ai)
@@ -10,10 +11,22 @@ return function(ai)
 	-- its left, or to its right, is at an end of the line, where the enemy can come from the flank.
 	local SAFETY = { AHEAD = 500, BESIDE = 1500, OUTSIDE = 500 }
 
-	-- A T1 factory stays while the team has fewer CONSTRUCTORS than this that can build it again. Its turrets for construction
-	-- in reach and so many BUILDERS at a time within RANGE reclaim the others. ON = false: nobody does. One whose order came to
-	-- nothing does something else for LEFT_OUT frames, 0 = it tries again at once.
-	local RECLAIM = { ON = true, CONSTRUCTORS = 2, BUILDERS = 2, RANGE = 1500, FRAMES = 900, LEFT_OUT = 900 }
+	-- T1 factories go once so much of the T2 factory is built, as their metal is then most of what it still needs: 0 = as soon
+	-- as it has begun, 1 = when it is finished. One stays while the team has fewer CONSTRUCTORS than this that can build it
+	-- again. Its turrets for construction in reach and so many BUILDERS at a time within RANGE reclaim the others. ON = false:
+	-- nobody does. One whose order came to nothing does something else for LEFT_OUT frames, 0 = it tries again at once.
+	local RECLAIM = {
+		ON = true,
+		FROM_PROGRESS = 0.6,
+		CONSTRUCTORS = 2,
+		BUILDERS = 2,
+		RANGE = 1500,
+		FRAMES = 900,
+		LEFT_OUT = 900,
+	}
+	-- Whether allies protect the team that builds T2 for its side, from when its T1 factories go until it has a T2 army unit:
+	-- a watch of the nearest one stands at its base, and all answer an alarm there, see army.lua.
+	local IS_PROTECTED = true
 
 	local CMD_RECLAIM, CMD_STOP, OPT_SHIFT = CMD.RECLAIM, CMD.STOP, CMD.OPT_SHIFT
 	local TAKE_ALL_BACK = CMD.OPT_RIGHT + CMD.OPT_SHIFT + CMD.OPT_CTRL -- up to 100 of a type out of a build queue
@@ -29,7 +42,7 @@ return function(ai)
 	local allyTeamOf, teams, sites, buildDistance = ai.allyTeamOf, ai.teams, ai.sites, ai.buildDistance
 	local isNanoTurret, isConstructor, BuildOptions = ai.isNanoTurret, ai.isConstructor, ai.BuildOptions
 	local nextProject, searchRing, areaWorkEnds = ai.nextProject, ai.searchRing, ai.areaWorkEnds
-	local leftOutNeeds = ai.leftOutNeeds
+	local leftOutNeeds, hasLeftT1, isProtected = ai.leftOutNeeds, ai.hasLeftT1, ai.isProtected
 
 	local plainFactoryDefs = {} ---@type integer[]
 	local rebuilderDefs = {} ---@type table<integer, integer[]> of such a factory, the constructors that can build it
@@ -43,6 +56,14 @@ return function(ai)
 			local defs = rebuilderDefs[factoryDefID] ---@type integer[]? nil for a T2 factory
 			if defs then
 				defs[#defs + 1] = unitDefID
+			end
+		end
+	end
+	local advancedArmyDefs, isListed = {}, {} ---@type integer[], table<integer, true?> of the T2 factories
+	for factoryDefID, isAdvanced in pairs(ai.isAdvancedFactory) do -- the order does not matter
+		for _, unitDefID in ipairs(isAdvanced and BuildOptions[factoryDefID].army or {}) do
+			if not isListed[unitDefID] then
+				advancedArmyDefs[#advancedArmyDefs + 1], isListed[unitDefID] = unitDefID, true
 			end
 		end
 	end
@@ -94,13 +115,6 @@ return function(ai)
 		end
 	end
 
-	-- When the team begins to save for its T2 factory.
-	function ai.StopPlainArmy(teamID)
-		for _, factoryID in ipairs(spGetTeamUnitsByDefs(teamID, plainFactoryDefs) or {}) do
-			EmptyQueue(factoryID, true)
-		end
-	end
-
 	-- Ends the work of those whose factory stays after all. They may have other orders by now, or be gone.
 	local function CallBack(teamID, listed)
 		local sent = reclaimers[teamID] or {}
@@ -120,7 +134,26 @@ return function(ai)
 		end
 	end
 
-	function ai.ListOldFactories(teamID, mayReclaim)
+	-- From the start of its role on, each turn.
+	local function RenewProtection(teamID)
+		if isProtected[teamID] == nil then
+			isProtected[teamID] = IS_PROTECTED and (oldFactories[teamID] or hasLeftT1[teamID]) and true or nil
+		elseif isProtected[teamID] then
+			for _, unitID in ipairs(spGetTeamUnitsByDefs(teamID, advancedArmyDefs) or {}) do
+				isProtected[teamID] = isProtected[teamID] and spGetUnitIsBeingBuilt(unitID)
+			end
+		end
+	end
+
+	---@param isFirst boolean of its side, not one that follows
+	function ai.StartTechRole(teamID, isFirst)
+		ai.techers[teamID] = true
+		if not isFirst then
+			isProtected[teamID] = false
+		end
+	end
+
+	local function ListOldFactories(teamID, mayReclaim)
 		local before, list, listed = oldFactories[teamID], {}, {} ---@type integer[]?, integer[], table<integer, true?>
 		if not (before or mayReclaim) then
 			return
@@ -141,6 +174,17 @@ return function(ai)
 		table.sort(list)
 		oldFactories[teamID] = list[1] and list or nil
 		CallBack(teamID, listed)
+	end
+
+	function ai.LeaveT1(teamID, progress, isInAlarm)
+		if progress >= 1 and not hasLeftT1[teamID] then
+			for _, factoryID in ipairs(spGetTeamUnitsByDefs(teamID, plainFactoryDefs) or {}) do
+				EmptyQueue(factoryID, true)
+			end
+		end
+		hasLeftT1[teamID] = progress >= 1 or nil
+		ListOldFactories(teamID, progress > 0 and progress >= RECLAIM.FROM_PROGRESS and not isInAlarm)
+		RenewProtection(teamID)
 	end
 
 	function ai.IsOldFactory(factoryID, teamID)
@@ -210,6 +254,7 @@ return function(ai)
 
 	function ai.LeaveTechRole(teamID)
 		CallBack(teamID, {}) -- or they would take away the only factory that is left
-		ai.techers[teamID], oldFactories[teamID], reclaimers[teamID] = nil, nil, nil
+		ai.techers[teamID], hasLeftT1[teamID], isProtected[teamID] = nil, nil, nil
+		oldFactories[teamID], reclaimers[teamID] = nil, nil
 	end
 end

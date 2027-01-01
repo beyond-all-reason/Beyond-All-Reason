@@ -1,8 +1,8 @@
 -- cooperation.lua -------------------------------------------------------------
 -- How the teams of a side get to tech level 2 together: one of them builds the factory, the others pay a share, and it gives
 -- each of them a constructor. Human allies and other AIs pay nothing and get one, too. The dials `fund` and `gift` tell who
--- takes part. With the dial `techRole` that team stays one for T2 and the economy as long as it has the factory, see
--- techer.lua. The others follow later with a factory of their own, one after the other.
+-- takes part. With the dial `techRole` that team goes on with its T1 army until its T1 factories go to finish that one, and is
+-- one for T2 and the economy from then on, see techer.lua. The others follow later with a factory of their own, one by one.
 -- A team at sea, or with the dial `leadT2` one far ahead, has a plan of its own instead, in which it saves for the factory alone.
 
 ---@param ai SimpleAIContext
@@ -46,10 +46,8 @@ return function(ai)
 
 	-- A team keeps LEAST_METAL, and sends nothing where the game taxes more than MOST_TAX. It sends the ENERGY share of its
 	-- energy income while its storage is fuller than GIVER_ENERGY and that of the other emptier than TAKER_ENERGY.
-	-- LEAST_METAL is what an extractor costs, so its builders go on. What it could not send it owes, up to MOST_OWED, and while
-	-- it owes more than HOLD its T1 factories begin no army unit, or its stock would never rise. 0 = it owes nothing. That ends
-	-- while the armies of the side are weaker than HOLD_SHARE of the enemy units it knows, 0 = it never does. Its share is
-	-- WHILE_BUILT times as much while the factory is under construction.
+	-- LEAST_METAL is what an extractor costs, so its builders go on. What it could not send it owes, up to MOST_OWED, 0 = it owes
+	-- nothing. Its army goes on meanwhile. Its share is WHILE_BUILT times as much while the factory is under construction.
 	local FUND = {
 		LEAST_METAL = 50,
 		MOST_TAX = 0.3,
@@ -57,8 +55,6 @@ return function(ai)
 		GIVER_ENERGY = 0.6,
 		TAKER_ENERGY = 0.4,
 		MOST_OWED = 300,
-		HOLD = 60,
-		HOLD_SHARE = 1,
 		WHILE_BUILT = 1.4,
 	}
 	-- A team that was given a constructor builds a factory of its own once it has so many of the best extractors and its side
@@ -122,7 +118,8 @@ return function(ai)
 	local SimpleExtractorDefs, metalCost, sites = ai.SimpleExtractorDefs, ai.metalCost, ai.sites
 	local advancedPlans, soloPlans, giftWalks, areaWorkEnds =
 		ai.advancedPlans, ai.soloPlans, ai.giftWalks, ai.areaWorkEnds
-	local GetAlarm, BaseOf, FitsDepth, techers = ai.GetAlarm, ai.BaseOf, ai.FitsDepth, ai.techers
+	local GetAlarm, BaseOf, FitsDepth = ai.GetAlarm, ai.BaseOf, ai.FitsDepth
+	local techers, hasLeftT1 = ai.techers, ai.hasLeftT1
 
 	-- An engine transfer asks for no tax, so it is paid here like a player's.
 	local modOptions = Spring.GetModOptions()
@@ -190,7 +187,6 @@ return function(ai)
 	-- By teamID, of those that were given a T2 constructor: the last upgrade that their factories wait for.
 	local upgrades = {} ---@type table<integer, { count: integer, builderID: integer?, defID: integer? }?>
 	local owed = {} ---@type table<integer, number?> by teamID, metal of its share that it did not have
-	local holdsArmy = {} ---@type table<integer, boolean?> by teamID, of those that owe too much for more T1 army
 
 	local function IsDead(teamID)
 		return select(3, spGetTeamInfo(teamID, false))
@@ -238,6 +234,17 @@ return function(ai)
 			count = count + (spGetUnitIsBeingBuilt(units[i]) and 0 or 1)
 		end
 		return count
+	end
+
+	-- How much of its T2 factory is built, 0 to 1.
+	local function LabProgress(teamID)
+		local most = 0 ---@type number
+		local factories = spGetTeamUnitsByDefs(teamID, labDefs)
+		for i = 1, #factories do
+			local isBeingBuilt, progress = spGetUnitIsBeingBuilt(factories[i])
+			most = max(most, isBeingBuilt and min(progress, 0.99) or 1)
+		end
+		return most
 	end
 
 	-- Of a side on which more than one team of SimpleAI takes part.
@@ -686,7 +693,7 @@ return function(ai)
 	local function Pay(teamID, makerID, isBuilt)
 		local team, maker, seconds = teams[teamID], teams[makerID], ai.turnFrames / 30
 		local before = owed[teamID] or 0
-		owed[teamID], holdsArmy[teamID] = nil, nil
+		owed[teamID] = nil
 		if tax > FUND.MOST_TAX or team.factories < 1 or HasBaseAlarm(teamID) then
 			return
 		end
@@ -694,11 +701,6 @@ return function(ai)
 		local metal = min(before + share * OwnIncome(teamID) * seconds, RoomOf(makerID, "metal"))
 		local sent = Send(teamID, makerID, "metal", metal, FUND.LEAST_METAL)
 		owed[teamID] = min(metal - sent / (1 - tax), FUND.MOST_OWED)
-		if owed[teamID] > FUND.HOLD then
-			local isStrong = FUND.HOLD_SHARE <= 0
-				or ai.SideStrength(teamID) >= FUND.HOLD_SHARE * (ai.KnownMobile(teamID))
-			holdsArmy[teamID] = isStrong
-		end
 		maker.receivedMetal = maker.receivedMetal + sent
 		local stock, storage = spGetTeamResources(teamID, "energy")
 		local has, itsStorage = spGetTeamResources(makerID, "energy")
@@ -725,11 +727,11 @@ return function(ai)
 			end
 			return
 		elseif not techers[teamID] and levelOf[teamID].techRole > 0 then
-			techers[teamID], upgrades[teamID] = true, { count = 0 }
-			ai.StopPlainArmy(teamID)
+			ai.StartTechRole(teamID, isMaker)
+			upgrades[teamID] = { count = 0 }
 		end
 		if techers[teamID] then
-			ai.ListOldFactories(teamID, HasLab(teamID) and not HasBaseAlarm(teamID))
+			ai.LeaveT1(teamID, LabProgress(teamID), HasBaseAlarm(teamID))
 		end
 	end
 
@@ -752,7 +754,7 @@ return function(ai)
 				LookAtFactory(soloPlans, teamID, teamID)
 			end
 		end
-		owed[teamID], holdsArmy[teamID] = nil, nil
+		owed[teamID] = nil
 	end
 
 	function ai.LeaveCooperation(teamID)
@@ -764,7 +766,7 @@ return function(ai)
 			plan.makerOf[teamID] = nil
 		end
 		kept[teamID], upgrades[teamID], soloPlans[teamID], spotsOf[teamID] = nil, nil, nil, nil
-		owed[teamID], holdsArmy[teamID] = nil, nil
+		owed[teamID] = nil
 		ai.LeaveTechRole(teamID)
 	end
 
@@ -800,16 +802,16 @@ return function(ai)
 		upgrade.builderID, upgrade.defID = isHeld and builderID or nil, extractorDefID
 	end
 
-	-- With enemies at its base every factory of every team does. A team that owes its share or looks after the economy of its
-	-- side waits with the T1 army, but not with constructors.
+	-- With enemies at its base every factory of every team does. With the dial `techRole` no army waits for a T2 factory, but
+	-- once the team has one its T1 factories make constructors only.
 	function ai.MayOrderArmy(teamID, factoryDefID)
 		local solo = soloPlans[teamID]
-		if ai.SavesForAdvanced(teamID) and not (solo and solo.isFollower) then
+		if ai.SavesForAdvanced(teamID) and not (techers[teamID] or solo and solo.isFollower) then
 			return false
 		end
 		local upgrade = upgrades[teamID]
 		local isShort = upgrade and IsUpgrading(upgrade) and teams[teamID].metalStock < metalCost[upgrade.defID]
-		local isHeld = (techers[teamID] or holdsArmy[teamID]) and not isAdvancedFactory[factoryDefID or 0]
+		local isHeld = hasLeftT1[teamID] and not isAdvancedFactory[factoryDefID or 0]
 		return not (isShort or isHeld) or HasBaseAlarm(teamID)
 	end
 

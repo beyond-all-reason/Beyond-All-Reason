@@ -20,7 +20,7 @@ return function(allyTeamOf)
 	---@field slotTeamID integer the team whose slot it is, nil before the first one
 	---@field scan SimpleAIScan? the running one, of sight.lua
 	--- context.lua
-	---@field AddTeam fun(teamID: integer, isDefender: boolean, isConstructor: boolean)
+	---@field AddTeam fun(teamID: integer, isDefender: boolean)
 	---@field CountUnit fun(unitDefID: integer, teamID: integer, change: integer)
 	---@field CountCommander fun(unitDefID: integer, teamID: integer, change: integer)
 	---@field AddUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
@@ -83,6 +83,7 @@ return function(allyTeamOf)
 	---@field SetGoal fun(group: SimpleAIGroup, state: string, cmdID: integer, goal: SimpleAIPlace, waterGoal: SimpleAIPlace?)
 	---@field NewArmy fun(teamID: integer): SimpleAIArmy
 	---@field PlanHome fun(teamID: integer, army: SimpleAIArmy, alarm: SimpleAIAlarm?)
+	---@field PlanWatch fun(teamID: integer, army: SimpleAIArmy, alarm: SimpleAIAlarm?) those that it sends to an ally that is protected, see techer.lua
 	---@field LineUp fun(wave: SimpleAIGroup, dirX: number, dirZ: number, isAttack: boolean?): integer[] gives its members their own places across that direction; those that have got one
 	---@field VisitArmyUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
 	---@field LeaveGroup fun(unitID: integer)
@@ -159,9 +160,9 @@ return function(allyTeamOf)
 	---@field VisitResurrector fun(unitID: integer, unitDefID: integer, teamID: integer)
 	--- techer.lua
 	---@field SafetyOf fun(teamID: integer): number, boolean, integer of its base: distance to the nearest start of the enemy; is it at an end of the line of its side; how many allies stand between it and the enemy
-	---@field StopPlainArmy fun(teamID: integer) takes the army units out of the queues of its T1 factories
-	---@field ListOldFactories fun(teamID: integer, mayReclaim: boolean) once per turn: which of its T1 factories it reclaims
-	---@field IsOldFactory fun(factoryID: integer, teamID: integer): boolean is it one of those
+	---@field StartTechRole fun(teamID: integer, isFirst: boolean) of the team that builds T2 for its side, or of one that follows
+	---@field LeaveT1 fun(teamID: integer, progress: number, isInAlarm: boolean) once per turn: what its T1 factories do while so much of its T2 factory is built, 0 to 1
+	---@field IsOldFactory fun(factoryID: integer, teamID: integer): boolean is it a T1 factory that it reclaims
 	---@field ReclaimOldFactory fun(unitID: integer, unitDefID: integer, teamID: integer, home: { x: number, z: number }?): boolean does the builder or the turret for construction reclaim one
 	---@field LeaveTechRole fun(teamID: integer)
 	--- cooperation.lua
@@ -170,7 +171,7 @@ return function(allyTeamOf)
 	---@field AdvancedFactoryFor fun(teamID: integer): integer?, string the T2 factory that its constructors should build, and its kind
 	---@field AdvancedTeamOf fun(teamID: integer): integer?, string? the team that builds the T2 factory for it, which can be itself, and the kind of that; nil without a plan
 	---@field SavesForAdvanced fun(teamID: integer): boolean, integer? does it spend on nothing but its T2 factory, and that one while under construction
-	---@field MayOrderArmy fun(teamID: integer, factoryDefID: integer?): boolean does this factory make army units, or does the team save for T2 or owe its share of that
+	---@field MayOrderArmy fun(teamID: integer, factoryDefID: integer?): boolean does this factory make army units, or does the team save for T2 or make only T2 ones
 	---@field NoticeUpgrade fun(teamID: integer, builderID: integer, extractorDefID: integer) of a T2 constructor that is sent to replace an extractor
 	---@field HasAdvanced fun(teamID: integer): boolean has any team, also a human one, a T2 constructor or a T2 factory more than half built
 	---@field NextReceiver fun(teamID: integer): integer?, integer the ally that gets the next T2 constructor of this team, nil = it keeps that one; how many it still makes for others
@@ -221,7 +222,6 @@ return function(allyTeamOf)
 		SimpleAITeamIDs = {}, ---@type integer[] a list
 		SimpleFactories = {}, -- unitDefID -> number of them, nil for a team not played here
 		isDefenderAI = {},
-		isConstructorAI = {},
 		antiAirCount = {},
 		antiAirWanted = {},
 		isAdopted = {}, ---@type table<integer, true?> true for teams that joined during the game and can be released
@@ -233,6 +233,8 @@ return function(allyTeamOf)
 		advancedPlans = {}, ---@type table<integer, SimpleAIAdvancedPlan?> by allyTeamID, how the teams of a side get to T2 together, see cooperation.lua
 		soloPlans = {}, ---@type table<integer, SimpleAIAdvancedPlan?> by teamID, of a team that gets there alone, before that of its side
 		techers = {}, ---@type table<integer, true?> teams that build T2 for their side, and later those with a finished T2 factory of their own, until it is lost, see techer.lua
+		hasLeftT1 = {}, ---@type table<integer, true?> of these, those whose T2 factory is finished: no T1 army or T1 factory any more
+		isProtected = {}, ---@type table<integer, boolean?> of these, true for one whose allies protect it now, false when they do not need to any more
 
 		-- What the sides know (sight.lua, targets.lua) and where the armies go (army.lua, waves.lua). Threat is strength in metal.
 		CELLS = {
@@ -447,7 +449,7 @@ return function(allyTeamOf)
 
 	local SimpleAITeamIDs, needsCount = ai.SimpleAITeamIDs, ai.needsCount
 	local SimpleFactories, antiAirCount, antiAirWanted = ai.SimpleFactories, ai.antiAirCount, ai.antiAirWanted
-	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
+	local isDefenderAI = ai.isDefenderAI
 	local commanderHome, commanderStart, aiCommanders = ai.commanderHome, ai.commanderStart, ai.aiCommanders
 	local SimpleFactoriesDefs, SimpleExtractorDefs = ai.SimpleFactoriesDefs, ai.SimpleExtractorDefs
 	local SimpleAntiAirTurretDefs, SimpleCommanderDefs, isCommander =
@@ -511,7 +513,7 @@ return function(allyTeamOf)
 			energyOutput = 0, ---@type number per second of all its units, also unfinished ones
 			steadyOutput = 0, ---@type number of that from buildings, without wind generators
 			converterUse = 0, ---@type number per second that all its converters take at most, also unfinished ones
-			armyMetalBuilt = 0, ---@type number of every army unit it ever got, or constructor when it makes only those
+			armyMetalBuilt = 0, ---@type number of every army unit it ever got
 			turretMetal = 0, ---@type number
 			guns = 0, -- turrets by number
 			plannedGuns = 0, -- those that its builders are on the way to
@@ -546,7 +548,7 @@ return function(allyTeamOf)
 		return team
 	end
 
-	function ai.AddTeam(teamID, isDefender, isConstructor)
+	function ai.AddTeam(teamID, isDefender)
 		needsCount[teamID] = true
 		ai.SimpleAITeamIDsCount = ai.SimpleAITeamIDsCount + 1
 		SimpleAITeamIDs[ai.SimpleAITeamIDsCount] = teamID
@@ -554,7 +556,6 @@ return function(allyTeamOf)
 		antiAirCount[teamID] = 0
 		antiAirWanted[teamID] = 0
 		isDefenderAI[teamID] = isDefender
-		isConstructorAI[teamID] = isConstructor
 		teams[teamID] = NewTeam()
 	end
 
@@ -690,7 +691,7 @@ return function(allyTeamOf)
 			return
 		end
 		CountUnit(unitDefID, teamID, 1)
-		if unitClass[unitDefID] or (isConstructorAI[teamID] and isConstructor[unitDefID]) then
+		if unitClass[unitDefID] then
 			teams[teamID].armyMetalBuilt = teams[teamID].armyMetalBuilt + metalCost[unitDefID]
 		elseif SimpleFactoriesDefs[unitDefID] then
 			mainFactory[teamID] = mainFactory[teamID] or unitID

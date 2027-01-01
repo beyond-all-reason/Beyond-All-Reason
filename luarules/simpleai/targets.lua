@@ -85,6 +85,7 @@ return function(ai)
 		local army = armies[teamID] ---@type SimpleAIArmy?
 		local strength = army and army.home.threat or 0 ---@type number
 		strength = strength + (army and army.frontGroup and army.frontGroup.threat or 0)
+		strength = strength + (army and army.watch and army.watch.threat or 0)
 		for _, wave in ipairs(army and army.waves or {}) do
 			strength = strength + wave.threat
 		end

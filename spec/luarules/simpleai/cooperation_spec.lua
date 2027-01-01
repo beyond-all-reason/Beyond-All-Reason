@@ -146,7 +146,7 @@ describe("SimpleAI's way to T2", function()
 			unitDefs = SimpleAISupport.ADVANCED_DEFS,
 			units = units,
 			metalSpots = {},
-			dials = { scout = math.huge, firstWave = 1e9 },
+			dials = { scout = math.huge, firstWave = 1e9, techRole = 1 }, -- which is off at every level
 			afterFile = replaceArmies(),
 		}, setup or {}))
 		ai = assert(game.ai)
@@ -634,38 +634,14 @@ describe("SimpleAI's way to T2", function()
 			assert.is_near(10, sent(1)[1] or 0, 0.01)
 		end)
 
-		it("later when it did not have it, and its factories wait with the army until then", function()
+		it("later when it did not have it, and its army goes on meanwhile", function()
 			loadPair()
 			setStock(2, "metal", 50)
-			assert.are.same({}, sent(5))
-			assert.is_true(ai.MayOrderArmy(2)) -- it owes 50
-			assert.are.same({}, sent(2))
-			assert.is_false(ai.MayOrderArmy(2))
-			ai.teams[2].constructors = 0 -- which do not wait
-			assert.are.same({ CONSTRUCTOR }, { products(2)[1] })
-			ai.teams[2].constructors = 99
-			products(2)
-			assert.are.same({}, products(2))
-			alarm(2)
-			assert.is_true(ai.MayOrderArmy(2))
-			ai.armies[2].alarm = nil
-			setStock(2, "metal", 500)
-			assert.is_near(140, sent(1)[1] or 0, 0.01) -- of 14 turns
-			assert.is_true(ai.MayOrderArmy(2))
-			assert.is_near(10, sent(1)[1] or 0, 0.01)
-		end)
-
-		it("later without a pause of their army while the side is weaker than the known enemy", function()
-			loadPair()
-			setStock(2, "metal", 50)
-			run(600)
-			assert.is_false(ai.MayOrderArmy(2, FACTORY))
-			assert.is_true(ai.MayOrderArmy(2, LAB)) -- a T2 army goes on
-			assert(armies).known = 1001
-			run(30)
+			assert.are.same({}, sent(13))
 			assert.is_true(ai.MayOrderArmy(2, FACTORY))
 			setStock(2, "metal", 500)
-			assert.is_true((sent(1)[1] or 0) > 200) -- it owed that all the same
+			assert.is_near(140, sent(1)[1] or 0, 0.01) -- of 14 turns
+			assert.is_near(10, sent(1)[1] or 0, 0.01)
 		end)
 
 		it("but never more than 300 later", function()
@@ -678,6 +654,7 @@ describe("SimpleAI's way to T2", function()
 
 		it("and owes nothing for which the other has no room, nor during an alarm or after the plan", function()
 			for name, Change in pairs({
+				["nothing"] = function() end,
 				["room"] = function()
 					setStock(0, "metal", 999)
 				end,
@@ -685,17 +662,21 @@ describe("SimpleAI's way to T2", function()
 					alarm(2)
 				end,
 				["plan"] = function()
+					local sidePlan = ai.advancedPlans[0]
 					ai.advancedPlans[0] = nil
+					run(60)
+					ai.advancedPlans[0] = sidePlan
 				end,
 			}) do
 				loadPair()
 				setStock(2, "metal", 50)
 				sent(10)
-				assert.is_false(ai.MayOrderArmy(2))
 				Change()
 				run(60)
 				ai.armies[2].alarm = nil
-				assert.is_true(ai.MayOrderArmy(2), name)
+				setStock(0, "metal", 100)
+				setStock(2, "metal", 500)
+				assert.are.equal(name == "nothing", (sent(1)[1] or 0) > 100, name)
 			end
 		end)
 
@@ -786,10 +767,8 @@ describe("SimpleAI's way to T2", function()
 			start()
 			setStock(2, "metal", 50)
 			run(600)
-			assert.is_false(ai.MayOrderArmy(2))
 			ai.ReleaseTeam(2)
 			ai.AdoptTeam(2)
-			assert.is_true(ai.MayOrderArmy(2))
 			setStock(2, "metal", 500)
 			ai.advancedPlans[0].makerOf[2] = 0
 			assert.is_true((sent(2)[1] or 0) <= 15) -- of one turn of three teams at most, and nothing from before
@@ -948,7 +927,7 @@ describe("SimpleAI's way to T2", function()
 			alarm(0, 2600)
 			run(45)
 			assert.is_not_nil(plan())
-			assert.is_false(ai.MayOrderArmy(0))
+			assert.is_true((ai.SavesForAdvanced(0)))
 		end)
 	end)
 
@@ -961,8 +940,8 @@ describe("SimpleAI's way to T2", function()
 			assert.are.same({ 0 }, makers())
 		end
 
-		it("order no army until it is finished, unless enemies are at its base; the others go on", function()
-			loadMaker()
+		it("order no army until it is finished with the dial of 0, unless enemies are at its base", function()
+			loadMaker({ dials = { scout = math.huge, firstWave = 1e9, techRole = 0 } })
 			run(30)
 			assert.are.same({}, products(0))
 			assert.are_not.same({}, products(2))
@@ -974,8 +953,6 @@ describe("SimpleAI's way to T2", function()
 			assert.are.same({}, products(0))
 			game.finish(labID)
 			run(30)
-			assert.are.same({}, products(0)) -- a team for T2 from now on, see techer_spec.lua
-			ai.levelOf[0].techRole, ai.techers[0] = 0, nil
 			assert.are_not.same({}, products(0))
 		end)
 
@@ -1554,6 +1531,7 @@ describe("SimpleAI's way to T2", function()
 			run(2 * LOOK)
 			assert.are.same({ 3 }, followers())
 			assert.is_true(ai.techers[2])
+			assert.is_false(ai.isProtected[2]) -- only the first one is
 			assert.is_false(ai.MayOrderArmy(2, FACTORY))
 			assert.is_true(ai.IsOldFactory(201, 2))
 			game.remove(labID, ENEMY)
