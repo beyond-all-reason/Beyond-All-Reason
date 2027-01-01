@@ -15,7 +15,7 @@ end
 
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetUnitDefID = Spring.GetUnitDefID
-local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spGiveOrderToUnitArray = Spring.GiveOrderToUnitArray
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitBuildeeRadius = Spring.GetUnitBuildeeRadius
 local spGetFeaturePosition = Spring.GetFeaturePosition
@@ -58,8 +58,9 @@ local function getPositionAndRadius(id)
 		x, y, z = spGetUnitPosition(id)
 		r = spGetUnitBuildeeRadius(id)
 	else
-		x, y, z = spGetFeaturePosition(id)
-		r = spGetFeatureRadius(id)
+		local featureID = id - maxUnits
+		x, y, z = spGetFeaturePosition(featureID)
+		r = spGetFeatureRadius(featureID)
 	end
 	return x, y, z, r
 end
@@ -89,16 +90,29 @@ function widget:CommandNotify(id, params, options)
 		return false
 	end
 
+	-- the radius is nil for a radar dot that was never identified
+	targetRadius = targetRadius or 0
+
+	local ableUnits = {}
 	for _, unitID in ipairs(selectedUnits) do
 		local buildDistance = nanoBuildDistances[spGetUnitDefID(unitID)]
 
 		-- buildDistance is nil when the unit is not a nano
-		if buildDistance ~= nil then
-			if isWithinBuildDistance(unitID, buildDistance, targetX, targetZ, targetRadius) then
-				spGiveOrderToUnit(unitID, id, params, options)
-			end
-		else
-			spGiveOrderToUnit(unitID, id, params, options)
+		if buildDistance == nil or isWithinBuildDistance(unitID, buildDistance, targetX, targetZ, targetRadius) then
+			ableUnits[#ableUnits + 1] = unitID
+		end
+	end
+
+	-- every nano is in range: the order can go out as it was given
+	if #ableUnits == #selectedUnits then
+		return false
+	end
+
+	if #ableUnits > 0 then
+		local commandInsert = WG.CommandInsert
+		local replacements = { { units = ableUnits, orders = { params } } }
+		if not (commandInsert and commandInsert.GiveOrders(id, params, options, replacements)) then
+			spGiveOrderToUnitArray(ableUnits, id, params, options)
 		end
 	end
 

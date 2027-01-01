@@ -11,6 +11,7 @@
 --   revealEntry(i)     the i-th entry was picked: to be scrolled to
 --   teamsRead()        the teams were read: who is there decides some of its layout
 --   registerGlobal(name, fn), deregisterGlobal(name)   its widget's, for the gadget's receiver without the API widget
+--   ownText(), disownText()   its widget's hold on typed text: whether it got it, whether it had it
 -- and `model.colors` may be changed for its own look. It calls model.loadLabels() before its first layout,
 -- makes the Graphs page and the tables with model.pageContext/model.tablesContext and hands them to
 -- model.attach, and passes its callins on (model.gameFrame, model.gameOver, ...).
@@ -1311,6 +1312,27 @@ end
 -- The data
 ----------------------------------------------------------------
 
+-- The colour the viewer sees a team in.
+local function teamColor(teamID)
+	if not isSpec and anonymousMode ~= "disabled" and teamID ~= localTeamID then
+		return anonymousTeamColor[1], anonymousTeamColor[2], anonymousTeamColor[3]
+	end
+	local r, g, b = spGetTeamColor(teamID)
+	return r or 1, g or 1, b or 1
+end
+
+-- The code a name is written in: the team's colour, lifted towards white so a dark team still
+-- reads on the dark panel. And the accent of its bars and lines.
+local function colorsOf(r, g, b, isDead)
+	local nameColor = string.char(
+		255,
+		mathFloor((r * 0.65 + 0.35) * 255),
+		mathFloor((g * 0.65 + 0.35) * 255),
+		mathFloor((b * 0.65 + 0.35) * 255)
+	)
+	return nameColor, { r, g, b, isDead and 0.35 or 0.9 }
+end
+
 -- `live` is what the team stats gadget says about the team right now, when it is running
 -- and the viewer may see the team.
 local function readTeam(teamID, allyID, frame, live)
@@ -1378,13 +1400,7 @@ local function readTeam(teamID, allyID, frame, live)
 	end
 	local gone = not isActive
 
-	local r, g, b
-	if not isSpec and anonymousMode ~= "disabled" and teamID ~= localTeamID then
-		r, g, b = anonymousTeamColor[1], anonymousTeamColor[2], anonymousTeamColor[3]
-	else
-		r, g, b = spGetTeamColor(teamID)
-		r, g, b = r or 1, g or 1, b or 1
-	end
+	local r, g, b = teamColor(teamID)
 
 	-- The label, the name to sort by and the colours only change with the player, their state
 	-- or the colour: made again when one of them did, else kept from the last read.
@@ -1405,16 +1421,8 @@ local function readTeam(teamID, allyID, frame, live)
 			b = b,
 			label = label,
 			sortName = stringLower(name),
-			-- The name in the team's colour, lifted towards white so a dark team still reads
-			-- on the dark panel.
-			nameColor = string.char(
-				255,
-				mathFloor((r * 0.65 + 0.35) * 255),
-				mathFloor((g * 0.65 + 0.35) * 255),
-				mathFloor((b * 0.65 + 0.35) * 255)
-			),
-			accent = { r, g, b, isDead and 0.35 or 0.9 },
 		}
+		id.nameColor, id.accent = colorsOf(r, g, b, isDead)
 		handover.idents[teamID] = id
 	end
 
@@ -1464,7 +1472,11 @@ local function refreshStats()
 			if teamID ~= gaia then
 				local team = readTeam(teamID, allyID, frame, live and live[teamID])
 				if team then
-					read[#read + 1] = teamID .. (team.dead and "d" or "") .. (team.gone and "g" or "") .. team.name
+					read[#read + 1] = teamID
+						.. (team.dead and "d" or "")
+						.. (team.gone and "g" or "")
+						.. team.nameColor
+						.. team.name
 					team.ally = ally
 					ally.teams[#ally.teams + 1] = team
 					if team.isLocal then
@@ -1772,15 +1784,15 @@ local function nameCard(team)
 	-- The milestones, when the gadget has any: the game time, what it was and the unit
 	-- that made it so, a few to a line. The ones that tell the game's story - the economy's
 	-- smaller steps are left to their charts, and strikes that cost less than a quarter of
-	-- what they hit - and one that came again (a commander lost, a nuke) at its first time,
-	-- with how often.
+	-- what they hit (or 1000 metal, where the gadget withholds the share) - and one that came
+	-- again (a commander lost, a nuke) at its first time, with how often.
 	local marks = team.milestones
 	if marks and #marks > 0 then
 		local shown, times = {}, {}
 		for i = 1, #marks do
 			local m = marks[i]
 			local strike = m.key == "ecoStrike" or m.key == "armyLoss" or m.key == "raid"
-			if L.milestone[m.key] and not (strike and (m.share or 0) < 0.25) then
+			if L.milestone[m.key] and not (strike and (m.share or (m.value or 0) / 4000) < 0.25) then
 				if times[m.key] then
 					times[m.key] = times[m.key] + 1
 				else
@@ -2132,6 +2144,26 @@ local function listen(on)
 	end
 end
 
+-- The colours of the teams as they were read, without their numbers: after game over those stay
+-- as they are, and before it the next read can be a second away.
+function model.renewColors()
+	local changed = false
+	for _, ally in ipairs(model.allies) do
+		for _, team in ipairs(ally.teams) do
+			local r, g, b = teamColor(team.id)
+			local accent = team.accent
+			if accent[1] ~= r or accent[2] ~= g or accent[3] ~= b then
+				team.nameColor, team.accent = colorsOf(r, g, b, team.dead)
+				changed = true
+			end
+		end
+	end
+	if changed then
+		graphs.invalidate()
+		view.dropLists()
+	end
+end
+
 -- The window opened. Listening while open only, so the gadget hands nothing over to a closed panel.
 local function opened()
 	listen(true)
@@ -2142,7 +2174,10 @@ local function opened()
 	graphs.askAgain()
 	if not model.gameover or #model.allies == 0 then
 		refresh()
-	elseif graphs.open or filters.trend then
+		return
+	end
+	model.renewColors()
+	if graphs.open or filters.trend then
 		graphs.refresh()
 	end
 end
@@ -2449,6 +2484,16 @@ function model.attach(page, tablesOf)
 	graphs, tables = page, tablesOf
 end
 
+-- The keys down when a name began to be typed: their release is still the keybinds', or what the press
+-- started stays on.
+local heldAtNaming = {}
+
+function model.releaseGoesThrough(key)
+	local held = heldAtNaming[key] == true
+	heldAtNaming[key] = nil
+	return held
+end
+
 -- What the Graphs page reads of the model, added to what it takes from the window: its look, metrics
 -- and colours, its draw calls and text queue, and the table's lines (trendRows).
 function model.pageContext(own)
@@ -2471,11 +2516,21 @@ function model.pageContext(own)
 	own.selectGroup = function(key)
 		selectEntry(key, true)
 	end
-	-- Typed text reaches a widget only while SDL is asked for it.
+	-- Typed text reaches a widget only while SDL is asked for it, and only the text's owner gets a key
+	-- before the keybinds do. False while another widget holds it.
 	own.textInput = function(on)
-		if on and Spring.SDLStartTextInput then
-			Spring.SDLStartTextInput()
-		elseif not on and Spring.SDLStopTextInput then
+		if on then
+			if not view.ownText() then
+				return false
+			end
+			heldAtNaming = Spring.GetPressedKeys and Spring.GetPressedKeys() or {}
+			if Spring.SDLStartTextInput then
+				Spring.SDLStartTextInput()
+			end
+			return true
+		end
+		-- Lost to another widget meanwhile, the typing is that one's to stop.
+		if view.disownText() and Spring.SDLStopTextInput then
 			Spring.SDLStopTextInput()
 		end
 	end

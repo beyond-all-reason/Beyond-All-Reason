@@ -25,7 +25,7 @@
 --
 --   * One Spring.GetVisibleProjectiles      call (broadest variant)
 --   * One Spring.GetProjectilesInRectangle  call for weapons (map-wide)
---   * One Spring.GetProjectilesInRectangle  call for pieces  (map-wide)
+--   * One Spring.GetAllProjectiles          call for pieces  (no map walk)
 --   * One Spring.GetProjectileDefID         call per projectile per scan
 --
 -- Consumers subscribe with a defID set; on demand they get a pre-filtered
@@ -37,7 +37,7 @@
 -- -----------------------
 --   SCAN_VISIBLE       -- visible projectiles (synced + weapons + pieces)
 --   SCAN_MAP_WEAPONS   -- weapon projectiles, map-wide
---   SCAN_MAP_PIECES    -- piece projectiles,  map-wide
+--   SCAN_MAP_PIECES    -- piece projectiles,  including those flying outside the map
 --
 --   handle = Subscribe(name, defIDSet, scanID)
 --       defIDSet = { [weaponDefID] = true, ... }   or nil to receive raw list
@@ -63,9 +63,9 @@
 -- map-wide engine list call entirely, but the synced->unsynced events arrive
 -- ~1 sim frame later than the engine's own projectile list, so short-lived
 -- projectiles (beam lasers with small beamttl) were missed every other frame.
--- The registry approach was reverted; SCAN_MAP_WEAPONS now uses the same
--- cached engine-call path as SCAN_MAP_PIECES. The win is still one engine
--- call per sim frame shared across all subscribers.
+-- The registry approach was reverted; SCAN_MAP_WEAPONS uses a cached engine
+-- list call instead. The win is still one engine call per sim frame shared
+-- across all subscribers.
 --------------------------------------------------------------------------------
 
 function gadget:GetInfo()
@@ -92,6 +92,7 @@ end
 --------------------------------------------------------------------------------
 local spGetVisibleProjectiles = Spring.GetVisibleProjectiles
 local spGetProjectilesInRectangle = Spring.GetProjectilesInRectangle
+local spGetAllProjectiles = Spring.GetAllProjectiles
 local spGetProjectileDefID = Spring.GetProjectileDefID
 local spGetGameFrame = Spring.GetGameFrame
 local spGetGameSpeed = Spring.GetGameSpeed
@@ -149,7 +150,7 @@ local function runScan(scanID)
 		-- defID that no weapon subscriber has, so they get rejected for free).
 		projectiles = spGetVisibleProjectiles(-1, true, true, true)
 	elseif scanID == SCAN_MAP_PIECES then
-		projectiles = spGetProjectilesInRectangle(0, 0, mapSizeX, mapSizeZ, true, false)
+		projectiles = spGetAllProjectiles(true, false)
 	elseif scanID == SCAN_MAP_WEAPONS then
 		-- Engine-authoritative weapon list. The reactive registry approach
 		-- (Script.SetWatchProjectile + SendToUnsynced) was tried but the

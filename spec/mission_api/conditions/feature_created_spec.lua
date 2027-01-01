@@ -19,16 +19,14 @@ local featureCreated = MissionSpecEnv.include(env, "luarules/mission_api/conditi
 local onFeatureCreated = featureCreated.callins.FeatureCreated
 
 describe("mission_api.conditions.feature_created", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
 		local context = ConditionContextBuilder.new():Build()
 		return context, context.timesFired
 	end
-
-	local triggerID = "t"
 
 	it("declares its type and parameters", function()
 		assert.are.equal("FeatureCreated", featureCreated.type)
@@ -44,7 +42,7 @@ describe("mission_api.conditions.feature_created", function()
 	it("filters by featureDefName", function()
 		local context, fired = newContext()
 		-- featureDefID 1 = treetype1
-		onFeatureCreated(trigger({ featureDefName = "rock1" }), triggerID, context, 100, 1)
+		onFeatureCreated(newCondition({ featureDefName = "rock1" }), context, 100, 1)
 		assert.are.equal(0, fired())
 	end)
 
@@ -53,13 +51,13 @@ describe("mission_api.conditions.feature_created", function()
 		context.IsFeatureInArea = function()
 			return false
 		end
-		onFeatureCreated(trigger({ area = { x = 0, z = 0, radius = 10 } }), triggerID, context, 100, 1)
+		onFeatureCreated(newCondition({ area = { x = 0, z = 0, radius = 10 } }), context, 100, 1)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires for a matching feature", function()
 		local context, fired = newContext()
-		onFeatureCreated(trigger({ featureDefName = "treetype1" }), triggerID, context, 100, 1)
+		onFeatureCreated(newCondition({ featureDefName = "treetype1" }), context, 100, 1)
 		assert.are.equal(1, fired())
 	end)
 end)

@@ -275,8 +275,9 @@ local function setMexGameRules(spots)
 end
 
 ---Returns the nearest mex spot to the given coordinates. Does not consider if the spot is taken
----@param x table
----@param z table
+---@param x number
+---@param z number
+---@return table? spot nil on a metal map or when no spot is offered
 local function getClosestMex(x, z)
 	return math.getClosestPosition(x, z, metalSpots)
 end
@@ -307,11 +308,14 @@ local function GetSpotsMetal()
 				local matchGroup = stripGroup[i]
 				if assignedTo then
 					if matchGroup ~= assignedTo then
-						for iz = matchGroup.minZ, assignedTo.minZ - metalMapSquareSize, metalMapSquareSize do
-							assignedTo.left[iz] = matchGroup.left[iz]
-						end
 						for iz = matchGroup.minZ, matchGroup.maxZ, metalMapSquareSize do
-							assignedTo.right[iz] = matchGroup.right[iz]
+							assignedTo.left[iz] = min(assignedTo.left[iz] or huge, matchGroup.left[iz])
+							assignedTo.right[iz] = max(assignedTo.right[iz] or -huge, matchGroup.right[iz])
+						end
+						for j = aboveIdx, nStrips do
+							if stripGroup[j] == matchGroup then
+								stripGroup[j] = assignedTo
+							end
 						end
 						if matchGroup.minZ < assignedTo.minZ then
 							assignedTo.minZ = matchGroup.minZ
@@ -457,9 +461,9 @@ function upget:Initialize()
 	globalScope.resource_spot_finder.IsMexPositionValid = IsBuildingPositionValid
 
 	-- The map editor's metal brush changes the metal map mid-game: Refresh rebuilds the metal spots
-	-- from it. The list is refilled IN PLACE, so everything that cached metalSpotsList (the mex
-	-- denier, extractor snapping, area mex) sees the new spots without reloading. Nothing in a
-	-- normal game calls it.
+	-- from it. The list is refilled IN PLACE, so everything that cached metalSpotsList (extractor
+	-- snapping, area mex) sees the new spots without reloading. Only when the map turns into a metal
+	-- map or back is the list replaced instead. Nothing in a normal game calls it.
 	globalScope.resource_spot_finder.Refresh = function()
 		if metalMaps[Game.mapName] then
 			return metalSpots
@@ -485,5 +489,14 @@ function upget:Initialize()
 
 	if gadget then
 		setMexGameRules(metalSpots)
+	end
+end
+
+if gadget then
+	-- LuaGaia and the feature placer create some maps' vents after Initialize
+	function upget:GameFrame()
+		refillSpots(allGeoSpots, GetSpotsGeo())
+		refillSpots(geoSpots, allGeoSpots, spotFilter)
+		gadgetHandler:RemoveCallIn("GameFrame")
 	end
 end

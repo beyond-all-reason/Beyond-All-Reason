@@ -17,6 +17,19 @@ local function setSquadRetreatThreshold(squadName, threshold)
 	end
 end
 
+local function setSquadGatherPoint(squadName, position, gatherRange)
+	local squadID, teamID, isAssembled = GG["MissionAPI"].Modules.Squads.Get(squadName)
+	if not squadID then
+		return
+	end
+
+	local x, z
+	if position then
+		x, z = position.x, position.z
+	end
+	GG["CampaignAI"].SetSquadGatherPoint(squadID, x, z, gatherRange, isAssembled, teamID)
+end
+
 local function setSquadTarget(squadName, unitName)
 	local unitID = getUnitID(unitName)
 	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
@@ -39,6 +52,36 @@ local function setSquadEscort(squadName, unitName)
 	end
 
 	GG["CampaignAI"].SetSquadEscort(squadID, unitID, teamID)
+end
+
+local function getFlatPositions(positions)
+	local flatPositions = {}
+	for _, position in ipairs(positions) do
+		table.insert(flatPositions, position.x)
+		table.insert(flatPositions, position.z)
+	end
+	return flatPositions
+end
+
+local function setSquadRoute(squadName, positions)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadRoute(squadID, getFlatPositions(positions), teamID)
+	end
+end
+
+local function setSquadPatrol(squadName, positions)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadPatrol(squadID, getFlatPositions(positions), teamID)
+	end
+end
+
+local function setSquadRegatherDelay(squadName, seconds, variance)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.Get(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadRegatherDelay(squadID, seconds, variance or 0, teamID)
+	end
 end
 
 local function setSquadGroupRange(squadName, range)
@@ -72,6 +115,16 @@ return {
 		actionFunction = setSquadRetreatThreshold,
 	},
 	{
+		type = "SetSquadGatherPoint",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "position", required = false, type = ParameterTypes.Position },
+			{ name = "gatherRange", required = false, type = ParameterTypes.Quantity }, -- elmos
+			requiresOneOf = { "position", "gatherRange" },
+		},
+		actionFunction = setSquadGatherPoint,
+	},
+	{
 		type = "SetSquadTarget",
 		parameters = {
 			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
@@ -88,10 +141,35 @@ return {
 		actionFunction = setSquadEscort,
 	},
 	{
+		type = "SetSquadRoute",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "positions", required = true, type = ParameterTypes.Positions },
+		},
+		actionFunction = setSquadRoute,
+	},
+	{
+		type = "SetSquadPatrol",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "positions", required = true, type = ParameterTypes.Positions },
+		},
+		actionFunction = setSquadPatrol,
+	},
+	{
+		type = "SetSquadRegatherDelay",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "seconds", required = true, type = ParameterTypes.Quantity },
+			{ name = "variance", required = false, type = ParameterTypes.Quantity }, -- seconds either way
+		},
+		actionFunction = setSquadRegatherDelay,
+	},
+	{
 		type = "SetSquadGroupRange",
 		parameters = {
 			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
-			{ name = "range", required = false, type = ParameterTypes.Fraction },
+			{ name = "range", required = false, type = ParameterTypes.PositiveQuantity }, -- elmos
 		},
 		actionFunction = setSquadGroupRange,
 	},

@@ -16,8 +16,8 @@
 Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by https://github.com/Beherith/Skeletor_S3O V((0, 3, 5)) 
 	set-signal-mask SIGNAL_MOVE;
 	if (isMoving) { //Frame:6
-			move body to x-axis (((([-2.055556] *MOVESCALE)/100) *animAmplitude)/100) speed (((([61.666667] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-2.06
-			move body to y-axis (((([3.468679] *MOVESCALE)/100) *animAmplitude)/100) speed (((([104.060361] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=3.47
+			move body to x-axis (((([-2.055556]/100) *MOVESCALE)/100) *animAmplitude) speed (((([61.666667]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-2.06
+			move body to y-axis (((([3.468679]/100) *MOVESCALE)/100) *animAmplitude) speed (((([104.060361]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=3.47
 			turn body to x-axis ((<0.453704> *animAmplitude)/100) speed ((<13.611109> *animAmplitude)/100) / animSpeed; //delta=-0.45
 			turn body to z-axis ((<4.878467> *animAmplitude)/100) speed ((<146.354007> *animAmplitude)/100) / animSpeed; //delta=-4.88
 			turn head to y-axis ((<-5.859878> *animAmplitude)/100) speed ((<175.796339> *animAmplitude)/100) / animSpeed; //delta=-5.86
@@ -48,9 +48,9 @@ Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by ht
 	while(isMoving) {
 		if (isMoving) { //Frame:12
 			//call-script lua_UnitScriptDecal(1, (get PIECE_XZ(lfoot) & 0xffff0000) / 0x00010000 , (get PIECE_XZ(lfoot) & 0x0000ffff),   get HEADING(0));
-			move body to x-axis (((([-4.111111] *MOVESCALE)/100) *animAmplitude)/100) speed (((([61.666667] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-2.06
-			move body to z-axis (((([1.0] *MOVESCALE)/100) *animAmplitude)/100) speed (((([30.0] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=1.00
-			move body to y-axis (((([2.098039] *MOVESCALE)/100) *animAmplitude)/100) speed (((([41.119187] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-1.37
+			move body to x-axis (((([-4.111111]/100) *MOVESCALE)/100) *animAmplitude) speed (((([61.666667]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-2.06
+			move body to z-axis (((([1.0]/100) *MOVESCALE)/100) *animAmplitude) speed (((([30.0]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=1.00
+			move body to y-axis (((([2.098039]/100) *MOVESCALE)/100) *animAmplitude) speed (((([41.119187]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-1.37
 			turn body to x-axis ((<1.462963> *animAmplitude)/100) speed ((<30.277778> *animAmplitude)/100) / animSpeed; //delta=-1.01
 			turn body to z-axis ((<-0.0> *animAmplitude)/100) speed ((<146.354007> *animAmplitude)/100) / animSpeed; //delta=4.88
 			turn head to y-axis ((<-8.585334> *animAmplitude)/100) speed ((<81.763691> *animAmplitude)/100) / animSpeed; //delta=-2.73
@@ -85,9 +85,9 @@ Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by ht
 		sleep ((33*animSpeed) -1);
 		}
 		if (isMoving) { //Frame:18
-			move body to x-axis (((([-3.433333] *MOVESCALE)/100) *animAmplitude)/100) speed (((([20.333333] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=0.68
-			move body to z-axis (((([0.0] *MOVESCALE)/100) *animAmplitude)/100) speed (((([30.0] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-1.00
-			move body to y-axis (((([-3.468679] *MOVESCALE)/100) *animAmplitude)/100) speed (((([167.001536] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-5.57
+			move body to x-axis (((([-3.433333]/100) *MOVESCALE)/100) *animAmplitude) speed (((([20.333333]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=0.68
+			move body to z-axis (((([0.0]/100) *MOVESCALE)/100) *animAmplitude) speed (((([30.0]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-1.00
+			move body to y-axis (((([-3.468679]/100) *MOVESCALE)/100) *animAmplitude) speed (((([167.001536]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-5.57
 			turn body to x-axis ((<2.816049> *animAmplitude)/100) speed ((<40.592570> *animAmplitude)/100) / animSpeed; //delta=-1.35
 			turn body to z-axis ((<-4.878467> *animAmplitude)/100) speed ((<146.354007> *animAmplitude)/100) / animSpeed; //delta=4.88
 			turn head to x-axis ((<3.117471> *animAmplitude)/100) speed ((<93.524130> *animAmplitude)/100) / animSpeed; //delta=-3.12
@@ -122,9 +122,9 @@ Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by ht
 		sleep ((33*animSpeed) -1);
 		}
 		if (isMoving) { //Frame:24
-			move body to x-axis (((([0.102778] *MOVESCALE)/100) *animAmplitude)/100) speed (((([106.083333] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=3.54
-			move body to z-axis (((([-1.0] *MOVESCALE)/100) *animAmplitude)/100) speed (((([30.0] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-1.00
-			move body to y-axis (((([-1.775264] *MOVESCALE)/100) *animAmplitude)/100) speed (((([50.802444] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=1.69
+			move body to x-axis (((([0.102778]/100) *MOVESCALE)/100) *animAmplitude) speed (((([106.083333]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=3.54
+			move body to z-axis (((([-1.0]/100) *MOVESCALE)/100) *animAmplitude) speed (((([30.0]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-1.00
+			move body to y-axis (((([-1.775264]/100) *MOVESCALE)/100) *animAmplitude) speed (((([50.802444]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=1.69
 			turn body to x-axis ((<1.444444> *animAmplitude)/100) speed ((<41.148124> *animAmplitude)/100) / animSpeed; //delta=1.37
 			turn body to z-axis ((<-7.317701> *animAmplitude)/100) speed ((<73.177016> *animAmplitude)/100) / animSpeed; //delta=2.44
 			turn head to x-axis ((<1.312619> *animAmplitude)/100) speed ((<54.145550> *animAmplitude)/100) / animSpeed; //delta=1.80
@@ -154,9 +154,9 @@ Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by ht
 		sleep ((33*animSpeed) -1);
 		}
 		if (isMoving) { //Frame:30
-			move body to x-axis (((([2.775000] *MOVESCALE)/100) *animAmplitude)/100) speed (((([80.166671] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=2.67
-			move body to z-axis (((([0.0] *MOVESCALE)/100) *animAmplitude)/100) speed (((([30.0] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=1.00
-			move body to y-axis (((([3.468679] *MOVESCALE)/100) *animAmplitude)/100) speed (((([157.318279] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=5.24
+			move body to x-axis (((([2.775000]/100) *MOVESCALE)/100) *animAmplitude) speed (((([80.166671]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=2.67
+			move body to z-axis (((([0.0]/100) *MOVESCALE)/100) *animAmplitude) speed (((([30.0]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=1.00
+			move body to y-axis (((([3.468679]/100) *MOVESCALE)/100) *animAmplitude) speed (((([157.318279]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=5.24
 			turn body to x-axis ((<0.444444> *animAmplitude)/100) speed ((<30.0> *animAmplitude)/100) / animSpeed; //delta=1.00
 			turn body to z-axis ((<-4.878467> *animAmplitude)/100) speed ((<73.177016> *animAmplitude)/100) / animSpeed; //delta=-2.44
 			turn head to x-axis ((<-0.0> *animAmplitude)/100) speed ((<39.378581> *animAmplitude)/100) / animSpeed; //delta=1.31
@@ -187,9 +187,9 @@ Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by ht
 		}
 		if (isMoving) { //Frame:36
 			//call-script lua_UnitScriptDecal(2, (get PIECE_XZ(rfoot) & 0xffff0000) / 0x00010000 , (get PIECE_XZ(rfoot) & 0x0000ffff),   get HEADING(0));
-			move body to x-axis (((([4.111111] *MOVESCALE)/100) *animAmplitude)/100) speed (((([40.083332] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=1.34
-			move body to z-axis (((([1.0] *MOVESCALE)/100) *animAmplitude)/100) speed (((([30.0] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=1.00
-			move body to y-axis (((([1.936651] *MOVESCALE)/100) *animAmplitude)/100) speed (((([45.960817] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-1.53
+			move body to x-axis (((([4.111111]/100) *MOVESCALE)/100) *animAmplitude) speed (((([40.083332]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=1.34
+			move body to z-axis (((([1.0]/100) *MOVESCALE)/100) *animAmplitude) speed (((([30.0]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=1.00
+			move body to y-axis (((([1.936651]/100) *MOVESCALE)/100) *animAmplitude) speed (((([45.960817]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-1.53
 			turn body to x-axis ((<2.222223> *animAmplitude)/100) speed ((<53.333350> *animAmplitude)/100) / animSpeed; //delta=-1.78
 			turn body to z-axis ((<-0.0> *animAmplitude)/100) speed ((<146.354007> *animAmplitude)/100) / animSpeed; //delta=-4.88
 			turn head to y-axis ((<8.585334> *animAmplitude)/100) speed ((<92.012227> *animAmplitude)/100) / animSpeed; //delta=3.07
@@ -224,9 +224,9 @@ Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by ht
 		sleep ((33*animSpeed) -1);
 		}
 		if (isMoving) { //Frame:42
-			move body to x-axis (((([2.877778] *MOVESCALE)/100) *animAmplitude)/100) speed (((([37.0] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-1.23
-			move body to z-axis (((([0.0] *MOVESCALE)/100) *animAmplitude)/100) speed (((([30.0] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-1.00
-			move body to y-axis (((([-3.468679] *MOVESCALE)/100) *animAmplitude)/100) speed (((([162.159905] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-5.41
+			move body to x-axis (((([2.877778]/100) *MOVESCALE)/100) *animAmplitude) speed (((([37.0]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-1.23
+			move body to z-axis (((([0.0]/100) *MOVESCALE)/100) *animAmplitude) speed (((([30.0]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-1.00
+			move body to y-axis (((([-3.468679]/100) *MOVESCALE)/100) *animAmplitude) speed (((([162.159905]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-5.41
 			turn body to x-axis ((<3.0> *animAmplitude)/100) speed ((<23.333320> *animAmplitude)/100) / animSpeed; //delta=-0.78
 			turn body to z-axis ((<4.878467> *animAmplitude)/100) speed ((<146.354007> *animAmplitude)/100) / animSpeed; //delta=-4.88
 			turn head to x-axis ((<2.953393> *animAmplitude)/100) speed ((<88.601803> *animAmplitude)/100) / animSpeed; //delta=-2.95
@@ -262,9 +262,9 @@ Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by ht
 		sleep ((33*animSpeed) -1);
 		}
 		if (isMoving) { //Frame:48
-			move body to x-axis (((([-0.205555] *MOVESCALE)/100) *animAmplitude)/100) speed (((([92.499998] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-3.08
-			move body to z-axis (((([-1.0] *MOVESCALE)/100) *animAmplitude)/100) speed (((([30.0] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-1.00
-			move body to y-axis (((([-2.259427] *MOVESCALE)/100) *animAmplitude)/100) speed (((([36.277556] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=1.21
+			move body to x-axis (((([-0.205555]/100) *MOVESCALE)/100) *animAmplitude) speed (((([92.499998]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-3.08
+			move body to z-axis (((([-1.0]/100) *MOVESCALE)/100) *animAmplitude) speed (((([30.0]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-1.00
+			move body to y-axis (((([-2.259427]/100) *MOVESCALE)/100) *animAmplitude) speed (((([36.277556]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=1.21
 			turn body to x-axis ((<1.666667> *animAmplitude)/100) speed ((<40.0> *animAmplitude)/100) / animSpeed; //delta=1.33
 			turn body to z-axis ((<7.317701> *animAmplitude)/100) speed ((<73.177016> *animAmplitude)/100) / animSpeed; //delta=-2.44
 			turn head to x-axis ((<1.148542> *animAmplitude)/100) speed ((<54.145547> *animAmplitude)/100) / animSpeed; //delta=1.80
@@ -294,9 +294,9 @@ Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by ht
 		sleep ((33*animSpeed) -1);
 		}
 		if (isMoving) { //Frame:54
-			move body to x-axis (((([-2.466667] *MOVESCALE)/100) *animAmplitude)/100) speed (((([67.833338] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=-2.26
-			move body to z-axis (((([0.0] *MOVESCALE)/100) *animAmplitude)/100) speed (((([30.0] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=1.00
-			move body to y-axis (((([3.468679] *MOVESCALE)/100) *animAmplitude)/100) speed (((([171.843166] *MOVESCALE)/100) *animAmplitude)/100) / animSpeed; //delta=5.73
+			move body to x-axis (((([-2.466667]/100) *MOVESCALE)/100) *animAmplitude) speed (((([67.833338]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=-2.26
+			move body to z-axis (((([0.0]/100) *MOVESCALE)/100) *animAmplitude) speed (((([30.0]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=1.00
+			move body to y-axis (((([3.468679]/100) *MOVESCALE)/100) *animAmplitude) speed (((([171.843166]/100) *MOVESCALE)/100) *animAmplitude) / animSpeed; //delta=5.73
 			turn body to x-axis ((<0.555556> *animAmplitude)/100) speed ((<33.333330> *animAmplitude)/100) / animSpeed; //delta=1.11
 			turn body to z-axis ((<4.878467> *animAmplitude)/100) speed ((<73.177016> *animAmplitude)/100) / animSpeed; //delta=2.44
 			turn head to x-axis ((<-0.0> *animAmplitude)/100) speed ((<34.456256> *animAmplitude)/100) / animSpeed; //delta=1.15
@@ -330,9 +330,9 @@ Walk() {// For N:\animations\Raptors\raptor_walk_remaster_v2.blend Created by ht
 // Call this from StopMoving()!
 StopWalking() {
 	animSpeed = 2*MOVESPEED; // tune restore speed here, higher values are slower restore speeds
-	move body to x-axis ([0.0]*MOVESCALE)/100 speed (([176.805556]*MOVESCALE)/100) / animSpeed;
-	move body to y-axis ([0.0]*MOVESCALE)/100 speed (([286.405277]*MOVESCALE)/100) / animSpeed;
-	move body to z-axis ([0.0]*MOVESCALE)/100 speed (([50.0]*MOVESCALE)/100) / animSpeed;
+	move body to x-axis ([0.0]/100*MOVESCALE) speed (([176.805556]/100)*MOVESCALE) / animSpeed;
+	move body to y-axis ([0.0]/100*MOVESCALE) speed (([286.405277]/100)*MOVESCALE) / animSpeed;
+	move body to z-axis ([0.0]/100*MOVESCALE) speed (([50.0]/100)*MOVESCALE) / animSpeed;
 	turn body to x-axis <0.0> speed <88.888917> / animSpeed;
 	turn body to y-axis <0.0> speed <88.888917> / animSpeed;
 	turn body to z-axis <0.0> speed <243.923344> / animSpeed;

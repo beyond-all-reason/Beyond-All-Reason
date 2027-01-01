@@ -9,11 +9,12 @@ local colorFunctions = VFS.Include(utilitiesDirectory .. "color.lua")
 local safeLuaTableParser = VFS.Include(utilitiesDirectory .. "safeluaparser.lua")
 local objectFunctions = VFS.Include(utilitiesDirectory .. "objectFunctions.lua")
 local facingFunctions = VFS.Include(utilitiesDirectory .. "facingFunctions.lua")
+local buildFunctions = VFS.Include(utilitiesDirectory .. "buildFunctions.lua")
 
 local accountIDCache = {}
 
-local utilities ---@type table forward-declared to resolve scoping
-utilities = {
+---@type Utilities
+local utilities = {
 	LoadTGA = tga.LoadTGA,
 	SaveTGA = tga.SaveTGA,
 	NewTGA = tga.NewTGA,
@@ -31,6 +32,7 @@ utilities = {
 	GetTeamRealResources = team.GetTeamRealResources,
 	CanTeamReceiveUnits = team.CanTeamReceiveUnits,
 	IsSkirmishAITeam = team.IsSkirmishAITeam,
+	IsPvETeam = team.IsPvETeam,
 
 	GetHostCommandPlayerID = player.GetHostCommandPlayerID,
 	IsPlayerLagging = player.IsPlayerLagging,
@@ -45,20 +47,6 @@ utilities = {
 		return (devUI > 0) and true or false
 	end,
 
-	--- Cached variant of IsDevMode, refreshed per call but avoids repeated lookups
-	--- within the same frame when multiple widgets query it.
-	_devModeCache = false,
-	_devModeCacheFrame = -1,
-	IsDevModeCached = function()
-		local frame = Spring.GetGameFrame()
-		if frame ~= utilities._devModeCacheFrame then
-			local devMode = Spring.GetGameRulesParam("isDevMode")
-			utilities._devModeCache = (devMode and devMode > 0) and true or false
-			utilities._devModeCacheFrame = frame
-		end
-		return utilities._devModeCache
-	end,
-
 	CustomKeyToUsefulTable = tableFunctions.CustomKeyToUsefulTable,
 	SafeLuaTableParser = safeLuaTableParser.SafeLuaTableParser,
 
@@ -68,6 +56,7 @@ utilities = {
 	FacingToNumber = facingFunctions.FacingToNumber,
 	HeadingToFacing = facingFunctions.HeadingToFacing,
 	IsFacingEW = facingFunctions.IsFacingEW,
+	GetFootprintSize = buildFunctions.GetFootprintSize,
 
 	GetObjectPosition = objectFunctions and objectFunctions.GetObjectPosition,
 	GetObjectCentroid = objectFunctions and objectFunctions.GetObjectCentroid,
@@ -92,6 +81,7 @@ utilities = {
 
 local debugUtilities = VFS.Include(utilitiesDirectory .. "debug.lua")
 
+---@type BARDebug
 local debugFuncs = {
 	ParamsEcho = debugUtilities.ParamsEcho,
 	TraceEcho = debugUtilities.TraceEcho,

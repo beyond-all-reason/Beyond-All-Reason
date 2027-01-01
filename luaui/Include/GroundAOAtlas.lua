@@ -57,15 +57,6 @@ local function disabled(value)
 	return value == false or value == 0 or value == "0" or value == "false"
 end
 
-local function sortedKeys(t)
-	local keys = {}
-	for key in pairs(t) do
-		keys[#keys + 1] = key
-	end
-	table.sort(keys)
-	return keys
-end
-
 -- Each widget owns one result and must Delete it on shutdown (also safe twice).
 function GroundAOAtlas.Create(manifest, directory, definitions, kind)
 	local result = { plates = {}, runtimeTexture = nil }
@@ -120,7 +111,7 @@ function GroundAOAtlas.Create(manifest, directory, definitions, kind)
 	end
 
 	-- Copy and flip legacy UVs locally. require() can return a cached manifest.
-	for _, path in ipairs(sortedKeys(manifest)) do
+	for _, path in ipairs(table.sortedKeys(manifest)) do
 		local uv = manifest[path]
 		if type(uv) == "table" and #uv >= 4 then
 			add(path, { uv[1], uv[2], 1 - uv[3], 1 - uv[4] })
@@ -145,7 +136,7 @@ function GroundAOAtlas.Create(manifest, directory, definitions, kind)
 	end
 
 	-- Explicit PNGs may live outside the conventional directory or have no suffix.
-	for _, id in ipairs(sortedKeys(definitions)) do
+	for _, id in ipairs(table.sortedKeys(definitions)) do
 		local cp = definitions[id].customParams or {}
 		local reference = cp[textureParam]
 		if type(reference) == "string" and normalize(reference):match("%.png$") then
@@ -288,7 +279,7 @@ function GroundAOAtlas.Create(manifest, directory, definitions, kind)
 			end
 		end
 		local valid = {}
-		for _, key in ipairs(sortedKeys(needed)) do
+		for _, key in ipairs(table.sortedKeys(needed)) do
 			local entry = needed[key]
 			local ok, info = pcall(gl.TextureInfo, entry.path)
 			if

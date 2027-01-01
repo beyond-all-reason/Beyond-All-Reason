@@ -37,7 +37,7 @@ describe("mission_api.validation.references", function()
 					:WithAction("unused", { type = V.actionTypes.SendMessage, parameters = { messageKey = "unused" } })
 			)
 
-			assert.are.same({ "Actions not referenced by any trigger: unused" }, result.warnings)
+			assert.are.same({ "Actions not referenced by any trigger or cutscene step: unused" }, result.warnings)
 			assert.is_true(result.ok)
 		end)
 
@@ -50,7 +50,26 @@ describe("mission_api.validation.references", function()
 					:WithAction("aaa", { type = V.actionTypes.SendMessage, parameters = { messageKey = "aaa" } })
 			)
 
-			assert.are.same({ "Actions not referenced by any trigger: aaa, zzz" }, result.warnings)
+			assert.are.same({ "Actions not referenced by any trigger or cutscene step: aaa, zzz" }, result.warnings)
+		end)
+
+		it("counts an action a cutscene step runs, under any difficulty", function()
+			local result = V.validate(
+				V.mission()
+					:WithTrigger("t", { type = V.conditionTypes.MissionStarted, actions = { "play" } })
+					:WithAction("play", { type = V.actionTypes.StartCutscene, parameters = { cutsceneID = "scene" } })
+					:WithAction("say", { type = V.actionTypes.SendMessage, parameters = { messageKey = "say" } })
+					:WithCutscene("scene", {
+						script = {
+							difficulties = {
+								Easy = { duration = 5 },
+								Hard = { duration = 5, steps = { { timeElapsed = 1, actions = { "say" } } } },
+							},
+						},
+					})
+			)
+
+			assert.are.same({}, result.warnings)
 		end)
 	end)
 
@@ -340,8 +359,8 @@ describe("mission_api.validation.references", function()
 					playIntro = startCutscene("intro"),
 					playOutro = startCutscene({ difficulties = { Easy = "outro", Hard = "intro" } }),
 				})
-				:WithCutscene("intro", { script = "landingParty" })
-				:WithCutscene("outro", { script = "farewell" })))
+				:WithCutscene("intro", { script = { duration = 10 } })
+				:WithCutscene("outro", { script = { duration = 5 } })))
 		end)
 
 		it("reports a cutscene that is not defined", function()
@@ -358,16 +377,40 @@ describe("mission_api.validation.references", function()
 			V.assertMessage(
 				V.validate(startedBy({
 					play = startCutscene({ difficulties = { Easy = "intro", Hard = "ghost" } }),
-				}):WithCutscene("intro", { script = "landingParty" })),
+				}):WithCutscene("intro", { script = { duration = 10 } })),
 				"Cutscene is referenced, but not defined in Cutscenes. Cutscene: ghost, Referenced in: action play"
 			)
 		end)
 
 		it("warns about a cutscene that nothing starts", function()
-			local result = V.validate(V.mission():WithCutscene("unused", { script = "landingParty" }))
+			local result = V.validate(V.mission():WithCutscene("unused", { script = { duration = 10 } }))
 
 			assert.are.same({ "Cutscene is defined, but never referenced. Cutscene: unused" }, result.warnings)
 			assert.is_true(result.ok)
+		end)
+
+		it("warns about a time a cutscene never reaches", function()
+			local function warningsFor(cutscene, timeElapsed)
+				return V.validate(V.mission()
+					:WithTrigger("t", {
+						type = V.conditionTypes.CutsceneReached,
+						parameters = { cutsceneID = "scene", timeElapsed = timeElapsed },
+						actions = { "play" },
+					})
+					:WithAction("play", startCutscene("scene"))
+					:WithCutscene("scene", cutscene)).warnings
+			end
+			local byDifficulty = { difficulties = { Easy = { duration = 5 }, Hard = { duration = 10 } } }
+
+			assert.are.same({}, warningsFor({ script = byDifficulty }, 10))
+			assert.are.same(
+				{ "Cutscene 'scene' never reaches 11 s. Trigger: t" },
+				warningsFor({ script = byDifficulty }, 11)
+			)
+			assert.are.same(
+				{ "Cutscene 'scene' never reaches 0 s. Trigger: t" },
+				warningsFor({ videoFile = "videos/scene.webm" }, 0)
+			)
 		end)
 	end)
 
@@ -538,6 +581,48 @@ describe("mission_api.validation.references", function()
 						unitName = "guardBots",
 					},
 				})))
+		end)
+
+		it("passes a squad that SpawnSquad creates", function()
+			V.assertValid(V.validate(V.mission()
+				:WithTrigger("start", {
+					type = V.conditionTypes.MissionStarted,
+					actions = { "spawnWave" },
+				})
+				:WithTrigger("waveGone", {
+					type = V.conditionTypes.SquadDisbanded,
+					parameters = { squadName = "wave" },
+					actions = { "ok" },
+				})
+				:WithAction("spawnWave", {
+					type = V.actionTypes.SpawnSquad,
+					parameters = {
+						squadName = "wave",
+						teamName = "player",
+						position = { x = 100, z = 100 },
+						composition = { armwar = 2 },
+					},
+				})
+				:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })))
+		end)
+
+		it("passes a unit name that SpawnSquad gives its units", function()
+			V.assertValid(V.validate(V.mission()
+				:WithTrigger("start", {
+					type = V.conditionTypes.MissionStarted,
+					actions = { "spawnWave", "despawnWave" },
+				})
+				:WithAction("spawnWave", {
+					type = V.actionTypes.SpawnSquad,
+					parameters = {
+						squadName = "wave",
+						teamName = "player",
+						position = { x = 100, z = 100 },
+						composition = { armwar = 2 },
+						unitName = "bots",
+					},
+				})
+				:WithAction("despawnWave", { type = V.actionTypes.DespawnUnits, parameters = { unitName = "bots" } })))
 		end)
 
 		it("warns about a squad a trigger refers to, but no action defines", function()

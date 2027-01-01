@@ -4,7 +4,7 @@
 
 This file lists the recorded license, contributor, and source PR for every art asset under `unittextures/` that has passed through the BAR CLA bot. Assets not yet processed through the CLA flow are not listed here — they fall under the project policy in [legal/POLICY_PROJECT_LICENSE.md](../legal/POLICY_PROJECT_LICENSE.md).
 
-Total assets recorded: **1006**
+Total assets recorded: **1007**
 
 | File | License | Contributor | PR | Date |
 |---|---|---|---|---|
@@ -337,6 +337,7 @@ Total assets recorded: **1006**
 | `decals/legsolar_aoplane.dds` | _awaiting license_ | Hornet | #2723 | 2026-09-01 |
 | `decals/legstarfall_aoplane.dds` | `CC-BY-SA-4.0` | ZephyrSkies | #2266 | 2026-11-07 |
 | `decals/legtarg_aoplane.dds` | _awaiting license_ | Protar | #5030 | 2026-09-01 |
+| `decals/legterminus_13.5_12_aoplane.png` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #10310 | 2026-12-10 |
 | `decals/leguwestore_6_6_aoplane.png` | `LicenseRef-BAR-CLA-1.0` | Beherith | #10166 | 2026-11-20 |
 | `decals/leguwmstore_6_6_aoplane.png` | `LicenseRef-BAR-CLA-1.0` | Beherith | #10166 | 2026-11-20 |
 | `decals/legvp_aoplane.dds` | _awaiting license_ | Protar | #5030 | 2026-09-01 |

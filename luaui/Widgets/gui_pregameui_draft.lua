@@ -215,11 +215,7 @@ local reloadedDraftMode = nil
 local devUItestMode = false -- flip to true to test UI with fake players
 -- a lot of code copied and slightly modified from advplayerlist...
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
-local anonymousTeamColor = {
-	Spring.GetConfigInt("anonymousColorR", 255) / 255,
-	Spring.GetConfigInt("anonymousColorG", 0) / 255,
-	Spring.GetConfigInt("anonymousColorB", 0) / 255,
-}
+local anonymousTeamColor = { BAR.Utilities.Color.GetAnonymousTeamColor() }
 local imgDir = LUAUI_DIRNAME .. "Images/advplayerslist/"
 local imageDirectory = ":lc:" .. imgDir
 local pics = {
@@ -334,11 +330,6 @@ local function DrawSkill(skill, uncertainty, posX, posY)
 	font:End()
 end
 
-local function round(num, idp)
-	local mult = 10 ^ (idp or 0)
-	return mathFloor(num * mult + 0.5) / mult
-end
-
 local playerSkills = {} ---@type table<number, table?> -- playerID -> { rank, skill, sigma }, the custom keys don't change in pregame
 
 local function getPlayerSkill(playerID)
@@ -353,7 +344,7 @@ local function getPlayerSkill(playerID)
 		local tsSigma = customtable.skilluncertainty
 		local ts = tsMu and tonumber(tsMu:match("%d+%.?%d*"))
 		if ts ~= nil then
-			playerSkill = round(ts, 0)
+			playerSkill = math.round(ts)
 		end
 		if rank ~= nil then
 			playerRank = rank
@@ -1260,6 +1251,12 @@ function widget:Initialize()
 	end
 
 	hasStartbox = StartboxLib.HasStartbox(myAllyTeamID)
+
+	-- after a LuaUI reload: the game still holds the player ready and locked
+	if not mySpec then
+		readied = getReadyState(myPlayerID) == 1
+		locked = spGetGameRulesParam("player_" .. myPlayerID .. "_lockState") == 1
+	end
 
 	widget:ViewResize(vsx, vsy)
 	checkStartPointChosen()

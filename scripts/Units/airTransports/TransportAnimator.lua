@@ -26,6 +26,7 @@ local spGetUnitCommands = Spring.GetUnitCommands
 local spUnitScript = Spring.UnitScript
 local spGetCOBScriptID = Spring.GetCOBScriptID
 local spCallCOBScript = Spring.CallCOBScript
+local spGetUnitBlocking = Spring.GetUnitBlocking
 local spSetUnitBlocking = Spring.SetUnitBlocking
 local spGetUnitVelocity = Spring.GetUnitVelocity
 local CMD_ATTACK = CMD.ATTACK
@@ -213,6 +214,9 @@ end
 
 -- @param passengerData  table  passenger entry from cargo.passengers
 function TransportAnimator.Snap(passengerData)
+	-- Rebuilt cargo has no pre-attachment snapshot. Keep the usual unload defaults.
+	passengerData.projectileCollidable = true
+	passengerData.rayCollidable = true
 	passengerData.beamPieces = beamsBySlotID[passengerData.slotID]
 	Move(passengerData.slotID, 1, 0)
 	Move(passengerData.slotID, 2, -passengerData.height)
@@ -342,11 +346,26 @@ function TransportAnimator.Load(passengerData, doAnim)
 		passengerData.cachedPosX = nil
 		passengerData.cachedPosY = nil
 		passengerData.cachedPosZ = nil
+		if not aborted then
+			---@type table
+			local passengerDef = UnitDefs[spGetUnitDefID(passengerData.id)]
+			if passengerDef.isBuilding and passengerDef.levelGround then
+				-- Keep the beam pointed at the cargo slot during attachment.
+				passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ =
+					spGetUnitPiecePosDir(transporterID, passengerData.slotID)
+
+				-- UnitAttach restores the ground at the building's position, so move it back to its original foundation.
+				spMoveCtrlSetPosition(passengerData.id, passengerPosX, passengerPosY, passengerPosZ)
+			end
+		end
 		spMoveCtrlDisable(passengerData.id)
 	end
 
 	if not aborted then
 		passengerData.animProgress = 1
+		local _, _, projectileCollidable, rayCollidable = spGetUnitBlocking(passengerData.id)
+		passengerData.projectileCollidable = projectileCollidable
+		passengerData.rayCollidable = rayCollidable
 		spUnitAttach(transporterID, passengerData.id, passengerData.slotID)
 		spSetUnitBlocking(passengerData.id, nil, nil, false, false) -- should not collide with projectiles or ray segments while attached
 	else
@@ -360,6 +379,16 @@ function TransportAnimator.Load(passengerData, doAnim)
 
 	spSetUnitRulesParam(passengerData.id, "inLoadAnim", 0, ALLIED_READ)
 	CargoHandler.EndLoading(cargo)
+end
+
+---@param passengerData table
+function TransportAnimator.RestorePassengerCollisions(passengerData)
+	if passengerData.projectileCollidable == nil then
+		return
+	end
+	spSetUnitBlocking(passengerData.id, nil, nil, passengerData.projectileCollidable, passengerData.rayCollidable)
+	passengerData.projectileCollidable = nil
+	passengerData.rayCollidable = nil
 end
 
 -- @param passengerData  table    passenger entry from cargo.passengers
@@ -377,7 +406,7 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 	passengerData.unloading = true
 	CargoHandler.BeginUnloading(cargo)
 	spUnitDetach(passengerData.id)
-	spSetUnitBlocking(passengerData.id, nil, nil, true, true) -- restore upon starting the detach process
+	TransportAnimator.RestorePassengerCollisions(passengerData)
 
 	if doAnim ~= false then
 		spSetUnitRulesParam(passengerData.id, "inUnloadAnim", 1, ALLIED_READ)

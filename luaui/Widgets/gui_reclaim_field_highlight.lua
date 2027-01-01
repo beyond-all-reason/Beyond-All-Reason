@@ -30,7 +30,7 @@ end
 	5 - reclaim order active
 	6 - disabled
 
-	-- Pre-gamestart: shows both metal+energy always regardless of these settings
+	-- Pre-gamestart: metal fields always show, regardless of these settings; energy fields follow theirs
 ]]
 local showOption = 3
 local showEnergyOption = 3 -- Same options as showOption, but for energy fields
@@ -119,7 +119,7 @@ local lastCheckFrame = Spring.GetGameFrame() - 999
 local lastCheckFrameClock = os.clock() - 99
 local lastClusterRebuildClock = os.clock() - 99
 local lastProcessedFrame = -1
-local vsx, vsy = Spring.GetViewGeometry()
+local vsy = select(2, Spring.GetViewGeometry())
 
 --------------------------------------------------------------------------------
 -- Speedups
@@ -161,6 +161,7 @@ local spGetActiveCommand = Spring.GetActiveCommand
 local spGetMapDrawMode = Spring.GetMapDrawMode
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetCameraDirection = Spring.GetCameraDirection
+local spGetCameraFOV = Spring.GetCameraFOV
 local spGetGameFrame = Spring.GetGameFrame
 
 -- GL4 field renderer: hull geometry in chunked VBOs, per-field parameters in an SSBO, distance fade
@@ -202,11 +203,12 @@ local timingInterval = 120 -- echo every N draw calls
 -- Cached camera state to avoid recalculating every frame
 local cachedCameraX, cachedCameraY, cachedCameraZ = 0, 0, 0
 local cachedCamFwdX, cachedCamFwdY, cachedCamFwdZ = 0.0, 0.0, 1.0
-local cachedCosFrustumAngle = 0 -- Pre-computed cosine of frustum half-angle (avoids trig per-call)
+local cachedCosFrustumAngle = 0.0 -- Pre-computed cosine of the angle to the screen corners (avoids trig per-call)
 local drawCounter = 0 -- Increments every draw call; works even when game is paused (unlike spGetGameFrame)
 local lastCameraUpdateDraw = -999
 local cameraMovementThreshold = 10 -- Minimum distance to consider camera moved (in elmos)
-local cameraRotationThreshold = 0.01 -- Minimum dot product change to consider camera rotated
+local cameraRotationMargin = rad(1) -- Minimum angle to consider camera rotated; the view cone is this much wider
+local cameraRotationThreshold = 1 - cos(cameraRotationMargin) -- the same as a dot product change
 local cameraGeneration = 0 -- Increments when camera moves to invalidate visibility cache
 local cameraGenerationAnchor = { 0.0, 0.0, 0.0, 0.0, 0.0, 1.0 } -- camera position and forward at the last generation bump
 
@@ -225,7 +227,15 @@ local function UpdateCameraCache(currentDrawCount)
 		local dz = newCamZ - anchor[3]
 		local moved = (dx * dx + dy * dy + dz * dz) > cameraMovementThreshold * cameraMovementThreshold
 		local rotated = anchor[4] * fwdX + anchor[5] * fwdY + anchor[6] * fwdZ < (1 - cameraRotationThreshold)
-		if moved or rotated then
+
+		-- The view cone reaches the screen corners
+		local vertFOV, horizFOV = spGetCameraFOV()
+		local tanV, tanH = tan(rad(vertFOV) * 0.5), tan(rad(horizFOV) * 0.5)
+		local cosFrustumAngle = cos(atan(sqrt(tanV * tanV + tanH * tanH)) + cameraRotationMargin)
+		local zoomed = cosFrustumAngle ~= cachedCosFrustumAngle
+		cachedCosFrustumAngle = cosFrustumAngle
+
+		if moved or rotated or zoomed then
 			cameraGeneration = cameraGeneration + 1
 			anchor[1], anchor[2], anchor[3] = newCamX, newCamY, newCamZ
 			anchor[4], anchor[5], anchor[6] = fwdX, fwdY, fwdZ
@@ -234,19 +244,22 @@ local function UpdateCameraCache(currentDrawCount)
 		-- Update cached camera state
 		cachedCameraX, cachedCameraY, cachedCameraZ = newCamX, newCamY, newCamZ
 		cachedCamFwdX, cachedCamFwdY, cachedCamFwdZ = fwdX, fwdY, fwdZ
-
-		-- Pre-compute frustum cone cosine (avoids trig per-call)
-		local aspect = vsx / vsy
-		local vertFOV = rad(45)
-		local horizFOV = 2 * atan(tan(vertFOV * 0.5) * aspect)
-		local maxHalfAngle = max(vertFOV, horizFOV) * 0.5
-		cachedCosFrustumAngle = cos(maxHalfAngle)
 		lastCameraUpdateDraw = currentDrawCount
 	end
 end
 
+-- Whether a sphere can be on screen, tested against the view cone. dx, dy, dz: from the camera to
+-- its centre, dist away.
+local function IsInViewCone(dx, dy, dz, dist, radius)
+	if dist <= radius * 2 then
+		return true
+	end
+	-- cos(angle) > cos(limit) means angle < limit (cosine is decreasing)
+	local dotForward = dx * cachedCamFwdX + dy * cachedCamFwdY + dz * cachedCamFwdZ
+	return dotForward + radius >= cachedCosFrustumAngle * dist
+end
+
 ---@return boolean inView
----@return number dist
 local function IsInCameraView(x, y, z, radius, currentDrawCount)
 	UpdateCameraCache(currentDrawCount)
 
@@ -254,36 +267,9 @@ local function IsInCameraView(x, y, z, radius, currentDrawCount)
 	local dx = x - cachedCameraX
 	local dy = y - cachedCameraY
 	local dz = z - cachedCameraZ
-	local distSq = dx * dx + dy * dy + dz * dz
-	local dist = sqrt(distSq)
+	local dist = sqrt(dx * dx + dy * dy + dz * dz)
 
-	-- Skip if too far away (beyond fade distance + radius) - early out
-	if dist > fadeEndDistance + radius then
-		return false, dist
-	end
-
-	-- Normalize direction vector
-	if dist < 0.01 then
-		return true, dist
-	end -- Camera is at the point
-	local invDist = 1.0 / dist
-	dx, dy, dz = dx * invDist, dy * invDist, dz * invDist
-
-	-- Check if point is behind camera (dot product with forward vector)
-	local dotForward = dx * cachedCamFwdX + dy * cachedCamFwdY + dz * cachedCamFwdZ
-	if dotForward < 0.2 then
-		return false, dist
-	end
-
-	-- Frustum check: compare dot product directly against pre-computed cosine threshold
-	-- cos(angle) > cos(limit) means angle < limit (cosine is decreasing)
-	-- Add small margin for cluster radius
-	local radiusMargin = radius * invDist * 0.5
-	if dotForward < cachedCosFrustumAngle - radiusMargin then
-		return false, dist
-	end
-
-	return true, dist
+	return dist <= fadeEndDistance + radius and IsInViewCone(dx, dy, dz, dist, radius)
 end
 
 -- Calculate auto-scaled threshold based on total map metal
@@ -343,10 +329,8 @@ local dirty = {
 	forceFullRedraw = false,
 	---@type boolean
 	fieldSync = false, -- the renderer must re-walk the clusters (set changed, uids assigned, flags changed)
-	regions = {}, -- Track which regions need reclustering
 	clusters = {}, -- Track which specific clusters need redrawing
 	energyClusters = {}, -- Track which specific energy clusters need redrawing
-	useRegional = true, -- Enable regional optimization
 	-- Adaptive reclaim backoff: a decaying tally of how much reclaim churn is
 	-- happening (features depleted + cluster values changed per sampled pass).
 	-- The busier the map is with reclaimers, the larger this grows, and the
@@ -366,8 +350,6 @@ local batch = {
 	pendCreations = {}, -- Queue for batching FeatureCreated calls
 	pendCreateCount = 0, -- Count of pending creations
 	pendCreateHead = 0, -- Cursor into the creation queue (budgeted drain)
-	affectedFeatures = {}, -- Reusable table for regional clustering
-	affectedClusters = {}, -- Reusable table for regional clustering
 	deferCreations = {}, -- Features created outside view
 	deferDestructions = {}, -- Features destroyed outside view
 	deferCreateCount = 0,
@@ -382,6 +364,9 @@ local batch = {
 	outOfViewMargin = 350, -- Elmos margin beyond fade distance to still process immediately
 	lastDeferFrame = 0,
 	deferInterval = 60, -- Process deferred updates every 60 frames (~2 seconds)
+	-- Features outside view let in, and taken out, per pass (every 10 sim frames); more than the lowest
+	-- creation budget drains in that time would keep the backlog filled, and a recluster waits for it to empty
+	farPerPass = 80,
 	-- Time-sliced (coroutine) reclustering. A full recluster of a big map (this
 	-- one has ~9k features) stalls a frame badly, so the rebuild runs inside a
 	-- coroutine that yields once it has spent `clusterJobBudget` seconds this
@@ -1149,29 +1134,13 @@ GetClusterVisibility = function(cid, isEnergy, currentDrawCount)
 	end
 
 	local center = cluster.center
-	if not cluster.radius then
-		local cdx = cluster.dx or 0
-		local cdz = cluster.dz or 0
-		cluster.radius = sqrt(cdx * cdx + cdz * cdz) * 0.5
-	end
-
-	local inView, dist, fadeMult
-	if ClusterBypassesFade(cluster, isEnergy) then
-		local dx = center.x - cachedCameraX
-		local dy = center.y - cachedCameraY
-		local dz = center.z - cachedCameraZ
-		dist = sqrt(dx * dx + dy * dy + dz * dz)
-		inView = true
-		fadeMult = 1
-	else
-		inView, dist = IsInCameraView(center.x, center.y, center.z, cluster.radius, currentDrawCount)
+	local dx, dy, dz = center.x - cachedCameraX, center.y - cachedCameraY, center.z - cachedCameraZ
+	local dist = sqrt(dx * dx + dy * dy + dz * dz)
+	local fadeMult = GetDistanceFadeMultiplier(dist, ClusterBypassesFade(cluster, isEnergy))
+	-- 5 font sizes: half the label, how far it can stand beside the centre (FindNonOverlappingPosition), spare
+	local inView = fadeMult >= 0.01 and IsInViewCone(dx, dy, dz, dist, (cluster.font or fontSizeMax) * 5)
+	if not inView then
 		fadeMult = 0
-		if inView == true then
-			fadeMult = GetDistanceFadeMultiplier(dist, false)
-			if fadeMult < 0.01 then
-				inView = false
-			end
-		end
 	end
 
 	if cached then
@@ -1977,7 +1946,6 @@ do
 			cluster.dz = reusableCluster.dz
 			cluster.area = reusableCluster.area
 			cluster.font = reusableCluster.font
-			cluster.radius = reusableCluster.radius
 			cluster.geometrySegments = geometrySegments
 			cluster.geometryTerrainGeneration = batch.terrainGeneration
 			cluster.geometryMaxRadius = reusableCluster.geometryMaxRadius
@@ -2413,43 +2381,11 @@ end
 --------------------------------------------------------------------------------
 -- Feature Tracking
 
-local function MarkRegionDirty(x, z, radius)
-	-- Mark a spatial region as needing reclustering
-	if not dirty.useRegional then
-		return
-	end
-
-	local newRadius = radius or epsilon * 2
-	local merged = false
-
-	-- Try to merge with existing dirty regions to reduce fragmentation
-	for i = 1, #dirty.regions do
-		local region = dirty.regions[i]
-		local dx, dz = x - region.x, z - region.z
-		local dist = sqrt(dx * dx + dz * dz)
-
-		-- If regions overlap or are very close, merge them
-		if dist <= (region.radius + newRadius) then
-			-- Expand existing region to cover both
-			local furthestDist = dist + newRadius
-			if furthestDist > region.radius then
-				-- Move center toward the midpoint and expand radius
-				local totalRadius = max(region.radius, furthestDist)
-				region.radius = totalRadius
-			end
-			merged = true
-			break
-		end
-	end
-
-	-- Add as new region if not merged
-	if not merged then
-		dirty.regions[#dirty.regions + 1] = { x = x, z = z, radius = newRadius }
-	end
-end
-
 -- into the cluster data and the reclaim scan: for a feature at rest
 local function AdmitFeature(featureID, feature)
+	if knownFeatures[featureID] then
+		return -- in already: a second entry would never be removed
+	end
 	local M_newFeature = {}
 	grid.buildNeighbors(featureID, feature.x, feature.z, M_newFeature)
 	featureNeighborsMatrix[featureID] = M_newFeature
@@ -2476,9 +2412,6 @@ local function AddFeature(featureID)
 		batch.shroudFeature(featureID, shroud.blockAt(x, z))
 		return
 	end
-
-	-- Mark region as dirty for regional reclustering
-	MarkRegionDirty(x, z)
 
 	local radius = spGetFeatureRadius(featureID) or 0
 	local feature = {
@@ -2514,9 +2447,6 @@ local function RemoveFeature(featureID)
 	if not feature then
 		return
 	end
-
-	-- Mark region as dirty for regional reclustering
-	MarkRegionDirty(feature.x, feature.z)
 
 	-- Mark metal cluster as dirty for redrawing
 	-- Don't delete display list here - it will be recreated in the redrawing section
@@ -2845,23 +2775,7 @@ local function FindNonOverlappingPosition(baseX, baseZ, fontSize)
 end
 
 FormatResourceText = function(value)
-	local v = value or 0
-	if string.formatSI then
-		local ok, txt = pcall(string.formatSI, v, 0)
-		if ok and txt then
-			return txt
-		end
-		ok, txt = pcall(string.formatSI, v)
-		if ok and txt then
-			return txt
-		end
-	end
-	if v >= 1000000 then
-		return string.format("%.1fM", v / 1000000)
-	elseif v >= 1000 then
-		return string.format("%.1fK", v / 1000)
-	end
-	return string.format("%d", floor(v + 0.5))
+	return string.formatSI(value or 0)
 end
 
 local function EnsureClusterTextAnchors()
@@ -2943,10 +2857,7 @@ local function ClusterizeFeatures()
 		energyFeatureConvexHulls = {}
 	end
 
-	-- A full rebuild supersedes any pending regional/incremental dirty state.
-	for i = 1, #dirty.regions do
-		dirty.regions[i] = nil
-	end
+	-- A full rebuild supersedes any pending incremental dirty state.
 	for cid in pairs(dirty.clusters) do
 		dirty.clusters[cid] = nil
 	end
@@ -3069,7 +2980,9 @@ do
 		--[[5]]
 		onActiveCommand,
 		--[[6]]
-		widgetHandler.RemoveWidget,
+		function()
+			return false
+		end, -- disabled
 	}
 
 	UpdateDrawEnabled = function()
@@ -3191,14 +3104,21 @@ local function ProcessDeferredFeatures(frame)
 	batch.lastDeferFrame = frame
 	UpdateCameraCache(drawCounter) -- not refreshed by the draw while the overlay is hidden
 
-	-- Process deferred creations - check if they're now in view
+	-- Process deferred creations - check if they're now in view. Big metal fields show at any
+	-- distance (ClusterBypassesFade), so far features come in too, a few at a time.
 	local remainingDeferred = 0
+	local farBudget = alwaysShowFields and batch.farPerPass or 0
 	for i = 1, batch.deferCreateCount do
 		local featureID = batch.deferCreations[i]
 		if featureID then
 			local x, y, z = spGetFeaturePosition(featureID)
-			if x and IsPositionNearView(x, y, z) then
-				-- Now in view, process it
+			local near = x and IsPositionNearView(x, y, z)
+			if not x then
+				batch.deferCreations[i] = nil -- gone before it came into view
+			elseif near or farBudget > 0 then
+				if not near then
+					farBudget = farBudget - 1
+				end
 				batch.pendCreateCount = batch.pendCreateCount + 1
 				batch.pendCreations[batch.pendCreateCount] = featureID
 				batch.deferCreations[i] = nil
@@ -3214,15 +3134,20 @@ local function ProcessDeferredFeatures(frame)
 	end
 	batch.deferCreateCount = remainingDeferred
 
-	-- Process deferred destructions - check if they're now in view
+	-- Process deferred destructions - check if they're now in view. The far ones go too, a few at a
+	-- time: nothing else removes them while the overlay is hidden.
 	remainingDeferred = 0
+	farBudget = batch.farPerPass
 	for i = 1, batch.deferDestrCount do
 		local featureID = batch.deferDestructions[i]
 		if featureID then
 			local feature = knownFeatures[featureID]
-			if not feature or IsPositionNearView(feature.x, feature.y, feature.z) then
-				-- Now in view or feature no longer exists, process it
-				if knownFeatures[featureID] then
+			local near = not feature or IsPositionNearView(feature.x, feature.y, feature.z)
+			if near or farBudget > 0 then
+				if not near then
+					farBudget = farBudget - 1
+				end
+				if feature then
 					batch.pendDestrCount = batch.pendDestrCount + 1
 					batch.pendDestructions[batch.pendDestrCount] = featureID
 				end
@@ -3448,10 +3373,6 @@ local function ProcessFlyingFeatures(frame)
 						batch.shroudFeature(featureID, shroud.blockAt(x, z))
 					elseif x then -- Validate feature still exists
 						fInfo.x, fInfo.y, fInfo.z = x, y, z
-
-						-- Mark region as dirty for regional reclustering
-						MarkRegionDirty(x, z)
-
 						AdmitFeature(featureID, fInfo)
 						featuresAdded = true
 					else
@@ -4058,6 +3979,92 @@ batch.wake = function()
 	end
 end
 
+batch.dropFeatures = function()
+	knownFeatures = {}
+	flyingFeatures = {}
+	featureNeighborsMatrix = {}
+	knownFeatureIDs = {}
+	featureClusters = {}
+	featureConvexHulls = {}
+	energyFeatureClusters = {}
+	energyFeatureConvexHulls = {}
+	opticsObject = Optics.new()
+	cachedKnownFeaturesCount = 0 -- Reset cached count
+	featureReclaimScanCounter = 0
+
+	-- Reset the spatial grid and the batched-change queues so a widget reload
+	-- doesn't leave stale cells/cursors behind.
+	for k in pairs(grid.cells) do
+		grid.cells[k] = nil
+	end
+	batch.pendCreateCount = 0
+	batch.pendCreateHead = 0
+	batch.pendDestrCount = 0
+	batch.pendDestrHead = 0
+	batch.deferCreateCount = 0
+	batch.deferDestrCount = 0
+	batch.heightRectCount = 0
+	batch.shrouded = {}
+	batch.shroudedBlocks = {}
+	batch.shroudedCount = 0
+	batch.shroudGeneration = WG.shroud and WG.shroud.generation or 0
+	batch.shroudRevision = WG.shroud and WG.shroud.revision or 0
+	-- Drop any in-flight time-sliced recluster coroutine from a previous load.
+	batch.clusterJobActive = false
+	batch.clusterJobCo = nil
+	batch.waitForFreshMetal = false
+	batch.waitForFreshEnergy = false
+	batch.metalRevealPending = false
+	batch.energyRevealPending = false
+	dirty.fieldSync = true
+end
+
+-- Start/restart feature clustering.
+batch.trackFeatures = function()
+	batch.dropFeatures()
+	for _, featureID in ipairs(Spring.GetAllFeatures()) do
+		widget:FeatureCreated(featureID)
+	end
+	widget:SelectionChanged(Spring.GetSelectedUnits())
+end
+
+-- Both kinds of field on "disabled": nothing can show, so nothing is tracked either until an option changes.
+batch.trackCallIns = {
+	"FeatureCreated",
+	"FeatureDestroyed",
+	"SelectionChanged",
+	"ActiveCommandChanged",
+	"UnsyncedHeightMapUpdate",
+}
+---@type boolean
+batch.switchedOff = false
+
+batch.isDisabled = function()
+	return gameStarted and showOption == 6 and (showEnergyOption == 6 or not showEnergyFields)
+end
+
+batch.switchOff = function()
+	batch.switchedOff = true
+	batch.dropFeatures()
+	batch.sleep()
+	for i = 1, #batch.trackCallIns do
+		widgetHandler:RemoveCallIn(batch.trackCallIns[i])
+	end
+end
+
+batch.optionsChanged = function()
+	if not batch.switchedOff or batch.isDisabled() then
+		return
+	end
+	batch.switchedOff = false
+	for i = 1, #batch.trackCallIns do
+		widgetHandler:UpdateCallIn(batch.trackCallIns[i])
+	end
+	batch.wake()
+	UpdateActiveReclaimCommand()
+	batch.trackFeatures()
+end
+
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 -- Widget call-ins
@@ -4111,6 +4118,7 @@ function widget:Initialize()
 	end
 	WG.reclaimfieldhighlight.setShowOption = function(value)
 		showOption = value
+		batch.optionsChanged()
 	end
 	WG.reclaimfieldhighlight.getSmoothingSegments = function()
 		return smoothingSegments
@@ -4125,12 +4133,14 @@ function widget:Initialize()
 	WG.reclaimfieldhighlight.setShowEnergyFields = function(value)
 		showEnergyFields = value
 		dirty.needCluster = true -- Force recluster with new settings
+		batch.optionsChanged()
 	end
 	WG.reclaimfieldhighlight.getShowEnergyOption = function()
 		return showEnergyOption
 	end
 	WG.reclaimfieldhighlight.setShowEnergyOption = function(value)
 		showEnergyOption = value
+		batch.optionsChanged()
 	end
 	WG.reclaimfieldhighlight.getFadeStartDistance = function()
 		return fadeStartDistance
@@ -4259,48 +4269,7 @@ function widget:Initialize()
 		)
 	end
 
-	-- Start/restart feature clustering.
-	knownFeatures = {}
-	flyingFeatures = {}
-	featureNeighborsMatrix = {}
-	knownFeatureIDs = {}
-	featureClusters = {}
-	featureConvexHulls = {}
-	energyFeatureClusters = {}
-	energyFeatureConvexHulls = {}
-	opticsObject = Optics.new()
-	cachedKnownFeaturesCount = 0 -- Reset cached count
-	featureReclaimScanCounter = 0
-
-	-- Reset the spatial grid and the batched-change queues so a widget reload
-	-- doesn't leave stale cells/cursors behind.
-	for k in pairs(grid.cells) do
-		grid.cells[k] = nil
-	end
-	batch.pendCreateCount = 0
-	batch.pendCreateHead = 0
-	batch.pendDestrCount = 0
-	batch.pendDestrHead = 0
-	batch.deferCreateCount = 0
-	batch.deferDestrCount = 0
-	batch.shrouded = {}
-	batch.shroudedBlocks = {}
-	batch.shroudedCount = 0
-	batch.shroudGeneration = WG.shroud and WG.shroud.generation or 0
-	batch.shroudRevision = WG.shroud and WG.shroud.revision or 0
-	-- Drop any in-flight time-sliced recluster coroutine from a previous load.
-	batch.clusterJobActive = false
-	batch.clusterJobCo = nil
-	batch.waitForFreshMetal = false
-	batch.waitForFreshEnergy = false
-	batch.metalRevealPending = false
-	batch.energyRevealPending = false
-
-	for _, featureID in ipairs(Spring.GetAllFeatures()) do
-		widget:FeatureCreated(featureID)
-	end
-
-	widget:SelectionChanged(Spring.GetSelectedUnits())
+	batch.trackFeatures()
 end
 
 function widget:Shutdown()
@@ -4468,15 +4437,14 @@ function widget:SelectionChanged(units)
 			reclaimerSelected = true
 			return
 		elseif canReclaim[uDefID] == true then
-			reclaimerSelected = true
-			return
+			reclaimerSelected = true -- keep looking for a resurrector
 		end
 	end
 end
 
 function widget:ViewResize(viewSizeX, viewSizeY)
 	screenx, screeny = widgetHandler:GetViewSizes()
-	vsx, vsy = Spring.GetViewGeometry()
+	vsy = select(2, Spring.GetViewGeometry())
 	local f = WG.fonts and WG.fonts.getFont(2, 1.5)
 	animCfg.font = f
 	animCfg.getTextWidth = (f and f.GetTextWidth) and function(text)
@@ -4952,6 +4920,9 @@ function widget:DrawWorldPreUnit()
 		and next(animState.fadingEnergy) == nil
 	then
 		animState.lastTickClock = osClock()
+		if not batch.clusterJobActive and batch.isDisabled() then
+			batch.switchOff()
+		end
 		return
 	end
 

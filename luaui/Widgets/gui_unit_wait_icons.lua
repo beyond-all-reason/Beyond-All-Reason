@@ -215,6 +215,13 @@ function widget:UnitTaken(unitID, unitDefID, unitTeam)
 	forgetUnit(unitID)
 end
 
+-- a unit shared by an ally keeps its orders, WAIT included
+function widget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+	if newTeam == myTeamID then
+		scheduleCheck(unitID, unitDefID, checkDelay)
+	end
+end
+
 function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	forgetUnit(unitID)
 end

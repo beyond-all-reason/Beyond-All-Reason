@@ -22,7 +22,7 @@ function gadget:GetInfo()
 		author = "knorke, bluestone, icexuick, beherith",
 		date = "Dec 2012",
 		license = "GNU GPL, v2 or later, horses",
-		layer = 0,
+		layer = 100, -- after the gadgets that kill or unload units in GameFramePost
 		enabled = true,
 	}
 end
