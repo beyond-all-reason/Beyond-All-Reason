@@ -64,9 +64,16 @@ function analyticsEvents.sendEvent(eventType, eventData)
 end
 
 function analyticsEvents.stepPendingEvents()
+	if not pendingAnalytics[1] then
+		return
+	end
+
 	local finished = {}
 	for i, co in ipairs(pendingAnalytics) do
-		coroutine.resume(co)
+		local ok, err = coroutine.resume(co)
+		if not ok then
+			spLog("Analytics API", LOG.WARNING, "Event dropped:", err)
+		end
 		if coroutine.status(co) == "dead" then
 			finished[#finished + 1] = i
 		end

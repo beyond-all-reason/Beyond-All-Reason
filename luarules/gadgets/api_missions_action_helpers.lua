@@ -99,13 +99,10 @@ function gadget:GameFrame(frame)
 	end
 end
 
-function gadget:RecvLuaMsg(message, playerID)
-	if message == MESSAGE_SKIP_CUTSCENE then
-		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
-		if not isSpectator and GG["MissionAPI"] then
-			GG["MissionAPI"].Modules.Cutscenes.SkipCutscene()
-		end
-		return true
+local function onSkipCutscene(_, playerID)
+	local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
+	if not isSpectator and GG["MissionAPI"] then
+		GG["MissionAPI"].Modules.Cutscenes.SkipCutscene()
 	end
 end
 
@@ -114,6 +111,7 @@ function gadget:Initialize()
 		gadgetHandler:RemoveGadget()
 		return
 	end
+	gadgetHandler:RegisterLuaMsg(MESSAGE_SKIP_CUTSCENE, onSkipCutscene)
 end
 
 function gadget:Shutdown()

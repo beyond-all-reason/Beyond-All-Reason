@@ -238,12 +238,7 @@ function M.new(widgetState, model, dependencies)
 	end
 
 	local function isStage(name)
-		for _, stage in ipairs(stageList) do
-			if stage == name then
-				return true
-			end
-		end
-		return false
+		return table.contains(stageList, name)
 	end
 
 	local function openTray(mode, stage)

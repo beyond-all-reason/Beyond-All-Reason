@@ -10,13 +10,14 @@ function gadget:GetInfo()
 	}
 end
 
-local SYNC_ACTION = "CampaignAI"
+local aiMsg = VFS.Include("luarules/Utilities/campaign_ai_msg.lua")
+
+local SYNC_ACTION = "Chai"
 local SYNC_ACTION_SIGNAL = SYNC_ACTION .. "Signal"
 local SYNC_ACTION_BROADCAST = SYNC_ACTION .. "Broadcast"
-local MESSAGE_SIGNAL = SYNC_ACTION_SIGNAL .. ":"
+local MESSAGE_SIGNAL = aiMsg.Signal.MESSAGE_TYPE .. ":"
 
 if gadgetHandler:IsSyncedCode() then
-	local aiMsg = VFS.Include("luarules/Utilities/campaign_ai_msg.lua")
 	local topics = aiMsg.Topic
 	local newMessage = aiMsg.MsgBuilder.new
 	local squadParams = aiMsg.Squad
@@ -91,7 +92,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function finishSquad(squadID, teamID)
-		local message = newMessage():cmdValue(topics.SQUAD_FINISH, squadID):toString()
+		local message = newMessage():cmdValue(topics.SQUAD_REQUEST_FINISH, squadID):toString()
 		SendToUnsynced(SYNC_ACTION, teamID, message)
 	end
 
@@ -179,6 +180,16 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
+	local function setSquadRoute(squadID, flatPositions, teamID)
+		local message = newMessage():cmdValue(topics.SQUAD_ID, squadID):cmdArray(topics.SQUAD_ROUTE, flatPositions)
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
+	local function setSquadPatrol(squadID, flatPositions, teamID)
+		local message = newMessage():cmdValue(topics.SQUAD_ID, squadID):cmdArray(topics.SQUAD_PATROL, flatPositions)
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
 	local function setSquadGroupRange(squadID, range, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_ID, squadID)
@@ -227,10 +238,10 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local SIGNAL_FROM_AI = "^" .. aiMsg.Signal.PREFIX .. "(%d+:%d+;?%d*)$"
-	local SIGNAL_MESSAGE = "^" .. MESSAGE_SIGNAL .. "(%d+):(%d+):(%d+);?(%d*)$"
+	local SIGNAL_PAYLOAD = "^(%d+):(%d+):(%d+);?(%d*)$"
 
-	local function readSignal(message, playerID)
-		local team, signal, id, detailID = message:match(SIGNAL_MESSAGE)
+	local function readSignal(payload, playerID)
+		local team, signal, id, detailID = payload:match(SIGNAL_PAYLOAD)
 		local teamID = tonumber(team) --[[@as integer?]]
 		if not teamID then
 			return
@@ -267,6 +278,8 @@ if gadgetHandler:IsSyncedCode() then
 		SetSquadGatherPoint = setSquadGatherPoint,
 		SetSquadTarget = setSquadTarget,
 		SetSquadEscort = setSquadEscort,
+		SetSquadRoute = setSquadRoute,
+		SetSquadPatrol = setSquadPatrol,
 		SetSquadGroupRange = setSquadGroupRange,
 		SetSquadSameSpeed = setSquadSameSpeed,
 		DefineAiRegion = defineAiRegion,
@@ -278,7 +291,7 @@ if gadgetHandler:IsSyncedCode() then
 	}
 
 	-- Only the AI's host gets this call, so acting on it here would desync. Sent as a Lua rules
-	-- message, the signal reaches RecvLuaMsg on every client on the same frame.
+	-- message, the signal reaches synced code on every client on the same frame.
 	function gadget:RecvSkirmishAIMessage(teamID, message)
 		local signal = message:match(SIGNAL_FROM_AI)
 		if signal then

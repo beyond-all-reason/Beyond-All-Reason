@@ -666,38 +666,23 @@ local function colorPairScore(a, b)
 	return chromaA * chromaB * math.min(math.sqrt(distance), 1)
 end
 
-local function round(num, idp)
-	local mult = 10 ^ (idp or 0)
-	return mathfloor(num * mult + 0.5) / mult
-end
-
-local function formatResources(amount, short)
+local function formatResources(amount)
 	local thousand = 1000
 	local tenThousand = 10 * thousand
 	local million = thousand * thousand
 	local tenMillion = 10 * million
 
-	if short then
-		if amount >= tenMillion then
-			return string.format("%dM", amount / million)
-		elseif amount >= million then
-			return string.format("%.1fM", amount / million)
-		elseif amount >= tenThousand then
-			return string.format("%dk", amount / thousand)
-		elseif amount >= thousand then
-			return string.format("%.1fk", amount / thousand)
-		else
-			return string.format("%d", amount)
-		end
+	if amount >= tenMillion then
+		return string.format("%dM", amount / million)
+	elseif amount >= million then
+		return string.format("%.1fM", amount / million)
+	elseif amount >= tenThousand then
+		return string.format("%dk", amount / thousand)
+	elseif amount >= thousand then
+		return string.format("%.1fk", amount / thousand)
+	else
+		return string.format("%d", amount)
 	end
-
-	local function addSpaces(number)
-		if number >= 1000 then
-			return string.format("%s %03d", addSpaces(mathfloor(number / 1000)), number % 1000)
-		end
-		return number
-	end
-	return addSpaces(round(amount))
 end
 
 local function setAllyTeamColor(allyTeam, color)
@@ -1080,7 +1065,7 @@ local function getOneStat(statKey, teamID)
 		result = mathfloor(damageDealt * 100 / damageReceived)
 	end
 
-	return round(result)
+	return math.round(result)
 end
 
 local function createTeamStats()
@@ -1539,8 +1524,8 @@ local function updateStatsTexture()
 			relativeLeadString = string.format("%d%%", relativeLead)
 		end
 
-		local textLeft = formatResources(valueLeft, true)
-		local textRight = formatResources(valueRight, true)
+		local textLeft = formatResources(valueLeft)
+		local textRight = formatResources(valueRight)
 		knobTexts[metricIndex] = {
 			textLeft = textLeft,
 			fontSizeLeft = fitFontSize(textLeft, knobDimensions.fontSize, knobTextAreaWidth),
@@ -2113,11 +2098,19 @@ local function showEcostats()
 end
 
 local function init()
+	-- nothing is drawn then, so nothing may be left to hover either
+	if not widgetEnabled or not haveFullView then
+		return
+	end
+
 	font = WG.fonts.getFont()
 
 	viewScreenWidth, viewScreenHeight = Spring.GetViewGeometry()
 
 	buildMetricsEnabled()
+	if #metricsEnabled == 0 then
+		return
+	end
 
 	if settings.widgetConfig == constants.configLevel.basic then
 		settings.statsUpdateFrequency = 30 -- once a second
@@ -2142,11 +2135,9 @@ local function init()
 	buildPlayerData()
 	buildAllyTeamTable()
 
-	if #metricsEnabled > 0 then
-		createKnobVAO()
-		addSideKnobs()
-		addMiddleKnobs()
-	end
+	createKnobVAO()
+	addSideKnobs()
+	addMiddleKnobs()
 
 	createMetricDisplayLists()
 
@@ -2157,11 +2148,9 @@ local function init()
 
 	createTeamStats()
 
-	if haveFullView then
-		updateStats()
-		moveMiddleKnobs()
-		updateNow = true
-	end
+	updateStats()
+	moveMiddleKnobs()
+	updateNow = true
 end
 
 local function deInit()
@@ -2317,7 +2306,7 @@ function widget:GameFrame(frameNum)
 		end
 	end
 
-	if not haveFullView then
+	if not haveFullView or #metricsEnabled == 0 then
 		return
 	end
 
@@ -2370,6 +2359,10 @@ end
 
 local topbarShowButtons = true
 function widget:Update(dt)
+	if not widgetEnabled then
+		return
+	end
+
 	if WG.topbar and WG.topbar.getShowButtons() ~= topbarShowButtons then
 		topbarShowButtons = WG.topbar.getShowButtons()
 		if haveFullView then
@@ -2386,6 +2379,22 @@ function widget:Update(dt)
 			deInit()
 		end
 	end
+end
+
+function widget:TeamColorsChanged()
+	if not knobVAO then -- nothing is shown
+		return
+	end
+
+	buildPlayerData()
+	buildAllyTeamTable()
+
+	-- the bars take their colors as they are drawn, the tooltip's chart and the knobs hold theirs
+	history.stale = true
+	knobVAO.instances = 0
+	addSideKnobs()
+	addMiddleKnobs()
+	moveMiddleKnobs()
 end
 
 function widget:FontsChanged()
@@ -2414,7 +2423,8 @@ local function drawHud()
 				gl.CallList(metricDisplayList)
 			end
 		end)
-		WG.guishader.InsertDlist(guishaderDlist, "spechud")
+		-- forced: the new list can get the id of the one deleted above
+		WG.guishader.InsertDlist(guishaderDlist, "spechud", true)
 		displayListsChanged = nil
 	end
 
@@ -2434,7 +2444,7 @@ local function drawHud()
 end
 
 function widget:DrawScreen()
-	if not widgetEnabled or not haveFullView then
+	if not widgetEnabled or not haveFullView or #metricsEnabled == 0 then
 		if WG.guishader and guishaderDlist then
 			WG.guishader.DeleteDlist("spechud")
 			guishaderDlist = nil
@@ -2447,6 +2457,11 @@ function widget:DrawScreen()
 end
 
 function widget:GetConfigData()
+	if not widgetEnabled then
+		-- no WG.spectator_hud in this game: what the options changed is only in the stored config
+		widget:SetConfigData(widgetHandler.configData["Spectator HUD"] or {})
+	end
+
 	local result = {
 		widgetScale = settings.widgetScale,
 		widgetConfig = settings.widgetConfig,
@@ -2474,7 +2489,7 @@ function widget:SetConfigData(data)
 
 	if data.metricsEnabled then
 		for _, metric in pairs(metricKeys) do
-			if data.metricsEnabled[metric] then
+			if data.metricsEnabled[metric] ~= nil then
 				settings.metricsEnabled[metric] = data.metricsEnabled[metric]
 			end
 		end

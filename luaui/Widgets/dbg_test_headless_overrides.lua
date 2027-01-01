@@ -11,7 +11,7 @@ function widget:GetInfo()
 end
 
 if not BAR.Utilities.IsDevMode() or not BAR.Utilities.Gametype.IsSinglePlayer() or not Platform.isHeadless then
-	return
+	return false
 end
 
 -- PushMatrix and PopMatrix still perform accounting and can generate errors on headless.

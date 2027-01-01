@@ -18,7 +18,7 @@ local conditionsLoader = VFS.Include("luarules/mission_api/conditions_loader.lua
 
 ---@class ConditionMock
 ---@field parameters table
----@field occurrences number
+---@field occurrenceCount number
 ---@field metricSatisfied boolean
 ---@field trigger TriggerMock
 

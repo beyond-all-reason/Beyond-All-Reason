@@ -57,6 +57,8 @@ Tables are compared by value and copied: a new one each call redraws nothing whi
 ]]
 --
 
+local weaponInfo = require("common/weapons")
+
 local cfg = {
 	-- the build menus' unit tooltips (their hovered unit, WG.buildmenu.hoverID) as a unit's content table: tech level,
 	-- health/DPS/speed and ability tags, cost
@@ -111,11 +113,12 @@ local UiElement
 ---@type number
 local bgpadding
 
--- Texture pool for reusing textures instead of recreating them
+-- Texture pool for reusing textures instead of recreating them: { texture, width, height } each, oldest first
 local texturePool = {}
+local maxPooledTextures = 8
 
 -- Get or create a texture from the pool
-local function getPooledTexture(width, height, key)
+local function getPooledTexture(width, height)
 	local w = math_floor(width)
 	local h = math_floor(height)
 
@@ -123,11 +126,11 @@ local function getPooledTexture(width, height, key)
 		return nil
 	end
 
-	local sizeKey = w .. "x" .. h
-
 	-- Try to find an existing texture of the right size
-	if texturePool[sizeKey] and #texturePool[sizeKey] > 0 then
-		return table.remove(texturePool[sizeKey])
+	for i = #texturePool, 1, -1 do
+		if texturePool[i][2] == w and texturePool[i][3] == h then
+			return table.remove(texturePool, i)[1]
+		end
 	end
 
 	-- Create a new texture
@@ -144,20 +147,17 @@ local function returnTextureToPool(texture, width, height)
 		return
 	end
 
-	local w = math_floor(width)
-	local h = math_floor(height)
-	local sizeKey = w .. "x" .. h
-
-	if not texturePool[sizeKey] then
-		texturePool[sizeKey] = {}
+	texturePool[#texturePool + 1] = { texture, math_floor(width), math_floor(height) }
+	if #texturePool > maxPooledTextures then
+		gl.DeleteTexture(table.remove(texturePool, 1)[1])
 	end
+end
 
-	-- Limit pool size per dimension to avoid memory bloat
-	if #texturePool[sizeKey] < 4 then
-		table.insert(texturePool[sizeKey], texture)
-	else
-		gl.DeleteTexture(texture)
+local function emptyTexturePool()
+	for i = 1, #texturePool do
+		gl.DeleteTexture(texturePool[i][1])
 	end
+	texturePool = {}
 end
 
 -- Clear all textures for a tooltip (called when content changes)
@@ -204,17 +204,6 @@ local function sameValue(a, b)
 	return true
 end
 
-local function copyValue(v)
-	if type(v) ~= "table" then
-		return v
-	end
-	local c = {}
-	for k, x in pairs(v) do
-		c[k] = copyValue(x)
-	end
-	return c
-end
-
 local function hasContent(t)
 	return t.value ~= nil or t.title ~= nil or t.content ~= nil
 end
@@ -231,7 +220,7 @@ end
 local function setText(name, value, title)
 	local t = tooltips[name]
 	if type(value) == "table" then
-		t.content, t.value, t.titleArg = copyValue(value), nil, textOf(title)
+		t.content, t.value, t.titleArg = table.copy(value), nil, textOf(title)
 		t.title = textOf(title) or textOf(value.title)
 	else
 		t.content, t.value, t.titleArg = nil, textOf(value), nil
@@ -363,7 +352,6 @@ end
 
 ---@return number
 local function unitDps(ud)
-	local weaponInfo = require("common/weapons")
 	local armorDefault = Game.armorTypes and Game.armorTypes.default or 0
 	local armorVtol = Game.armorTypes and Game.armorTypes.vtol
 	local dps = 0.0
@@ -951,13 +939,7 @@ function widget:Shutdown()
 		clearTooltipTextures(name)
 	end
 
-	-- Clean up the entire texture pool
-	for sizeKey, textures in pairs(texturePool) do
-		for _, tex in ipairs(textures) do
-			gl.DeleteTexture(tex)
-		end
-	end
-	texturePool = {}
+	emptyTexturePool()
 
 	WG.tooltip = nil
 end
@@ -989,6 +971,7 @@ function widget:ViewResize(x, y)
 		tooltip.lines = nil
 		tooltip.parts = nil
 	end
+	emptyTexturePool()
 end
 
 function widget:LanguageChanged()
@@ -1099,7 +1082,7 @@ local function drawTooltip(name, x, y)
 		if tooltips[name].content then
 			text = textOf(tooltips[name].content.text)
 		elseif tooltips[name].unitDefID and text then
-			text = string.gsub(text, "\255...", "") -- the build menus colour it
+			text = string.stripColorCodes(text) -- the build menus colour it
 		end
 		if text and text ~= "" then
 			-- get text dimensions

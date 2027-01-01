@@ -38,13 +38,7 @@ end
 
 -- works only with single key binds
 local function isCamKey(keyNum)
-	local pressedSymbol = Spring.GetKeySymbol(keyNum):upper()
-	for _, symbol in pairs(camKeys) do
-		if pressedSymbol == symbol then
-			return true
-		end
-	end
-	return false
+	return table.contains(camKeys, Spring.GetKeySymbol(keyNum):upper())
 end
 
 local function isOverview()
@@ -64,7 +58,15 @@ local function leaveOverview()
 end
 
 function widget:MouseWheel(up, value)
-	if isOverview() and up then
+	if not isOverview() then
+		return false
+	end
+
+	local zoomIn = up
+	if Spring.GetConfigInt("ScrollWheelSpeed", 1) > 0 then
+		zoomIn = not up
+	end
+	if zoomIn then
 		leaveOverview()
 		return true
 	end

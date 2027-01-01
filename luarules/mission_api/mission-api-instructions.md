@@ -13,6 +13,9 @@ Much of the advice below is from prior code review and may save you significant 
 - Put code that is not specific to missions in `common/`, in `modules/`, or in the system
   responsible for it. Put code that two action or condition files share in a module under
   `mission_api/`.
+- A gadget or widget that also runs outside missions never reads a running mission's state. When a
+  mission needs it to behave differently, add a behavior or a public function that makes sense
+  without missions, and use that from the Mission API.
 - Do not build a second system for something that the engine or another gadget already does, such
   as unit formations or visual effects.
 - Define every list and every shared value once, and derive other values from that definition or
@@ -54,7 +57,8 @@ Much of the advice below is from prior code review and may save you significant 
   definitions, and never stores, sends, or hard-codes a type number.
 - The loaders run before the difficulty resolution, while a value that varies by difficulty is
   still a table of values, so a loader does not read parameter values. A parameter value varies by
-  difficulty when the value is a table with a non-nil `difficulties` field.
+  difficulty when the value is a table with a non-nil `difficulties` field. Only the cutscenes are
+  resolved first, because `cutscenes_loader` builds triggers from the steps of the chosen script.
 
 ## Runtime structure
 
@@ -62,8 +66,8 @@ Much of the advice below is from prior code review and may save you significant 
   `Modules`. Code reads and writes shared state through the module that maintains it, never through
   the table directly.
 - A module leaves its state consistent after every call. A caller never has to finish an operation
-  that it started, such as ending a batch.
-- Only a module or `api_missions_triggers.lua` dispatches callins and runs batches.
+  that it started.
+- Modules raise callins, and only `api_missions_triggers.lua` dispatches them.
 - Code looks up a gadget's `GG` table when it calls the gadget, not when the file loads, because
   specs load every file without those gadgets.
 - `GG['MissionAPIActionHelper']` (`api_missions_action_helpers.lua`) runs behavior that continues
@@ -80,10 +84,11 @@ Much of the advice below is from prior code review and may save you significant 
 ## Synced and unsynced code
 
 - Synced code sends requests to unsynced code as game rules params or `SendToUnsynced` messages.
-  The widget that receives a request decides how to present it and supplies its default values.
-- Widgets send player input, and the campaign AI sends replies, to synced code as Lua rules
-  messages. `RecvLuaMsg` in `api_missions_triggers.lua` receives these messages and passes each
-  message to the module that it addresses.
+  The receiver is a mission widget or another system's public interface, such as the
+  `playerInputLock` param. It decides how to present the request and supplies its default values.
+- Gadgets send the player input, and the campaign AI sends replies, to synced code as Lua rules
+  messages. The module that reads a message exports its `MessageType`, which
+  `api_missions_triggers.lua` registers with `gadgetHandler:RegisterLuaMsg`.
 - Interface timers measure real time in seconds, never game frames, because a player reads at the
   same speed at every game speed.
 - The camera is unsynced too. `camera_areas.lua` publishes the shapes of the areas
@@ -126,40 +131,44 @@ return {
 - Every condition type sets `kind` to `ConditionKinds.Event` or `ConditionKinds.Metric`. An event
   condition's handler calls `context.ActivateTrigger`, and a metric condition's handler calls
   `context.EvaluateMetric` with the current value.
+- A callin is what the engine, a gadget, or a Mission API module raises, such as `UnitDestroyed`. To
+  dispatch a callin is to give it to the handler of every condition that listens for it.
 - A handler listens to callins that `api_missions_triggers.lua` already dispatches. A new callin
-  needs a gadget callin and a `dispatchConditionCallin` line in that file. The gadget removes some
+  needs a gadget callin and a `dispatchCallin` line in that file. The gadget removes some
   expensive callins unless a loaded condition type needs them. When a new condition type handles
   one of those callins, add the type to the matching check in the gadget's
   `Initialize()`.
-- The dispatcher calls a handler for every condition of its type, without filtering. The handler
+- Dispatch runs a handler for every condition of its type, without filtering. The handler
   tests the callin against its parameters. An omitted filter matches every unit, so a condition
   with only optional filters declares `requiresOneOf`.
 - A condition about a unit takes `includeUnit` and `excludeUnit` and tests both with
   `context.IsUnitIncluded`. A condition that involves a second unit, such as a transport, gives
-  that unit separate parameters, such as `transportDefName`.
+  that unit separate parameters, such as `transportDefName`. FIXME
 - A condition does not run actions, and reads only its parameters and thresholds, never
-  `condition.trigger`. `context.ActivateTrigger` requests an activation, and the triggers gadget
-  decides at the end of the batch whether the trigger's settings and `count` allow it. A condition
-  that needs the outcome passes an `onTryActivate` callback, which receives whether the activation
-  succeeded, and records an activation only when the activation succeeded. A condition that stops
-  work once its trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
-- Conditions read shared state only through `context`. Extend `conditionContext` instead of reading
-  gadget locals or storing a copy of the state for each condition, and key the state it stores by
-  the condition. A condition that needs shared counters uses `statistics.lua`.
+  `condition.trigger`. `context.ActivateTrigger` defers an activation, and the next round tests
+  whether the trigger's settings and `count` allow it.
+- A condition that needs the outcome passes an `onTryActivate` callback, which receives whether the
+  trigger activated, and runs before the trigger's actions. A condition that stops work once its
+  trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
+- Conditions read the gadget's state only through `context`, and a module's state through the module.
+  Extend `conditionContext` instead of reading gadget locals or storing a copy of the state for each
+  condition, and key the state it stores by the condition. A condition that needs shared counters uses
+  `statistics.lua`.
 - A condition that stores state handles every callin that can change its result. For units, those
   callins include movement, completion, `MetaUnitAdded`, and `MetaUnitRemoved`, which run on death
   and on team changes. Test the condition with `repeating` set to true and to false.
 - Prefer a callin to a poll. When no callin reports the change, poll at a low rate, as
   `seismic_contacts.lua` does, not every frame.
 - `objectives_loader` converts each objective's condition into a raw trigger, so a new condition
-  type works in objectives without more code. These triggers use IDs that start with `__`, so a
-  mission's trigger IDs never start with `__`.
-- A condition whose subject can already hold when its trigger opens, as `CameraShowsArea`'s area can
-  be in view, asks `context.IsTriggerValid(condition)` before it fires.
+  type works in objectives without more code. `cutscenes_loader` does the same for the steps of a
+  cutscene script. These triggers use IDs that start with `__`, so a mission's trigger IDs never
+  start with `__`.
+- A condition that can already be true when its trigger becomes valid, as `CameraShowsArea` is while
+  its area is in view, asks `context.IsTriggerValid(condition)` before it fires.
 
 ## Adding an event
 
-An event is a callin that the Mission API raises itself, such as a squad assembling or a player
+The Mission API raises some events itself, as callins, such as a squad assembling or a player
 clicking an interface element.
 
 - Raise an event for a change that the mission does not cause: a player's input, a campaign AI
@@ -200,7 +209,7 @@ return {
 ```
 
 - Add a parameter to an existing action before you add a new action.
-- The dispatcher passes parameters to `actionFunction` in schema order, including trailing optional
+- The action invoker passes parameters to `actionFunction` in schema order, including trailing optional
   parameters. The schema order is the function's signature, so reordering, inserting, or renaming a
   parameter breaks the function and every mission that uses it.
 - An action receives processed values, such as a team ID for a `TeamName` parameter. Name the
@@ -222,9 +231,9 @@ return {
   type fits.
 - A value with a unit of measure has a dedicated parameter type, because the editor shows a bare
   `Number` without its unit. Positions use `Position`, angles use `CompassAngle` or `Facing`, and
-  times are in seconds.
-- Register a validator in `validation/parameter_validators.lua`; a type without a validator accepts
-  every value. The validator checks a value once, and no later code checks the value again. A
+  times are in seconds. FIXME: Some durations use frames.
+- Register a validator in `validation/parameter_validators.lua`; a type without a validator stops
+  the mission. The validator checks a value once, and no later code checks the value again. A
   validator writes no state.
 - The editor reads parameter types and does not read validation code. Write every rule about a
   parameter's values into the parameter's type.
@@ -241,7 +250,7 @@ return {
 - A validation error stops the mission. Report an error only when the mission cannot run, and
   report a warning otherwise.
 - Code reports every error and warning during loading through `validation/report.lua`. The report
-  distinguishes a fault in the code from a fault in the mission.
+  distinguishes a fault in the code from a fault in the mission. FIXME
 - The `*_schema.lua` files define what a mission declares. The editor reads them, and
   `validation/sections.lua` validates against them. Update the schemas whenever a loader changes.
 - Validate values against the schemas or the game's definitions, never against a list written into
@@ -281,11 +290,11 @@ numbers. Review also expects code to choose between `false` and `nil` on purpose
   and do not put mission terms in the general builders.
 - `require("mission_api.schema_spec_helper")` flattens a definition to
   `{ type = ..., param = "Type!" }`, so one `assert.are.same` covers the whole schema. A condition
-  or action spec asserts its schema this way, which catches a reorder that breaks the positional
-  dispatch.
+  or action spec asserts its schema this way, which catches a reorder of the positional
+  parameters. FIXME: schema and other helpers that compare by name cannot catch reordered params.
 - Test `actionFunction` and `callins.<Name>` directly with a hand-built `trigger` table and a
-  `context` stub (`spec/builders/condition_context_builder.lua`). Never start the gadgets.
-- `conditions_loader_spec.lua` asserts each callin that a condition type listens to.
+  `context` stub (`spec/builders/condition_context_builder.lua`). Never start the gadgets. FIXME
+- `conditions_loader_spec.lua` asserts each callin that a condition type listens to. FIXME
 - A bug fix adds a spec that fails without the fix.
 - Each `it` tests one behavior, its description matches its assertions, and a normal case comes
   before any special case.
@@ -301,7 +310,7 @@ numbers. Review also expects code to choose between `false` and `nil` on purpose
   `test.<testID>` for each test, starting value `""`, and writes `"pass"` or `"fail: <reason>"` to
   it. In a game with the `ci_test_run` modoption, `dbg_mission_test_results.lua` writes the results
   to `testlog/results-<mission>.json`, and the nightly run checks them. A test without a verdict
-  fails, and a Lua error in a batch gives each test without one an error.
+  fails, and a Lua error in a callin or an action gives each test without one an error.
 
 ## Pull requests
 

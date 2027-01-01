@@ -246,21 +246,20 @@ function M.new(ui)
 		glFunc.Color(1, 1, 1, 1)
 	end
 
+	-- whether the resize handle, minimize button and button row are on show
+	local function controlsShown()
+		if config.showButtonsOnHoverOnly then
+			return interactionState.isMouseOverPip
+		end
+		return not (isMinimapMode and config.minimapModeShowButtons == false)
+	end
+
 	-- Helper function to render PIP frame buttons without hover effects
 	local function RenderFrameButtons()
-		-- In minimap mode, don't render buttons at all (no minimize, no resize handle)
-		if isMinimapMode and config.minimapModeShowButtons == false then
-			return
-		end
-
 		local usedButtonSizeLocal = render.usedButtonSize
 		local pipWidth = render.dim.r - render.dim.l
 		local pipHeight = render.dim.t - render.dim.b
-
-		-- Skip all rendering if showButtonsOnHoverOnly is enabled and mouse is not over PIP
-		if config.showButtonsOnHoverOnly and not interactionState.isMouseOverPip then
-			return
-		end
+		local corner = render.elementCorner * (isMinimapMode and 1 or 0.65)
 
 		-- Resize handle (bottom-right corner) - hide in minimap mode if configured
 		if not (isMinimapMode and config.minimapModeHideMoveResize) then
@@ -274,8 +273,8 @@ function M.new(ui)
 			end)
 		end
 
-		-- Minimize button (top-right) - hide in minimap mode
-		if not isMinimapMode then
+		-- Minimize button (top-right) - in minimap mode only if configured
+		if not isMinimapMode or config.minimapModeShowMinimizeButton then
 			glFunc.Color(config.panelBorderColorDark)
 			glFunc.Texture(false)
 			render.RectRound(
@@ -283,7 +282,7 @@ function M.new(ui)
 				pipHeight - usedButtonSizeLocal - render.elementPadding,
 				pipWidth,
 				pipHeight,
-				render.elementCorner * 0.65,
+				corner,
 				0,
 				0,
 				0,
@@ -306,10 +305,12 @@ function M.new(ui)
 			glFunc.Texture(false)
 		end
 
-		-- Bottom-left buttons
-		local visibleButtons = ui.ComputeVisibleButtons(pools.visibleButtons)
-
+		-- Bottom-left buttons; inside another widget's frame the frame draws them (WG.minimap.getFrameButtons)
+		local visibleButtons = pools.visibleButtons
 		local buttonCount = #visibleButtons
+		if buttonCount == 0 or miscState.externalFrame.active then
+			return
+		end
 		glFunc.Color(config.panelBorderColorDark)
 		glFunc.Texture(false)
 		render.RectRound(
@@ -317,7 +318,7 @@ function M.new(ui)
 			0,
 			(buttonCount * usedButtonSizeLocal) + math.floor(render.elementPadding * 0.75),
 			usedButtonSizeLocal + math.floor(render.elementPadding * 0.75),
-			render.elementCorner * 0.65,
+			corner,
 			0,
 			1,
 			0,
@@ -351,6 +352,79 @@ function M.new(ui)
 			bx = bx + usedButtonSizeLocal
 		end
 		glFunc.Texture(false)
+	end
+
+	-- what frameButtonsTex shows
+	local drawnControls = { stale = true, count = 0, buttons = {}, active = {} }
+
+	local function controlsChanged()
+		local drawn, dim, visibleButtons = drawnControls, render.dim, pools.visibleButtons
+		local count = #visibleButtons
+		-- the minimize arrow turns with the window's position
+		local changed = drawn.stale
+			or drawn.count ~= count
+			or drawn.l ~= dim.l
+			or drawn.b ~= dim.b
+			or drawn.r ~= dim.r
+			or drawn.t ~= dim.t
+			or drawn.framed ~= miscState.externalFrame.active
+		for i = 1, count do
+			local btn = visibleButtons[i]
+			local active = ui.IsButtonActive(btn)
+			if drawn.buttons[i] ~= btn or drawn.active[i] ~= active then
+				drawn.buttons[i], drawn.active[i] = btn, active
+				changed = true
+			end
+		end
+		if changed then
+			drawn.stale, drawn.count, drawn.framed = false, count, miscState.externalFrame.active
+			drawn.l, drawn.b, drawn.r, drawn.t = dim.l, dim.b, dim.r, dim.t
+		end
+		return changed
+	end
+
+	-- The controls come from a texture, redrawn when something in them changes
+	local function drawControlsBase()
+		if not controlsShown() then
+			return
+		end
+		local pipWidth, pipHeight = render.dim.r - render.dim.l, render.dim.t - render.dim.b
+		if pipWidth < 1 or pipHeight < 1 then
+			return
+		end
+		tracy.ZoneBeginN("W:PIP:UI:FrameButtonsTex")
+		local changed = controlsChanged()
+		if not pipR2T.frameButtonsTex then
+			pipR2T.frameButtonsTex = gl.CreateTexture(math.floor(pipWidth), math.floor(pipHeight), {
+				target = GL.TEXTURE_2D,
+				format = GL.RGBA8,
+				fbo = true,
+			})
+			changed = true
+		end
+		if pipR2T.frameButtonsTex then
+			if changed then
+				gl.R2tHelper.RenderToTexture(pipR2T.frameButtonsTex, function()
+					glFunc.Translate(-1, -1, 0)
+					glFunc.Scale(2 / pipWidth, 2 / pipHeight, 0)
+					RenderFrameButtons()
+				end, true)
+			end
+			gl.R2tHelper.BlendTexRect(
+				pipR2T.frameButtonsTex,
+				render.dim.l,
+				render.dim.b,
+				render.dim.r,
+				render.dim.t,
+				true
+			)
+		else
+			glFunc.PushMatrix()
+			glFunc.Translate(render.dim.l, render.dim.b, 0)
+			RenderFrameButtons()
+			glFunc.PopMatrix()
+		end
+		tracy.ZoneEnd()
 	end
 
 	-- Helper function to draw tracked player name (uses cached display list)
@@ -707,21 +781,7 @@ function M.new(ui)
 				end, true)
 			end
 
-			if not pipR2T.frameButtonsTex then
-				pipR2T.frameButtonsTex = gl.CreateTexture(math.floor(pipWidth), math.floor(pipHeight), {
-					target = GL.TEXTURE_2D,
-					format = GL.RGBA8,
-					fbo = true,
-				})
-			end
-			if pipR2T.frameButtonsTex then
-				gl.R2tHelper.RenderToTexture(pipR2T.frameButtonsTex, function()
-					glFunc.Translate(-1, -1, 0)
-					glFunc.Scale(2 / pipWidth, 2 / pipHeight, 0)
-					RenderFrameButtons()
-				end, true)
-			end
-
+			drawnControls.stale = true
 			pipR2T.frameNeedsUpdate = false
 			tracy.ZoneEnd()
 		end
@@ -868,50 +928,6 @@ function M.new(ui)
 
 		-- inside another widget's frame the frame draws them (WG.minimap.getFrameButtons)
 		if #visibleButtons > 0 and not miscState.externalFrame.active then
-			-- Draw base buttons when showing on hover
-			if config.showButtonsOnHoverOnly and interactionState.isMouseOverPip then
-				tracy.ZoneBeginN("W:PIP:UI:DrawButtonBase")
-				glFunc.Color(config.panelBorderColorDark)
-				glFunc.Texture(false)
-				render.RectRound(
-					render.dim.l,
-					render.dim.b,
-					render.dim.l + (#visibleButtons * render.usedButtonSize) + math.floor(render.elementPadding * 0.75),
-					render.dim.b + render.usedButtonSize + math.floor(render.elementPadding * 0.75),
-					render.elementCorner,
-					0,
-					1,
-					0,
-					0
-				)
-				local bx = render.dim.l
-				for i = 1, #visibleButtons do
-					if ui.IsButtonActive(visibleButtons[i]) then
-						glFunc.Color(config.panelBorderColorLight)
-						glFunc.Texture(false)
-						render.RectRound(
-							bx,
-							render.dim.b,
-							bx + render.usedButtonSize,
-							render.dim.b + render.usedButtonSize,
-							render.elementCorner * 0.4,
-							1,
-							1,
-							1,
-							1
-						)
-						glFunc.Color(config.panelBorderColorDark)
-					else
-						glFunc.Color(config.panelBorderColorLight)
-					end
-					glFunc.Texture(ui.ButtonTexture(visibleButtons[i]))
-					glFunc.TexRect(bx, render.dim.b, bx + render.usedButtonSize, render.dim.b + render.usedButtonSize)
-					bx = bx + render.usedButtonSize
-				end
-				glFunc.Texture(false)
-				tracy.ZoneEnd()
-			end
-
 			-- Button hover interactions (always check for hover, not just when showing on hover)
 			tracy.ZoneBeginN("W:PIP:UI:HoverButtons")
 			local bx = render.dim.l
@@ -1160,32 +1176,9 @@ function M.new(ui)
 	end
 
 	function view.DrawControls(mx, my, mbl)
-		-- Blit frame buttons
-		if pipR2T.frameButtonsTex then
-			tracy.ZoneBeginN("W:PIP:UI:FrameButtonsTex")
-			gl.R2tHelper.BlendTexRect(
-				pipR2T.frameButtonsTex,
-				render.dim.l,
-				render.dim.b,
-				render.dim.r,
-				render.dim.t,
-				true
-			)
-			tracy.ZoneEnd()
-		end
+		drawControlsBase()
 
-		-- Draw resize handle when showing on hover (hide in minimap mode if configured)
 		tracy.ZoneBeginN("W:PIP:UI:ResizeHover")
-		if
-			config.showButtonsOnHoverOnly
-			and interactionState.isMouseOverPip
-			and not (isMinimapMode and config.minimapModeHideMoveResize)
-		then
-			glFunc.Color(config.panelBorderColorDark)
-			glFunc.LineWidth(1.0)
-			glFunc.BeginEnd(glConst.TRIANGLES, ResizeHandleVertices)
-		end
-
 		-- Draw dynamic hover overlays
 		-- Resize handle hover (skip in minimap mode if configured)
 		local hover = false
@@ -1217,42 +1210,6 @@ function M.new(ui)
 		tracy.ZoneBeginN("W:PIP:UI:MinimizeHover")
 		hover = false
 		if not isMinimapMode or config.minimapModeShowMinimizeButton then -- In minimap mode, only show if configured
-			if config.showButtonsOnHoverOnly and interactionState.isMouseOverPip then
-				-- Draw minimize button base when showing on hover
-				glFunc.Color(config.panelBorderColorDark)
-				glFunc.Texture(false)
-				render.RectRound(
-					render.dim.r - render.usedButtonSize - render.elementPadding,
-					render.dim.t - render.usedButtonSize - render.elementPadding,
-					render.dim.r,
-					render.dim.t,
-					render.elementCorner,
-					0,
-					0,
-					0,
-					1
-				)
-				glFunc.Color(config.panelBorderColorLight)
-				glFunc.Texture("LuaUI/Images/pip/PipShrink.png")
-
-				-- Rotate icon opposite to maximize direction (points toward shrink position)
-				local rotation = ui.MaximizeIconRotation()
-				local centerX = render.dim.r - render.usedButtonSize * 0.5
-				local centerY = render.dim.t - render.usedButtonSize * 0.5
-				glFunc.PushMatrix()
-				glFunc.Translate(centerX, centerY, 0)
-				glFunc.Rotate(rotation, 0, 0, 1)
-				glFunc.Translate(-centerX, -centerY, 0)
-
-				glFunc.TexRect(
-					render.dim.r - render.usedButtonSize,
-					render.dim.t - render.usedButtonSize,
-					render.dim.r,
-					render.dim.t
-				)
-				glFunc.PopMatrix()
-				glFunc.Texture(false)
-			end
 			if
 				mx >= render.dim.r - render.usedButtonSize - render.elementPadding
 				and mx <= render.dim.r - render.elementPadding

@@ -1,8 +1,8 @@
 ---
 --- The Mission API is the system under test, with the campaign AI gadget it talks to the AI through. campaign-ai
 --- and the engine's network are fakes at its boundary: the fake AI reads each message as campaign-ai's squad manager
---- does, assembling a squad and signaling back while it reads, and the fake network delivers a signal to RecvLuaMsg
---- only between frames, no earlier than the frame after the one it was sent in.
+--- does, assembling a squad and signaling back while it reads, and the fake network delivers a signal's payload to
+--- its receiver only between frames, no earlier than the frame after the one it was sent in.
 ---
 
 local MissionSpecEnv = require("mission_api.spec_helper")
@@ -18,6 +18,7 @@ local unitTeams ---@type table<integer, integer>
 local fakeAI ---@type table
 local network ---@type table
 local syncActions ---@type table<string, function>
+local luaMsgReceivers ---@type table<string, fun(payload: string, playerID: integer)>
 local logged ---@type string[]
 
 local triggersGadget, syncedHalf, unsyncedHalf ---@type Gadget, Gadget, Gadget
@@ -85,7 +86,8 @@ local function runFrame()
 	network.inFlight = {}
 	for _, packet in ipairs(arriving) do
 		if packet.deliveryFrame <= network.frame then
-			triggersGadget:RecvLuaMsg(packet.message, AI_HOST_PLAYER_ID)
+			local messageType, payload = packet.message:match("^(%a+):(.*)$")
+			luaMsgReceivers[messageType](payload, AI_HOST_PLAYER_ID)
 		else
 			network.inFlight[#network.inFlight + 1] = packet
 		end
@@ -159,7 +161,7 @@ local function loadMission()
 	unitTeams = { [201] = AI_TEAM_ID, [202] = AI_TEAM_ID, [203] = OTHER_TEAM_ID }
 	fakeAI = { refusedUnitIDs = {}, sentUnitIDs = {}, squads = {}, received = {} }
 	network = { frame = 0, delayFrames = 0, inFlight = {} } -- the server makes frame 0 as the game starts
-	syncActions, logged = {}, {}
+	syncActions, luaMsgReceivers, logged = {}, {}, {}
 	activated, actions = {}, {}
 
 	local env = MissionSpecEnv.new({
@@ -172,9 +174,12 @@ local function loadMission()
 			RemoveGadget = function() end,
 			RemoveCallIn = function() end,
 			UpdateCallIn = function() end,
+			RegisterLuaMsg = function(_, messageType, onMessage)
+				luaMsgReceivers[messageType] = onMessage
+			end,
 		},
 		includes = {
-			["luarules/mission_api/actions_dispatcher.lua"] = {
+			["luarules/mission_api/action_invoker.lua"] = {
 				Invoke = function(actionID)
 					actions[actionID]()
 				end,
@@ -196,14 +201,14 @@ local function loadMission()
 
 	local modules = MissionSpecEnv.registerModules(env)
 	modules.AreaTracking = { TrackUnitsInArea = function() end }
-	modules.Stages = { GetCurrentStageID = function() end }
+	modules.Stages = { GetCurrentStageID = function() end, StageChanged = function() end }
 	modules.Tracking = {
 		IsUnitNameUntracked = function(unitName)
 			return next(GG["MissionAPI"].trackedUnitIDs[unitName] or {}) == nil
 		end,
 	}
 	modules.Camera = MissionSpecEnv.include(env, "luarules/mission_api/camera.lua")
-	modules.Cutscenes = { CutsceneChanged = function() end }
+	modules.Cutscenes = { CutsceneChanged = function() end, CutsceneTicked = function() end }
 	modules.CameraAreas = MissionSpecEnv.include(env, "luarules/mission_api/camera_areas.lua")
 	squads = MissionSpecEnv.include(env, "luarules/mission_api/squads.lua")
 	modules.Squads = squads
@@ -262,7 +267,7 @@ local function startGame(triggersFirst)
 	end
 end
 
----Runs a step as the action of a trigger, which is the batch every mission action runs in.
+---Runs a step as the action of a trigger, so it runs in a round as every mission action does.
 local function runMissionAction(step)
 	actions.mission = step
 	GG["MissionAPI"].ActivateTrigger("mission")

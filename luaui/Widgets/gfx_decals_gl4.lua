@@ -147,7 +147,6 @@ local hasBadCulling = false -- AMD+Linux combo
 --------------------------- Localization for faster access -------------------
 
 local spGetGroundHeight = Spring.GetGroundHeight
-local abs = math.abs
 
 local glTexture = gl.Texture
 local glCulling = gl.Culling
@@ -411,7 +410,6 @@ local function initAreas()
 				x = x,
 				y = gh,
 				z = z,
-				smoothness = 0,
 			}
 		end
 	end
@@ -473,45 +471,13 @@ local function RemoveDecalFromArea(instanceID)
 	end
 end
 
-local updatePositionX = 0
-local updatePositionZ = 0
-function widget:Update() -- this is pointlessly expensive!
-	if autoupdate then
+if autoupdate then
+	function widget:Update()
 		if decalUseGeometryShader then
 			decalShader = LuaShader.CheckShaderUpdates(shaderSourceCache) or decalShader
 		end
 		decalLargeShader = LuaShader.CheckShaderUpdates(shaderLargeSourceCache) or decalLargeShader
 	end
-
-	if true then
-		return
-	end
-	-- run over the map, one area per frame, and calc its smoothness
-	updatePositionX = updatePositionX + areaResolution
-	if updatePositionX >= Game.mapSizeX then
-		updatePositionX = 0
-		updatePositionZ = updatePositionZ + areaResolution
-		if updatePositionZ >= Game.mapSizeZ then
-			updatePositionZ = 0
-		end
-	end
-	if updatePositionX == nil or updatePositionZ == nil then
-		spEcho("updatePositionX == nil or updatePositionZ == nil")
-		return
-	end
-	local hash = hashPos(updatePositionX, updatePositionZ)
-	--spEcho("Updating smoothness at",updatePositionX, updatePositionZ)
-	local step = areaResolution / 16
-	local totalsmoothness = 0
-	local prevHeight = spGetGroundHeight(updatePositionX, updatePositionZ)
-	for x = updatePositionX, updatePositionX + areaResolution, step do
-		for z = updatePositionZ, updatePositionZ + areaResolution, step do
-			local h = spGetGroundHeight(x, z)
-			totalsmoothness = totalsmoothness + abs(h - prevHeight)
-			prevHeight = h
-		end
-	end
-	areaDecals[hash].smoothness = totalsmoothness
 end
 
 -----------------------------------------------------------------------------------------------
@@ -650,6 +616,7 @@ local firstRun = true
 
 local function DrawDecals()
 	if firstRun then
+		firstRun = false
 		glTexture(0, "luaui/images/decals_gl4/decalsgl4_atlas_diffuse.dds")
 		glTexture(0, false)
 		glTexture(0, "luaui/images/decals_gl4/decalsgl4_atlas_normal.dds")
@@ -873,13 +840,7 @@ local buildingExplosionPositionVariation = {
 	--mediumBuildingExplosionGenericSelfd = 1, --coradvsol
 }
 
-local isWaterVoid = false
-do
-	local success, mapinfo = pcall(VFS.Include, "mapinfo.lua")
-	if success and mapinfo then
-		isWaterVoid = mapinfo.voidwater
-	end
-end
+local isWaterVoid = BAR.Lava.isVoidWater
 
 local globalDamageMult = Spring.GetModOptions().multiplier_weapondamage or 1
 local damageCoefficient = (1 / globalDamageMult + 0.25 * globalDamageMult - 0.25) -- for sane values with high modifiers
@@ -1934,6 +1895,83 @@ local UnitScriptDecalsNames = {
 		},
 	},
 
+	cormandot4 = { -- cormando at 1.5 times the size
+		[1] = { --lfoot
+			texture = footprintsPath .. "f_cormando_a.png",
+			offsetx = 0, --offset from what the UnitScriptDecal returns
+			offsetz = 0, --
+			offsetrot = 0.15, -- in radians
+			width = 29,
+			height = 29,
+			heatstart = 0,
+			heatdecay = 0,
+			alphastart = 0.7,
+			alphadecay = 0.0022,
+			maxalpha = 1.0,
+			bwfactor = 0.1,
+			glowsustain = 0.0,
+			glowadd = 0.0,
+			fadeintime = 5,
+		},
+		[2] = { --rfoot
+			texture = footprintsPath .. "f_cormando_a.png",
+			offsetx = 0, --offset from what the UnitScriptDecal returns
+			offsetz = 0, --
+			offsetrot = -0.15, -- in radians
+			width = 29,
+			height = 29,
+			heatstart = 0,
+			heatdecay = 0,
+			alphastart = 0.7,
+			alphadecay = 0.0022,
+			maxalpha = 1.0,
+			bwfactor = 0.1,
+			glowsustain = 0.0,
+			glowadd = 0.0,
+			fadeintime = 5,
+		},
+	},
+
+	-- the legion mechs have no footprint texture of their own yet
+	legeheatraymech = {
+		[1] = { -- both feet
+			texture = footprintsPath .. "f_corjugg_a.png",
+			offsetx = 0, --offset from what the UnitScriptDecal returns
+			offsetz = -3, --
+			offsetrot = 0.0, -- in radians
+			width = 76,
+			height = 38,
+			heatstart = 0,
+			heatdecay = 0,
+			alphastart = 0.8,
+			alphadecay = 0.0003,
+			maxalpha = 1.0,
+			bwfactor = 0.1,
+			glowsustain = 0.0,
+			glowadd = 0.0,
+			fadeintime = 5,
+		},
+	},
+	legeheatraymech_old = {
+		[1] = { -- both feet
+			texture = footprintsPath .. "f_corjugg_a.png",
+			offsetx = 0, --offset from what the UnitScriptDecal returns
+			offsetz = -10, --
+			offsetrot = 0.0, -- in radians
+			width = 76,
+			height = 38,
+			heatstart = 0,
+			heatdecay = 0,
+			alphastart = 0.8,
+			alphadecay = 0.0003,
+			maxalpha = 1.0,
+			bwfactor = 0.1,
+			glowsustain = 0.0,
+			glowadd = 0.0,
+			fadeintime = 5,
+		},
+	},
+
 	raptor_land_swarmer_basic_t1_v1 = {
 		[1] = { -- LFOOT
 			texture = footprintsPath .. "f_raptor_a.tga",
@@ -1972,11 +2010,13 @@ local UnitScriptDecalsNames = {
 		},
 	},
 }
--- convert unitname -> unitDefID
+-- convert unitname -> unitDefID, the scavenger variant runs the same unit script
 local UnitScriptDecals = {}
 for unitName, decals in pairs(UnitScriptDecalsNames) do
-	if UnitDefNames[unitName] then
-		UnitScriptDecals[UnitDefNames[unitName].id] = decals
+	for _, name in ipairs({ unitName, unitName .. "_scav" }) do
+		if UnitDefNames[name] then
+			UnitScriptDecals[UnitDefNames[name].id] = decals
+		end
 	end
 end
 UnitScriptDecalsNames = nil
@@ -2069,8 +2109,7 @@ end
 local pendingRestore = nil -- Holds saved decal data between SetConfigData and Initialize
 local gameOver = false
 
-local savedDecalsFormatVersion = 2
-local savedDecalFieldCount = 13
+local savedDecalFieldCount = 15
 
 local function PackSavedDecals(savedDecals)
 	if not savedDecals or #savedDecals == 0 then
@@ -2082,7 +2121,7 @@ local function PackSavedDecals(savedDecals)
 		local entry = savedDecals[i]
 		if entry and #entry == savedDecalFieldCount then
 			packed[#packed + 1] = stringFormat(
-				"%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.6g,%d,%d,%d",
+				"%d,%d,%.2f,%.2f,%.5f,%.5f,%.5f,%.5f,%.2f,%.6g,%d,%d,%d,%.2f,%d",
 				entry[1],
 				entry[2],
 				entry[3],
@@ -2095,7 +2134,9 @@ local function PackSavedDecals(savedDecals)
 				entry[10],
 				entry[11],
 				entry[12],
-				entry[13]
+				entry[13],
+				entry[14],
+				entry[15]
 			)
 		end
 	end
@@ -2207,74 +2248,64 @@ function widget:Initialize()
 			local restoredCount = 0
 			local frameOffset = curFrame - (pendingRestore.saveFrame or 0)
 			for _, entry in ipairs(pendingRestore.decals) do
-				local step = #entry
-				-- Support compact 13-field format and legacy 20-field format
-				local vboEntry
-				if step == 13 then
-					-- Compact: reconstruct full 20-float VBO entry
-					local posx, posz = entry[11], entry[12]
-					local posy = Spring.GetGroundHeight(posx, posz) or 0
-					vboEntry = {
-						entry[1],
-						entry[2],
-						entry[3],
-						entry[4], -- length, width, rotation, maxalpha
-						entry[5],
-						entry[6],
-						entry[7],
-						entry[8], -- UV p,q,s,t
-						entry[9],
-						entry[10],
-						0,
-						0, -- alphastart, alphadecay, heatstart=0, heatdecay=0
-						posx,
-						posy,
-						posz,
-						entry[13], -- posx, posy, posz, spawnframe
-						0.5,
-						0,
-						0,
-						0, -- bwfactor=0.5, glowsustain=0, glowadd=0, fadeintime=0
-					}
-				elseif step == 20 then
-					vboEntry = entry
-				end
-				if vboEntry then
-					-- Adjust spawnframe by the elapsed time between save and restore
-					vboEntry[16] = vboEntry[16] + frameOffset
+				-- Reconstruct the full 20-float VBO entry
+				local posx, posz = entry[11], entry[12]
+				local posy = Spring.GetGroundHeight(posx, posz) or 0
+				local vboEntry = {
+					entry[1],
+					entry[2],
+					entry[3],
+					entry[4], -- length, width, rotation, maxalpha
+					entry[5],
+					entry[6],
+					entry[7],
+					entry[8], -- UV p,q,s,t
+					entry[9],
+					entry[10],
+					0,
+					0, -- alphastart, alphadecay, heatstart=0, heatdecay=0
+					posx,
+					posy,
+					posz,
+					entry[13] + frameOffset, -- posx, posy, posz, spawnframe moved by the time between save and restore
+					entry[14],
+					0,
+					0,
+					0, -- bwfactor, glowsustain=0, glowadd=0, fadeintime=0
+				}
 
-					local alphastart = vboEntry[9]
-					local alphadecay = vboEntry[10]
-					if alphadecay > 0 then
-						local age = curFrame - vboEntry[16]
-						local alpha = alphastart - alphadecay * age
-						if alpha > 0 then
-							local lifetime = mathFloor(alphastart / alphadecay)
-							decalIndex = decalIndex + 1
+				local alphastart = vboEntry[9]
+				local alphadecay = vboEntry[10]
+				if alphadecay > 0 then
+					local age = curFrame - vboEntry[16]
+					local alpha = alphastart - alphadecay * age
+					if alpha > 0 then
+						local lifetime = mathFloor(alphastart / alphadecay)
+						decalIndex = decalIndex + 1
 
-							local length_v = vboEntry[1]
-							local width_v = vboEntry[2]
-							local targetVBO = decalVBO
-							if mathMin(width_v, length_v) > extralargesizeThreshold then
-								targetVBO = decalExtraLargeVBO
-							elseif mathMin(width_v, length_v) > largesizethreshold then
-								targetVBO = decalLargeVBO
-							end
-
-							pushElementInstance(targetVBO, vboEntry, decalIndex, true, true)
-
-							local deathtime = vboEntry[16] + lifetime
-							if decalRemoveQueue[deathtime] == nil then
-								decalRemoveQueue[deathtime] = { decalIndex }
-							else
-								decalRemoveQueue[deathtime][#decalRemoveQueue[deathtime] + 1] = decalIndex
-							end
-
-							local posx = vboEntry[13]
-							local posz = vboEntry[15]
-							AddDecalToArea(decalIndex, posx, posz, width_v, length_v)
-							restoredCount = restoredCount + 1
+						local length_v = vboEntry[1]
+						local width_v = vboEntry[2]
+						local targetVBO = decalVBO
+						if mathMin(width_v, length_v) > extralargesizeThreshold then
+							targetVBO = decalExtraLargeVBO
+						elseif mathMin(width_v, length_v) > largesizethreshold then
+							targetVBO = decalLargeVBO
 						end
+
+						pushElementInstance(targetVBO, vboEntry, decalIndex, true, true)
+
+						local deathtime = vboEntry[16] + lifetime
+						if decalRemoveQueue[deathtime] == nil then
+							decalRemoveQueue[deathtime] = { decalIndex }
+						else
+							decalRemoveQueue[deathtime][#decalRemoveQueue[deathtime] + 1] = decalIndex
+						end
+
+						AddDecalToArea(decalIndex, posx, posz, width_v, length_v)
+						if entry[15] == 1 then
+							footprintDecalSet[decalIndex] = true
+						end
+						restoredCount = restoredCount + 1
 					end
 				end
 			end
@@ -2384,24 +2415,27 @@ function widget:GetConfigData(_) -- Called by RemoveWidget
 					local length = data[offset + 1]
 					local width = data[offset + 2]
 					local size = math.max(length, width)
-					-- Compact format: 13 fields instead of 20
-					-- Drops: posy (recalculated), heatstart, heatdecay, bwfactor, glowsustain, glowadd, fadeintime
+					-- Compact format: 15 fields instead of 20
+					-- Drops: posy (recalculated), heatstart, heatdecay, glowsustain, glowadd, fadeintime
+					local isFootprint = footprintDecalSet[instanceID]
 					local entry = {
 						floor(length), -- [1] length
 						floor(width), -- [2] width
 						floor(data[offset + 3] * 100) / 100, -- [3] rotation
 						floor(data[offset + 4] * 100) / 100, -- [4] maxalpha
-						round(data[offset + 5], 2), -- [5] UV p
-						round(data[offset + 6], 2), -- [6] UV q
-						round(data[offset + 7], 2), -- [7] UV s
-						round(data[offset + 8], 2), -- [8] UV t
+						round(data[offset + 5], 5), -- [5] UV p, a pixel of the atlas is 0.00024
+						round(data[offset + 6], 5), -- [6] UV q
+						round(data[offset + 7], 5), -- [7] UV s
+						round(data[offset + 8], 5), -- [8] UV t
 						round(data[offset + 9], 2), -- [9] alphastart
 						data[offset + 10], -- [10] alphadecay
 						floor(data[offset + 13]), -- [11] posx (int)
 						floor(data[offset + 15]), -- [12] posz (int)
 						spawnframe, -- [13] spawnframe
+						round(data[offset + 17], 2), -- [14] bwfactor
+						isFootprint and 1 or 0, -- [15] footprint flag
 					}
-					if footprintDecalSet[instanceID] then
+					if isFootprint then
 						footprints[#footprints + 1] = { size = size, data = entry }
 					else
 						scars[#scars + 1] = { size = size, data = entry }
@@ -2441,8 +2475,8 @@ function widget:GetConfigData(_) -- Called by RemoveWidget
 	local savedTable = {
 		lifeTimeMult = lifeTimeMult,
 		savedDecalsPacked = PackSavedDecals(savedDecals),
-		savedDecalsFormat = savedDecalsFormatVersion,
 		saveFrame = frame,
+		gameID = Game.gameID or Spring.GetGameRulesParam("GameID"),
 	}
 	return savedTable
 end
@@ -2452,15 +2486,12 @@ function widget:SetConfigData(data) -- Called on load (and config change), just 
 		lifeTimeMult = data.lifeTimeMult
 	end
 
-	local savedDecals = nil
-	if data.savedDecalsPacked then
-		savedDecals = UnpackSavedDecals(data.savedDecalsPacked)
-	end
-	if (not savedDecals or #savedDecals == 0) and data.savedDecals and #data.savedDecals > 0 then
-		-- Backward compatibility with older plain-table saves.
-		savedDecals = data.savedDecals
+	-- the decals of an earlier game stay out, that may even have been another map
+	if not data.gameID or data.gameID ~= (Game.gameID or Spring.GetGameRulesParam("GameID")) then
+		return
 	end
 
+	local savedDecals = UnpackSavedDecals(data.savedDecalsPacked)
 	if savedDecals and #savedDecals > 0 then
 		pendingRestore = {
 			decals = savedDecals,

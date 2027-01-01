@@ -3,8 +3,8 @@
 --- publishes their shapes and keeps who has each in view, api_mission_camera_areas.lua reports each view.
 ---
 
-local PREFIX = "MissionCameraArea:"
-local PATTERN = "^" .. PREFIX .. "(%d+):([01])$"
+local MESSAGE_TYPE = "MissionCameraArea"
+local PAYLOAD_PATTERN = "^(%d+):([01])$"
 local AREAS_PARAM = "missionCameraAreas"
 
 local RIM_POINTS = 8
@@ -28,14 +28,14 @@ local publishedAreas ---@type string?
 ---@param inView boolean
 ---@return string message the Lua rules message that carries the change
 local function message(areaIndex, inView)
-	return PREFIX .. areaIndex .. ":" .. (inView and "1" or "0")
+	return MESSAGE_TYPE .. ":" .. areaIndex .. ":" .. (inView and "1" or "0")
 end
 
----@param luaRulesMessage string
----@return integer? areaIndex nil for a message that carries no camera area
+---@param payload string
+---@return integer? areaIndex nil for a payload that carries no camera area
 ---@return boolean? inView
-local function read(luaRulesMessage)
-	local areaIndex, inView = luaRulesMessage:match(PATTERN)
+local function read(payload)
+	local areaIndex, inView = payload:match(PAYLOAD_PATTERN)
 	if areaIndex then
 		return tonumber(areaIndex), inView == "1"
 	end
@@ -63,7 +63,7 @@ local function isPlaying(playerID)
 	return active and not spectator
 end
 
--- An area is in view from the frame one player's camera holds it until no player's does.
+-- An area stays in view until no player's camera shows it.
 local function setInView(view, playerID, inView)
 	local players = view.players
 	if inView then
@@ -105,20 +105,15 @@ local function setViewFired(condition)
 	firedFor[condition] = viewOfCondition[condition].since
 end
 
----Takes a player's camera report; false for a message that is not one.
----@param luaRulesMessage string
+---Takes a player's camera report.
+---@param payload string
 ---@param playerID integer
----@return boolean
-local function receive(luaRulesMessage, playerID)
-	local areaIndex, inView = read(luaRulesMessage)
-	if not areaIndex then
-		return false
-	end
-	local view = views[areaIndex]
+local function receive(payload, playerID)
+	local areaIndex, inView = read(payload)
+	local view = areaIndex and views[areaIndex]
 	if view and isPlaying(playerID) then
 		setInView(view, playerID, inView)
 	end
-	return true
 end
 
 -- Named areas change shape, and players leave or start spectating without a report: both are
@@ -151,6 +146,7 @@ return {
 	AreasParam = AREAS_PARAM,
 	UpdateIntervalFrames = math.floor(0.5 * Game.gameSpeed),
 
+	MessageType = MESSAGE_TYPE,
 	Message = message,
 	GetAreaPoints = getAreaPoints,
 

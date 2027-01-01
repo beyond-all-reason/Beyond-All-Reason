@@ -201,7 +201,7 @@ local healthbartexture = "LuaUI/Images/healtbars_exo4.tga"
 -- bit 2: use percentage style display
 -- bit 3: use timeleft style display    (2 and 3 mutually exclusive!)
 -- bit 4: use integernumber style display (stockpile)
--- bit 5: get progress from nowtime-uniform2 / (uniform3 - uniform2)
+-- bit 5: get progress from nowtime-uniform1 / (uniform3 - uniform1)
 -- bit 6: flash bar at 1hz
 local bitUseOverlay = 1
 local bitShowGlyph = 2
@@ -215,9 +215,9 @@ local bitAmmo = 256
 
 -- unit uniform index map:
 -- 0: building
--- 1: NONE ,
--- 2: shield/reloadstart/stockpile
--- 3: reloadend?
+-- 1: reloadstart
+-- 2: shield/stockpile
+-- 3: reloadend
 -- 4: emp damage /paralyze
 -- 5: capture
 
@@ -286,7 +286,7 @@ local barTypeMap = { -- WHERE SHOULD WE STORE THE FUCKING COLORS?
 		--bartype = 2,
 		bartype = bitShowGlyph + bitUseOverlay + bitGetProgress,
 		hidethreshold = 0.99,
-		uniformindex = 2, -- and 3!
+		uniformindex = 1, -- and 3! (2 is taken by the shield and stockpile bars a unit can have as well)
 		uvoffset = 0.6875, -- the X offset of the icon for this bar
 	},
 	building = {
@@ -848,7 +848,7 @@ local function updateReloadBar(unitID, unitDefID, reason)
 
 	if reloadFrame and reloadTime and gl.SetUnitBufferUniforms then
 		uniformcache[1] = reloadFrame - 30 * reloadTime
-		gl.SetUnitBufferUniforms(unitID, uniformcache, 2)
+		gl.SetUnitBufferUniforms(unitID, uniformcache, 1)
 		uniformcache[1] = reloadFrame
 		gl.SetUnitBufferUniforms(unitID, uniformcache, 3)
 	end

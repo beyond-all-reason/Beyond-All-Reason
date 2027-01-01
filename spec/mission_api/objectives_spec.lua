@@ -569,7 +569,7 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 
-			missionApi.Modules.Batch.Run(Objectives.FailObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.FailObjective, "obj1")
 
 			assert.are.equal("s1", missionApi.calls.activateTrigger[1].stageID)
 			assert.are.equal("s2", missionApi.CurrentStageID)
@@ -599,13 +599,13 @@ describe("mission_api.objectives", function()
 					:WithTrigger("failed", { type = T.Event })
 					:WithCurrentStage("s1")
 			)
-			-- The trigger's actions, as the gadget runs them when the batch ends:
+			-- The trigger's actions, as the gadget runs them in the first round:
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Batch.Defer(Stages.ChangeStage, "s9")
+				missionApi.Modules.Scheduler.Defer(Stages.ChangeStage, "s9")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
-			missionApi.Modules.Batch.Run(Objectives.FailObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.FailObjective, "obj1")
 
 			assert.are.equal("s9", missionApi.CurrentStageID)
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
@@ -679,7 +679,7 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 
-			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s1", missionApi.calls.activateTrigger[1].stageID)
 			assert.are.equal("s2", missionApi.CurrentStageID)
@@ -710,13 +710,13 @@ describe("mission_api.objectives", function()
 					:WithTrigger("done", { type = T.Event })
 					:WithCurrentStage("s1")
 			)
-			-- The trigger's actions, as the gadget runs them when the batch ends:
+			-- The trigger's actions, as the gadget runs them in the first round:
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Batch.Defer(Stages.ChangeStage, "s9")
+				missionApi.Modules.Scheduler.Defer(Stages.ChangeStage, "s9")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
-			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s9", missionApi.CurrentStageID)
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
@@ -732,11 +732,11 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Batch.Defer(Stages.ChangeStage, "s1")
+				missionApi.Modules.Scheduler.Defer(Stages.ChangeStage, "s1")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
-			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s1", missionApi.CurrentStageID)
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
@@ -755,11 +755,11 @@ describe("mission_api.objectives", function()
 			)
 			-- obj1's trigger completes obj2, whose gate comes after obj1's:
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Batch.Defer(Objectives.CompleteObjective, "obj2")
+				missionApi.Modules.Scheduler.Defer(Objectives.CompleteObjective, "obj2")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
-			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
+			missionApi.Modules.Scheduler.HandleEvent(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s2", missionApi.CurrentStageID)
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())

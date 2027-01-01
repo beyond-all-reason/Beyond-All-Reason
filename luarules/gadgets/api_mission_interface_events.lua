@@ -19,7 +19,7 @@ local Interface = VFS.Include("luarules/mission_api/interface.lua")
 
 local isKindAwaited ---@type table<string, true>
 
--- Sent as a Lua rules message, the event reaches RecvLuaMsg on every client on the same frame.
+-- Sent as a Lua rules message, the event reaches synced code on every client on the same frame.
 function gadget:InterfaceEvent(kind, id)
 	if isKindAwaited[kind] and not Spring.GetSpectatingState() then
 		Spring.SendLuaRulesMsg(Interface.WriteEvent(kind, id))

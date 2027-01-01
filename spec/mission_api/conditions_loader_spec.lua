@@ -174,6 +174,11 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.CountdownTick[T.CountdownReached])
 			assert.is_nil(C.GameFrame[T.CountdownFinished])
 
+			-- Cutscenes drive the cutscene triggers:
+			assert.is_function(C.CutsceneChanged[T.CutsceneStarted])
+			assert.is_function(C.CutsceneChanged[T.CutsceneEnded])
+			assert.is_function(C.CutsceneTick[T.CutsceneReached])
+
 			-- Campaign AI triggers:
 			assert.is_function(C.BasePlanFinished[T.BasePlanFinished])
 			assert.is_function(C.SquadAssembled[T.SquadAssembled])
@@ -301,6 +306,19 @@ describe("mission_api.conditions_loader", function()
 			assert.are.same({ "Hard" }, settings.difficulties)
 			assert.is_true(settings.coop)
 			assert.are.same({ "stage1" }, settings.stages)
+		end)
+
+		it("makes a set of a trigger's stages, and no set for a trigger without stages", function()
+			local triggers = conditionsLoader.ProcessRawTriggers({
+				twoStages = { type = "Alpha", settings = { stages = { "stage1", "stage2" } } },
+				noStages = { type = "Alpha", settings = { stages = {} } },
+			})
+
+			local stageSet = triggers.twoStages.stageSet
+			assert.is_truthy(stageSet.stage1)
+			assert.is_truthy(stageSet.stage2)
+			assert.is_nil(stageSet.stage3)
+			assert.is_nil(triggers.noStages.stageSet)
 		end)
 
 		it("(re)initializes triggered=false and repeatCount=0", function()

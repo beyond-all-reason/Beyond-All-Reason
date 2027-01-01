@@ -312,6 +312,30 @@ for k in pairs(spotlightTypes) do
 	objectOwners[k] = {}
 end
 
+-- Update and DrawWorld only run while there are spotlights
+local callinsActive = true
+
+local function updateCallins()
+	local hasSpotlights = false
+	for _, vbo in pairs(instanceVBOs) do
+		if vbo.usedElements > 0 then
+			hasSpotlights = true
+			break
+		end
+	end
+	if hasSpotlights == callinsActive then
+		return
+	end
+	callinsActive = hasSpotlights
+	if hasSpotlights then
+		widgetHandler:UpdateCallIn("Update")
+		widgetHandler:UpdateCallIn("DrawWorld")
+	else
+		widgetHandler:RemoveCallIn("Update")
+		widgetHandler:RemoveCallIn("DrawWorld")
+	end
+end
+
 ---Adds a new spotlight for a given object. Only one call is needed to create the spotlight (the position is handled in
 ---the shader), but this can be called again to update extra options. Unless a duration is provided, calling
 ---removeSpotlight later is necessary to remove the spotlight.
@@ -396,6 +420,8 @@ local function addSpotlight(objectType, owner, objectID, color, options)
 		instanceWorldPosOverride[2],
 		instanceWorldPosOverride[3], -- { id = 7, name = "worldPosOverride", size = 3 },
 	}, objectInstanceIDs[objectType][objectID][owner], true, false, instanceObjectID)
+
+	updateCallins()
 end
 
 ---Removes the spotlight for a given object. This can be called even if a spotlight might not be present.
@@ -434,6 +460,8 @@ local function removeSpotlight(objectType, owner, objectID)
 			objectExpireTimes[objectType][objectID] = nil
 		end
 	end
+
+	updateCallins()
 end
 
 ---Returns the objectID for all spotlights with the specified type and owner.
@@ -520,6 +548,8 @@ function widget:DrawWorld()
 	end
 
 	shader:Deactivate()
+
+	gl.DepthTest(false)
 end
 
 function widget:Initialize()
@@ -534,6 +564,8 @@ function widget:Initialize()
 		getSpotlights = getSpotlights,
 		removeAllSpotlights = removeAllSpotlights,
 	}
+
+	updateCallins()
 end
 
 function widget:Shutdown()

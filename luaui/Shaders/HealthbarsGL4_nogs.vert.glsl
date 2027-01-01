@@ -100,7 +100,7 @@ void main()
         rawvalue = UNITUNIFORMS.userDefined[UNIFORMLOC / 4u][UNIFORMLOC % 4u];
     }
     if ((BARTYPE & BITGETPROGRESS) != 0u) {
-        vec2 reload = UNITUNIFORMS.userDefined[0].zw;
+        vec2 reload = UNITUNIFORMS.userDefined[0].yw;
         rawvalue = (timeInfo.x + timeInfo.w - reload.x) / max(reload.y - reload.x, 0.001);
     }
 

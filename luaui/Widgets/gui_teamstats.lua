@@ -1741,8 +1741,8 @@ function widget:DrawScreen()
 	end
 
 	-- The rows the table waited for while the Graphs page was on.
-	if rowMetrics.stale and not graphs.open then
-		rowMetrics.stale = false
+	if model.rowsStale and not graphs.open then
+		model.rowsStale = false
 		model.rebuildRows()
 	end
 	local sig = panelSignature(hx, hy)
@@ -1952,6 +1952,14 @@ function widget:KeyPress(key)
 		return true
 	end
 
+	return false
+end
+
+-- The keybinds run on a release too: while a name is typed only a key held since before is theirs.
+function widget:KeyRelease(key)
+	if show and graphs.naming then
+		return not model.releaseGoesThrough(key)
+	end
 	return false
 end
 
@@ -2215,6 +2223,13 @@ function widget:PlayerChanged()
 	model.playerChanged()
 end
 
+-- While it is closed there is nothing to do: opening the panel reads the colours.
+function widget:TeamColorsChanged()
+	if show then
+		model.renewColors()
+	end
+end
+
 function widget:Initialize()
 	-- No config to hand over (a first game, or a reset config): the file still has the player's.
 	if not model.store.loaded() then
@@ -2270,6 +2285,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	graphs.stopNaming(true)
 	dropLists()
 	deleteGuishader()
 	graphs.destroy()
@@ -2310,6 +2326,12 @@ view.registerGlobal = function(name, fn)
 end
 view.deregisterGlobal = function(name)
 	return widgetHandler:DeregisterGlobal(name)
+end
+view.ownText = function()
+	return widgetHandler:OwnText()
+end
+view.disownText = function()
+	return widgetHandler:DisownText()
 end
 -- Whether the viewer has a team of their own is only known once the teams are read,
 -- which is after the first layout: the comparison switch lights up when it is. Only a

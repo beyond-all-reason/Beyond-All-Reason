@@ -41,12 +41,14 @@ function widget:Initialize()
 	else
 		TurnOffLOS()
 	end
+	if spGetGameFrame() > 0 then
+		widgetHandler:RemoveCallIn("GameFrame")
+	end
 end
 
-local gamestarted = false
 function widget:GameFrame(frame) -- somehow widget:GameStart() didn't work
-	if frame == 1 and not gamestarted then
-		gamestarted = true
+	if frame == 1 then
+		widgetHandler:RemoveCallIn("GameFrame")
 		myPlayerID = Spring.GetLocalPlayerID()
 		isSpectating = spGetSpectatingState()
 		if isSpectating then

@@ -45,6 +45,7 @@ local spEcho = Spring.Echo
 local spGetMyAllyTeamID = Spring.GetLocalAllyTeamID
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitLosState = Spring.GetUnitLosState
 local spIsPosInAirLos = Spring.IsPosInAirLos
 local spIsSphereInView = Spring.IsSphereInView
 local spGetWind = Spring.GetWind
@@ -1431,6 +1432,21 @@ local function removeEmitterAt(i)
 	emitterCount = emitterCount - 1
 end
 
+-- losPassed is decided once, at the unit's death: the dead unit may have been the
+-- only one providing LOS there.
+local function canShowEmitter(e)
+	if cachedFullView then
+		return true
+	end
+	if e.losPassed ~= nil then
+		return e.losPassed
+	end
+	if e.unitID then
+		return (spGetUnitLosState(e.unitID, cachedAllyTeamID, true) or 0) % 2 == 1 -- lowest bit = in LOS
+	end
+	return spIsPosInAirLos(e.x, e.y, e.z, cachedAllyTeamID)
+end
+
 local function updateEmitters(n)
 	for i = emitterCount, 1, -1 do
 		local e = emitters[i]
@@ -1458,7 +1474,7 @@ local function updateEmitters(n)
 
 		if n > e.fireEnd and n > e.smokeEnd and n > e.emberEnd then
 			removeEmitterAt(i)
-		elseif spIsSphereInView(e.x, e.y, e.z, e.radius + CULL_PAD) then
+		elseif spIsSphereInView(e.x, e.y, e.z, e.radius + CULL_PAD) and canShowEmitter(e) then
 			emitFromEmitter(e, n)
 		end
 	end
@@ -1738,6 +1754,7 @@ local function spawnWreckageFire(x, y, z, scale, opts)
 	return addEmitter({
 		unitID = nil,
 		mappedUnit = nil,
+		losPassed = true,
 		x = x,
 		y = y,
 		z = z,
@@ -1990,7 +2007,6 @@ local function updatePendingWreckFire(n)
 			bridge.smokeEnd = n + tail + 40
 			-- Nil unitID so updateEmitters stops refreshing fireEnd and overriding the fade window.
 			bridge.unitID = nil
-			bridge.mappedUnit = nil
 			bridge.keepAfterUnitGone = nil
 		end
 
@@ -2019,7 +2035,6 @@ local function updatePendingWreckFire(n)
 			-- Clear unitID so updateEmitters stops trying to follow a gone unit.
 			if bridge then
 				bridge.unitID = nil
-				bridge.mappedUnit = nil
 				bridge.keepAfterUnitGone = nil
 			end
 			pendingWreckFire[unitID] = nil
@@ -2029,7 +2044,6 @@ local function updatePendingWreckFire(n)
 			if bridge and not bridge.fadeStart then
 				local tail = p.fadeTail or CONFIG.wreckFireFadeTail
 				bridge.unitID = nil
-				bridge.mappedUnit = nil
 				bridge.keepAfterUnitGone = nil
 				bridge.fadeStart = n
 				bridge.fadeEnd = n + tail
@@ -2202,12 +2216,15 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	local _, _, _, _, buildProgress = Spring.GetUnitHealth(unitID)
 	local isUnfinished = buildProgress and buildProgress < 1.0
 	local e = unitFireEmitter[unitID]
+	if e then
+		unitFireEmitter[unitID] = nil
+		e.mappedUnit = nil
+		e.losPassed = canShowEmitter(e)
+	end
 	if isReclaimed or isUnfinished then
 		pendingWreckFire[unitID] = nil
 		if e then
 			e.unitID = nil
-			unitFireEmitter[unitID] = nil
-			e.mappedUnit = nil
 			e.fireEnd = mathMin(e.fireEnd, cachedGameFrame)
 			e.emberEnd = mathMin(e.emberEnd, cachedGameFrame)
 		end
@@ -2223,8 +2240,6 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 				pendingWreckFire[unitID] = nil
 				if e then
 					e.unitID = nil
-					unitFireEmitter[unitID] = nil
-					e.mappedUnit = nil
 					e.fireEnd = mathMin(e.fireEnd, cachedGameFrame)
 					e.emberEnd = mathMin(e.emberEnd, cachedGameFrame)
 				end
@@ -2293,6 +2308,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 
 			local deathDuration = CONFIG.wreckBridgeFrames
 			local function applyWreckFadeParams(em)
+				em.losPassed = true
 				em.fireAlphaMult = 0.55
 				em.emberAlphaMult = 0.45
 				em.fireMinSizeMult = 0.03
@@ -2333,17 +2349,13 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 					smokeDuration = deathDuration + CONFIG.unitSmokeExtra,
 				})
 				if e then
-					e.mappedUnit = unitID
 					e.keepAfterUnitGone = true
 					applyWreckFadeParams(e)
-					unitFireEmitter[unitID] = e
 					pendingWreckFire[unitID].bridgeEmitter = e
 				end
 			end
 		elseif e then
 			e.unitID = nil
-			unitFireEmitter[unitID] = nil
-			e.mappedUnit = nil
 			e.fireEnd = mathMin(e.fireEnd, cachedGameFrame)
 			e.emberEnd = mathMin(e.emberEnd, cachedGameFrame)
 		end
@@ -2351,8 +2363,6 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		pendingWreckFire[unitID] = nil
 		if e then
 			e.unitID = nil
-			unitFireEmitter[unitID] = nil
-			e.mappedUnit = nil
 			e.fireEnd = mathMin(e.fireEnd, cachedGameFrame)
 			e.emberEnd = mathMin(e.emberEnd, cachedGameFrame)
 		end

@@ -37,11 +37,15 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 local isLootbox = {}
+local isScavBeacon = {}
 local lootboxTierByName = {} -- Map lootbox name to tier for fast lookup
 local unitDefNameCache = {} -- Cache unit names by unitDefID
 for unitDefID, unitDef in pairs(UnitDefs) do
 	local name = unitDef.name
 	unitDefNameCache[unitDefID] = name
+	if string.find(name, "scavbeacon", nil, true) then
+		isScavBeacon[unitDefID] = true
+	end
 	if string.find(name, "lootbox", nil, true) then
 		isLootbox[unitDefID] = true
 		-- Determine tier from name
@@ -125,8 +129,8 @@ if scavengersAIEnabled then
 end
 
 -- VFS.Include('luarules/gadgets/scavengers/API/poschecks.lua')
-local nearbyCaptureLibrary = require("luarules/Utilities/damgam_lib/nearby_capture")
-local positionCheckLibrary = require("luarules/Utilities/damgam_lib/position_checks")
+local nearbyCaptureLibrary = require("luarules/gadgets/include/nearby_capture")
+local positionCheckLibrary = require("luarules/gadgets/include/position_checks")
 
 -- local function posFriendlyCheckOnlyLos(posx, posy, posz, allyTeamID)
 -- 	if scavengersAIEnabled == true then
@@ -211,37 +215,54 @@ function gadget:GameFrame(n)
 	end
 end
 
+local function trackLootbox(unitID, unitDefID)
+	aliveLootboxes[unitID] = true
+	aliveLootboxesCount = aliveLootboxesCount + 1
+
+	-- Use precomputed tier lookup
+	local tier = lootboxTierByName[unitDefNameCache[unitDefID]]
+	if tier then
+		aliveLootboxTier[unitID] = tier
+		if tier == 1 then
+			aliveLootboxesT1[unitID] = true
+			aliveLootboxesCountT1 = aliveLootboxesCountT1 + 1
+			aliveLootboxCaptureDifficulty[unitID] = 2
+		elseif tier == 2 then
+			aliveLootboxesT2[unitID] = true
+			aliveLootboxesCountT2 = aliveLootboxesCountT2 + 1
+			aliveLootboxCaptureDifficulty[unitID] = 4
+		elseif tier == 3 then
+			aliveLootboxesT3[unitID] = true
+			aliveLootboxesCountT3 = aliveLootboxesCountT3 + 1
+			aliveLootboxCaptureDifficulty[unitID] = 8
+		elseif tier == 4 then
+			aliveLootboxesT4[unitID] = true
+			aliveLootboxesCountT4 = aliveLootboxesCountT4 + 1
+			aliveLootboxCaptureDifficulty[unitID] = 16
+		end
+	end
+end
+
+-- After a reload, lootboxes already on the map cost no drop.
+function gadget:Initialize()
+	local allUnits = Spring.GetAllUnits()
+	for i = 1, #allUnits do
+		local unitID = allUnits[i]
+		local unitDefID = Spring.GetUnitDefID(unitID)
+		-- one in its death animation will not be reported again
+		if isLootbox[unitDefID] and not Spring.GetUnitIsDead(unitID) then
+			trackLootbox(unitID, unitDefID)
+		end
+	end
+end
+
 function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 	local UnitName = unitDefNameCache[unitDefID]
 	if isLootbox[unitDefID] then
 		spSetUnitNeutral(unitID, true)
 		spSetUnitAlwaysVisible(unitID, true)
 		LootboxesToSpawn = LootboxesToSpawn - 1
-		aliveLootboxes[unitID] = true
-		aliveLootboxesCount = aliveLootboxesCount + 1
-
-		-- Use precomputed tier lookup
-		local tier = lootboxTierByName[UnitName]
-		if tier then
-			aliveLootboxTier[unitID] = tier
-			if tier == 1 then
-				aliveLootboxesT1[unitID] = true
-				aliveLootboxesCountT1 = aliveLootboxesCountT1 + 1
-				aliveLootboxCaptureDifficulty[unitID] = 2
-			elseif tier == 2 then
-				aliveLootboxesT2[unitID] = true
-				aliveLootboxesCountT2 = aliveLootboxesCountT2 + 1
-				aliveLootboxCaptureDifficulty[unitID] = 4
-			elseif tier == 3 then
-				aliveLootboxesT3[unitID] = true
-				aliveLootboxesCountT3 = aliveLootboxesCountT3 + 1
-				aliveLootboxCaptureDifficulty[unitID] = 8
-			elseif tier == 4 then
-				aliveLootboxesT4[unitID] = true
-				aliveLootboxesCountT4 = aliveLootboxesCountT4 + 1
-				aliveLootboxCaptureDifficulty[unitID] = 16
-			end
-		end
+		trackLootbox(unitID, unitDefID)
 	end
 	if UnitName == "lootdroppod_gold" or UnitName == "lootdroppod_gold_scav" then
 		spSetUnitNeutral(unitID, true)
@@ -275,8 +296,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		aliveLootboxTier[unitID] = nil
 	end
 
-	local unitName = unitDefNameCache[unitDefID]
-	if unitName and string.find(unitName, "scavbeacon", nil, true) then
+	if lootboxSpawnEnabled and isScavBeacon[unitDefID] then
 		if math.random() <= 0.33 then
 			local posx, posy, posz = spGetUnitPosition(unitID)
 			SpawnLootbox(posx, posy, posz)

@@ -160,7 +160,7 @@ local function generateRandom(radius, shape, lengthScale, count, rng)
 	---@type table<integer, table>
 	local positions = {}
 	local attempts = 0
-	local maxAttempts = count * 8
+	local maxAttempts = max(64, count * 8)
 	while #positions < count and attempts < maxAttempts do
 		attempts = attempts + 1
 		local rx = (rng:next() * 2 - 1) * radius
@@ -222,6 +222,9 @@ local function generateClippedGrid(radius, shape, count, lengthScale)
 				positions[#positions + 1] = { lx, lz }
 			end
 		end
+	end
+	if #positions == 0 then
+		positions[1] = { 0, 0 }
 	end
 	return positions
 end
@@ -347,7 +350,7 @@ local function generateClustered(
 
 	---@type table<integer, table>
 	local positions = {}
-	local maxAttempts = count * 15
+	local maxAttempts = max(64, count * 15)
 	local tries = 0
 
 	while #positions < count and tries < maxAttempts do
@@ -513,7 +516,8 @@ end
 ----------------------------------------------------------------
 -- Public: resolve to world placements
 ----------------------------------------------------------------
----Translate a layout to a world position and apply terrain-dependent filters.
+---Translate a layout to a world position, drop entries outside the map and apply
+---terrain-dependent filters.
 ---@param layout table from generateLocal
 ---@param centerX number brush centre
 ---@param centerZ number brush centre
@@ -546,21 +550,22 @@ local function resolve(layout, centerX, centerZ, params, extraRotDeg)
 		if rotateCopy then
 			dx, dz = rotatePoint(dx, dz, extraRotDeg)
 		end
-		local x = max(0, min(mapX, centerX + dx))
-		local z = max(0, min(mapZ, centerZ + dz))
-		local y = GetGroundHeight(x, z)
+		local x, z = centerX + dx, centerZ + dz
+		if x >= 0 and x <= mapX and z >= 0 and z <= mapZ then
+			local y = GetGroundHeight(x, z)
 
-		if not smart or passesSmartFilter(x, z, smart, y) then
-			placements[#placements + 1] = {
-				defName = entry.defName,
-				x = x,
-				y = y,
-				z = z,
-				heading = (entry.heading + headingOffset + 32768) % 65536 - 32768,
-				pitch = entry.pitch or 0,
-				roll = entry.roll or 0,
-				scale = entry.scale,
-			}
+			if not smart or passesSmartFilter(x, z, smart, y) then
+				placements[#placements + 1] = {
+					defName = entry.defName,
+					x = x,
+					y = y,
+					z = z,
+					heading = (entry.heading + headingOffset + 32768) % 65536 - 32768,
+					pitch = entry.pitch or 0,
+					roll = entry.roll or 0,
+					scale = entry.scale,
+				}
+			end
 		end
 	end
 

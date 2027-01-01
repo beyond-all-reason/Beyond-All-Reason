@@ -26,6 +26,13 @@ describe("common.testing.mocha_json_reporter", function()
 		assert.are.equal(0, reporter.totalErrors)
 	end)
 
+	it("drops the position from the message and keeps it in the stack", function()
+		local stack = '[string "LuaUI/Tests/test_gl4.lua"]:12: boom'
+		reporter:testResult("fails", "test_gl4.lua", TEST_RESULT.FAIL, 10, stack)
+
+		assert.are.same({ message = "boom", stack = stack }, reporter.tests[1].err)
+	end)
+
 	it("records an errored test as an error, not a failure", function()
 		reporter:testResult("errors", "test_file.lua", TEST_RESULT.ERROR, 10, "test file did not load")
 

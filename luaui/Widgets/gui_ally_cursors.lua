@@ -393,7 +393,7 @@ function widget:Initialize()
 		return showSpectatorName
 	end
 	WG.allycursors.getCursors = function()
-		return cursors, notIdle
+		return cursors, notIdle, visibleCursor
 	end
 	WG.allycursors.getCursor = function(playerID)
 		if not playerID then

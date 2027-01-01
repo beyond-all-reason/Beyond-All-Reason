@@ -150,6 +150,9 @@ end
 local function updateEta(eta, newProgress, gameSeconds, abs)
 	local dp = newProgress - eta.lastProg
 	local dt = gameSeconds - eta.lastTime
+	if dt <= 0 then -- the entry was made in this game frame
+		return
+	end
 	if dt > 2 then
 		eta.firstSet = true
 		eta.rate = nil
@@ -249,6 +252,12 @@ end
 
 function widget:UnitTaken(unitID, unitDefID, unitTeam, newTeam)
 	unitETATable[unitID] = nil
+end
+
+function widget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+	if fullview or spGetUnitAllyTeam(unitID) == myAllyTeam then
+		unitETATable[unitID] = makeUnitETA(unitID, unitDefID)
+	end
 end
 
 function widget:UnitFinished(unitID, unitDefID, unitTeam)

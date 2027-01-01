@@ -154,4 +154,64 @@ describe("Area Mex placement", function()
 		assert.same({ { 7, 140, 100, false }, { 7, 170, 100, false } }, orders)
 	end)
 
+	describe("with a mex type picked in the build menu", function()
+		local activeCommand
+
+		before_each(function()
+			activeCommand = 0
+			env.UnitDefs[8] = { xsize = 2, zsize = 2, buildeeBuildRadius = 0 }
+			env.Spring.GetActiveCommand = function()
+				return 1, activeCommand
+			end
+			env.Spring.GetMapDrawMode = function()
+				return "metal"
+			end
+			env.Spring.SendCommands = function() end
+			env.WG.resource_spot_builder.GetMexConstructors = function()
+				return { [11] = { building = { -7, -8 } }, [12] = { building = { -7 } } }
+			end
+			SpecEnv.include(env, "luaui/Widgets/cmd_area_mex.lua")
+			area:Initialize()
+			area:SelectionChanged({ 11 })
+		end)
+
+		local function update(cmdID)
+			activeCommand = cmdID
+			area:Update(0)
+		end
+
+		local function orderedMex()
+			area:CommandNotify(30100, { 100, 0, 100, 10 }, { shift = false })
+			return orders[1] and orders[1][1]
+		end
+
+		it("builds the picked type", function()
+			update(-8)
+			env.WG.areamex.setAreaMexType(-8)
+			update(30100)
+			assert.equals(8, orderedMex())
+		end)
+
+		it("keeps the picked type for the next area while shift is held", function()
+			env.WG.areamex.setAreaMexType(-8)
+			update(30100)
+			area:CommandNotify(30100, { 100, 0, 100, 10 }, { shift = true })
+			area:CommandNotify(30100, { 250, 0, 100, 10 }, { shift = true })
+			assert.same({ { 8, 100, 100, true }, { 8, 250, 100, true } }, orders)
+		end)
+
+		it("forgets the picked type when the command is cancelled", function()
+			env.WG.areamex.setAreaMexType(-8)
+			update(30100)
+			update(0)
+			update(30100)
+			assert.equals(7, orderedMex())
+		end)
+
+		it("falls back to the best mex when the selection cannot build the picked type", function()
+			env.WG.areamex.setAreaMexType(-8)
+			area:SelectionChanged({ 12 })
+			assert.equals(7, orderedMex())
+		end)
+	end)
 end)

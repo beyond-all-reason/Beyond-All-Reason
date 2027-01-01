@@ -35,6 +35,13 @@ local function readSquadRetreated(teamID, squadID)
 	end
 end
 
+local function readSquadPointReached(teamID, squadID)
+	local squadName = GG["MissionAPI"].Modules.Squads.GetName(teamID, squadID)
+	if squadName then
+		return "SquadReachedPosition", squadName, teamID
+	end
+end
+
 local function readRegionCrossed(callinName, teamID, regionID, squadID)
 	local regionName = GG["MissionAPI"].Modules.AiRegions.GetName(teamID, regionID)
 	local squadName = GG["MissionAPI"].Modules.Squads.GetName(teamID, squadID)
@@ -56,14 +63,15 @@ local readersBySignal = {
 	[signals.SQUAD_FINISHED] = readSquadFinished,
 	[signals.SQUAD_DISBANDED] = readSquadDisbanded,
 	[signals.SQUAD_RETREATED] = readSquadRetreated,
+	[signals.SQUAD_POINT_REACHED] = readSquadPointReached,
 	[signals.REGION_ENTER] = readRegionEntered,
 	[signals.REGION_EXIT] = readRegionExited,
 }
 
 ---@return string? callinName `nil` unless the AI's host sent a signal.
 ---@return any ... the callin's arguments
-local function readSignal(message, playerID)
-	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
+local function readSignal(payload, playerID)
+	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(payload, playerID)
 	if not teamID then
 		return
 	end
@@ -81,5 +89,6 @@ local function readSignal(message, playerID)
 end
 
 return {
+	MessageType = signals.MESSAGE_TYPE,
 	ReadSignal = readSignal,
 }

@@ -34,9 +34,9 @@ function MochaJSONReporter:endTests(duration)
 end
 
 function MochaJSONReporter:extractError(text)
-	local errorIndex = text:match('^%[string "[%p%a%s]*%"]:[%d]+:().*')
-	if errorIndex and errorIndex > 0 then
-		text = text:sub(errorIndex + 1)
+	local errorIndex = text:match('^%[string ".-"%]:%d+: ()')
+	if errorIndex then
+		text = text:sub(errorIndex)
 		return text
 	end
 	errorIndex = text:match("^%[t=[%d%.:]*%]%[f=[%-%d]*%] ().*")

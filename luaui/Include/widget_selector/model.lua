@@ -2564,9 +2564,8 @@ function model.showTooltip(row)
 
 	-- With the cost column on, what the widget is spending it on, broken down the way the
 	-- profiler breaks it down: time, allocations, callin. Under the table, in lines of their
-	-- own: a tooltip line is one string in a proportional face, so the columns are padded to a
-	-- fixed number of characters rather than measured - digits are the same width in most
-	-- faces, which is what carries it.
+	-- own: a tooltip line is one string in a proportional face, digits included, so padding
+	-- cannot line the figures up (and the engine's string.format ignores a number's width).
 	local note
 	if filters.profiler then
 		local detail = widgetHandler.profiling.callins(row.name)
@@ -2586,15 +2585,12 @@ function model.showTooltip(row)
 				return x.t > y.t
 			end)
 
-			-- The heading sits at the head of its column rather than right-aligned with the
-			-- figures under it: a heading shorter than the numbers below would otherwise float
-			-- off to the right of them, which is what a reader sees as the column being indented.
 			note = "\255\160\255\160" .. string.format("%-7s %-13s %s", "time", "allocs", "callin")
 			for i = 1, #list do
 				local e = list[i]
-				note = note .. "\n\255\175\175\175" .. string.format("%6.2f%% %9.1fkB/s %s", e.t, e.s, e.name)
+				note = note .. "\n\255\175\175\175" .. string.format("%.2f%% %.1fkB/s %s", e.t, e.s, e.name)
 			end
-			note = note .. "\n\255\160\255\160" .. string.format("%6.2f%% %9.1fkB/s %s", sumT, sumS, L.total)
+			note = note .. "\n\255\160\255\160" .. string.format("%.2f%% %.1fkB/s %s", sumT, sumS, L.total)
 		end
 	end
 	-- And under it how that went over the last half minute: steady or in spikes. Named by the last line above it.

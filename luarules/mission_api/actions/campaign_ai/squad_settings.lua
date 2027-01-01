@@ -54,6 +54,29 @@ local function setSquadEscort(squadName, unitName)
 	GG["CampaignAI"].SetSquadEscort(squadID, unitID, teamID)
 end
 
+local function getFlatPositions(positions)
+	local flatPositions = {}
+	for _, position in ipairs(positions) do
+		table.insert(flatPositions, position.x)
+		table.insert(flatPositions, position.z)
+	end
+	return flatPositions
+end
+
+local function setSquadRoute(squadName, positions)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadRoute(squadID, getFlatPositions(positions), teamID)
+	end
+end
+
+local function setSquadPatrol(squadName, positions)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadPatrol(squadID, getFlatPositions(positions), teamID)
+	end
+end
+
 local function setSquadRegatherDelay(squadName, seconds, variance)
 	local squadID, teamID = GG["MissionAPI"].Modules.Squads.Get(squadName)
 	if squadID then
@@ -118,6 +141,22 @@ return {
 		actionFunction = setSquadEscort,
 	},
 	{
+		type = "SetSquadRoute",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "positions", required = true, type = ParameterTypes.Positions },
+		},
+		actionFunction = setSquadRoute,
+	},
+	{
+		type = "SetSquadPatrol",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "positions", required = true, type = ParameterTypes.Positions },
+		},
+		actionFunction = setSquadPatrol,
+	},
+	{
 		type = "SetSquadRegatherDelay",
 		parameters = {
 			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
@@ -130,7 +169,7 @@ return {
 		type = "SetSquadGroupRange",
 		parameters = {
 			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
-			{ name = "range", required = false, type = ParameterTypes.Fraction },
+			{ name = "range", required = false, type = ParameterTypes.PositiveQuantity }, -- elmos
 		},
 		actionFunction = setSquadGroupRange,
 	},

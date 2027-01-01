@@ -173,6 +173,9 @@
 			"replaySpeedTooltip": "Click or drag to set how fast the replay plays",
 			"skipPregame": "Skip pregame"
 		},
+		"cameraAnchors": {
+			"anchorSet": "Camera anchor set: %{anchor}"
+		},
 		"minimap": {
 			"resizeTitle": "Minimap Size",
 			"resizeTooltip": "Drag to resize the minimap",
@@ -224,7 +227,9 @@
 				"zoom": "Zoom",
 				"moveCamera": "Move the game camera there",
 				"moveCameraZoomedOut": "The same, while fully zoomed out",
+				"dragCameraZoomedOut": "Drag the game camera, while fully zoomed out",
 				"pan": "Pan the view",
+				"panZoomedIn": "Pan the view, while zoomed in",
 				"zoomNote": "Settings: 'require ALT to zoom' sets the zoom key.",
 				"leftClickNote": "Zoom in to select units and give orders,\nor switch off 'left click moves camera' in Settings.",
 				"keys": {
@@ -232,6 +237,7 @@
 					"altScroll": "Alt + Scroll",
 					"middleClick": "Middle-click",
 					"leftClick": "Left-click",
+					"middleDragOnly": "Middle-drag",
 					"middleDrag": "Middle-drag\nAlt + Left-drag"
 				}
 			},
@@ -349,6 +355,9 @@
 			"victory": "Victory condition",
 			"defeat": "Defeat condition",
 			"summary": "Summary",
+			"missionID": "Mission ID: %{id}",
+			"unknownID": "unknown",
+			"noBriefing": "No additional briefing data found.",
 			"briefing": "Briefing"
 		},
 		"keybinds": {
@@ -791,6 +800,7 @@
 				"lostEco": "%{units} lost, worth %{value} metal: %{share} of its economy",
 				"lostMil": "%{units} lost, worth %{value} metal: %{share} of its military",
 				"lostAll": "%{units} lost, worth %{value} metal: %{share} of what it had",
+				"dealt": "%{units} destroyed, worth %{value} metal",
 				"dealtEco": "%{units} destroyed, worth %{value} metal: %{share} of their economy",
 				"dealtMil": "%{units} destroyed, worth %{value} metal: %{share} of their military",
 				"dealtAll": "%{units} destroyed, worth %{value} metal: %{share} of what they had",
@@ -1101,6 +1111,10 @@
 			"metalExtraction": "Metal extraction: %{amount}",
 			"extraction": "Metal extraction"
 		},
+		"blastRadius": {
+			"selfDestruct": "SELF-D",
+			"explode": "EXPLODE"
+		},
 		"buildEstimate": {
 			"time": "ETA",
 			"cancelled": "Decaying"
@@ -1227,8 +1241,6 @@
 		"raptors": {
 			"firstWave1": "The Raptors have arrived!",
 			"firstWave2": "Get ready to defend yourself!",
-			"airWave1": "Flying Raptors, incoming!",
-			"airWave2": "%{unitCount} Raptors!",
 			"queenIsAngry1": {
 				"one": "The Queen is here!",
 				"other": "The Queens are here!"
@@ -1244,11 +1256,9 @@
 			"raptorCount": "Raptors: %{count}",
 			"raptorKillCount": "Raptors Killed: %{count}",
 			"raptorPlayerAgression": "Player Aggression Level: %{count}",
-			"queenAngerWithGain": "Queen Hatch: %{anger}%% (+%{gain}%%/s)",
 			"queenAngerWithTech": "Queen Hatch: %{anger}%% (Evolution: %{techAnger}%%)",
 			"queenAngerBase": "Base: +%{value}%%/s",
 			"queenAngerAggression": "Player Aggression: +%{value}%%/s",
-			"queenAngerEco": "Economy: +%{value}%%/s",
 			"queenETA": {
 				"one": "Queen arrives in: %{time}.",
 				"other": "%{count} queens arrive in: %{time}"
@@ -1306,11 +1316,9 @@
 			"scavCount": "Scavs: %{count}",
 			"scavKillCount": "Scavs Killed: %{count}",
 			"scavPlayerAgression": "Player Aggression Level: %{count}",
-			"bossAngerWithGain": "Boss Anger: %{anger}%% (+%{gain}%%/s)",
 			"bossAngerWithTech": "Boss Anger: %{anger}%% (Tech: %{techAnger}%%)",
 			"bossAngerBase": "Base: +%{value}%%/s",
 			"bossAngerAggression": "Player Aggression: +%{value}%%/s",
-			"bossAngerEco": "Economy: +%{value}%%/s",
 			"bossETA": {
 				"one": "Boss arrives in: %{time}.",
 				"other": "%{count} bosses arrive in: %{time}"
@@ -1348,8 +1356,8 @@
 				"other" : "Bosses Stagger: %{value}%%"
 			},
 			"gracePeriod": "Grace Period: %{time}",
-			"burrowCount": "Burrows: %{count}",
-			"burrowKillCount": "Burrows Killed: %{count}",
+			"burrowCount": "Active Beacons: %{count}",
+			"burrowKillCount": "Beacons Destroyed: %{count}",
 			"mode": "Mode: %{mode}",
 			"score": "Your Score: %{score}",
 			"difficulty": {
@@ -1459,6 +1467,16 @@
 			"unitRemoved": "Removed %{unit} from autogroups.",
 			"presetSelected": "Selected autogroup preset #%{presetNum}."
 		},
+		"statePrefs": {
+			"saved": "Saved for new units: %{unit}, %{state}: %{value}",
+			"removed": "No longer saved: %{unit}, %{state}",
+			"cleared": "Removed all saved states: %{unit}",
+			"stockpile": "Stockpile"
+		},
+		"autoquit": {
+			"countdown": "Automatically exiting in %{delay} seconds. Any mouse or keyboard input postpones it for %{postponedDelay} seconds.",
+			"quitting": "Exiting the game."
+		},
 		"moveAttackNotify": {
 			"underAttack": "%{unit} is being attacked!",
 			"cantMove": "%{unit}: Can't reach destination!"
@@ -1488,6 +1506,7 @@
 			"resumed": "%{name} has finished resuming",
 			"afk": "%{name} went idle",
 			"returned": "%{name} came back",
+			"standIn": "SimpleAI now plays for %{name}",
 			"warning": "You are idling, do something quick! (others are able to take over all your things soon)"
 		},
 		"ffaNoOwner": {
@@ -2127,7 +2146,9 @@
 				"limitoffscreenfps": "Limit FPS when offscreen",
 				"limitoffscreenfps_descr": "Reduces fps when offscreen (by setting vsync to a high number)\n(for borderless window and fullscreen need engine not have focus)\nMakes your PC more responsive/cooler when you do stuff outside the game\nCamera movement will break idle mode",
 				"limitidlefps": "also limit when idle",
-				"limitidlefps_descr": "Reduces fps when idle for a minute (by setting vsync to a high number)\nCamera movement will break idle mode",
+				"limitidlefps_descr": "Reduces fps when idle for a while, 40 seconds by default (by setting vsync to a high number)\nCamera movement will break idle mode",
+				"limitidlefps_delay": "idle delay",
+				"limitidlefps_delay_descr": "How many seconds without any input or camera movement before the fps gets reduced",
 				"msaa": "Anti Aliasing",
 				"msaa_descr": "Enables multisample anti-aliasing. NOTE: Can be expensive!",
 				"msaa_amd_warning": "AMD graphics cards can become unstable or crash with Anti-Aliasing set above x2.",
@@ -2144,6 +2165,8 @@
 				"sepiatone_shadeui": "affect the UI",
 				"cus": "Advanced Model Shading",
 				"cus_descr": "Enables: depth texture, looking damaged, lights that blink, environment lighting, moving tank tracks.",
+				"unitoutlines": "Unit outlines",
+				"unitoutlines_descr": "Draws a dark outline around all units, so they stand out more from dark or busy terrain.\nNeeds advanced model shading. Costs performance, more so with many units on screen.",
 				"darkenmap": "Darken map",
 				"darkenmap_descr": "Darkens the whole map (not the units)",
 				"advmapshading": "Advanced Map Shading",
@@ -2225,6 +2248,8 @@
 				"lighteffects_buildlights_descr": "Adds rotating construction builder lights to units",
 				"distortioneffects": "Distortion effects",
 				"distortioneffects_descr": "Add distortions to all kinds of explosions",
+				"distortioneffects_strength": "strength",
+				"distortioneffects_strength_descr": "Set how strongly heat haze, shockwaves and motion blur distort the view",
 				"dof": "Depth of Field",
 				"dof_descr": "Applies out of focus blur",
 				"dof_autofocus": "autofocus",
@@ -2600,13 +2625,15 @@
 				"metalspots": "Metalspots",
 				"metalspots_descr": "Shows a circle around (unoccupied) metal spots with the amount of metal in it",
 				"metalspots_opacity": "opacity",
+				"metalspots_opacity_descr": "Set how visible the circles around metal spots are",
 				"metalspots_values": "show values",
 				"metalspots_values_descr": "Display metal values (during game)\nPre-gamestart or when in metalmap view (f4) this will always be shown\n\nNote that it's significantly more costly to draw the text values",
 				"metalspots_metalviewonly": "limit to F4 (metalmap) view",
-				"metalspots_metalviewonly_descr": "Limit display to only during pre-gamestart or when in metalmap view (f4)",
+				"metalspots_metalviewonly_descr": "Limit display of metal and geothermal spots to only during pre-gamestart or when in metalmap view (f4)",
 				"geospots": "Geothermals",
 				"geospots_descr": "Shows a circle around (unoccupied) geothermal spots",
 				"geospots_opacity": "opacity",
+				"geospots_opacity_descr": "Set how visible the circles around geothermal spots are",
 				"healthbars": "Health bars",
 				"healthbarsscale": "scale",
 				"healthbarsheight": "thickness",
@@ -2647,6 +2674,14 @@
 				"unitidlebuildericons_descr": "Shows a sleep icon above builder units that are idle.",
 				"unitfirestateicons": "Unit firing state icons",
 				"unitfirestateicons_descr": "Shows an icon above units that are either set on Hold fire or Defend.",
+				"unitfirestateicons_allholdfire": "all units on hold fire",
+				"unitfirestateicons_allholdfire_descr": "Shows the hold fire icon above every unit on Hold fire,\nnot only above the ones you set to it yourself.",
+				"unitrepeaticons": "Unit repeat icons",
+				"unitrepeaticons_descr": "Shows a repeat icon above units that have repeat enabled.",
+				"unitwaiticons": "Unit wait icons",
+				"unitwaiticons_descr": "Shows a wait icon above units that are waiting.",
+				"unitgroupnumber": "Unit group numbers",
+				"unitgroupnumber_descr": "Shows the control group number next to units that are in a group.",
 				"resurrectionhalos": "Resurrected unit halos",
 				"resurrectionhalos_descr": "Adds halos above resurrected units.",
 				"nametags_rank": "Commander name tag rank icon",
@@ -2731,7 +2766,7 @@
 				"networksmoothing": "Network smoothing",
 				"networksmoothing_descr": "Adds additional delay to assure smooth gameplay and stability\nDisable for increased responsiveness: if you have a quality network connection",
 				"autoquit": "Auto quit",
-				"autoquit_descr": "Automatically quits after the game ends.\n...unless the mouse has been moved within a few seconds.",
+				"autoquit_descr": "Automatically quits after the game ends.\n...unless there has been mouse or keyboard input within a few seconds.",
 				"quickstartsuggestions": "Auto-generate Quick Start suggestions",
 				"quickstartsuggestions_descr": "Automatically fill the pregame build queue with suggested structures when you choose a start position",
 				"smartselect_includebuildings": "Include structures in area-selection",
@@ -2919,11 +2954,11 @@
 				"squadSelection_mruSize": "Recent-squad cycle size",
 				"squadSelection_mruSize_descr": "How many recent squads the `squad_cycle_recent` action cycles through.",
 				"squadSelection_excludeConstructors": "Exclude constructors & commanders",
-				"squadSelection_excludeConstructors_descr": "When on, basic constructors and commanders are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")\nWarning: changing this rebuilds all squads.",
+				"squadSelection_excludeConstructors_descr": "When on, basic constructors and commanders are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")",
 				"squadSelection_excludeResurrectionUnits": "Exclude resurrection units",
-				"squadSelection_excludeResurrectionUnits_descr": "When on, resurrection units are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")\nWarning: changing this rebuilds all squads.",
+				"squadSelection_excludeResurrectionUnits_descr": "When on, resurrection units are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")",
 				"squadSelection_excludeCombatEngineers": "Exclude combat engineers",
-				"squadSelection_excludeCombatEngineers_descr": "When on, combat engineers are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")\nWarning: changing this rebuilds all squads.",
+				"squadSelection_excludeCombatEngineers_descr": "When on, combat engineers are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")",
 				"squadSelection_hullDisplayMode": "Squad hulls",
 				"squadSelection_hullDisplayMode_descr": "Convex hull outlines around squads; 'Manual squads only' excludes the automatic ones.",
 				"squadSelection_hullDisplayMode_opt1": "Off",
@@ -3715,15 +3750,15 @@
 			"freetextures": "Free selected cached CUS GL4 textures from VRAM",
 			"benchmark": "[unitDef1] [unitDef2] [count] ([extra1] [extra2]) Start/stop benchmark scenario command",
 			"fightertest": "Alias of benchmark: [unitDef1] [unitDef2] [count] ([extra1] [extra2])",
-			"buildiconslow": "([unitIndex]) Build static build icons slowly (debug helper)",
-			"buildiconanim": "Build animated build icons",
-			"buildiconanimslow": "([unitIndex]) Build animated build icons slowly",
+			"buildiconslow": "([unitIndex]) Build static build icons slowly (debug helper) (needs /cheat)",
+			"buildiconanim": "Build animated build icons (needs /cheat)",
+			"buildiconanimslow": "([unitIndex]) Build animated build icons slowly (needs /cheat)",
 			"profile": "([tick]) Start/stop LuaRules gadget profiler",
 			"kill_profiler": "Kill/cleanup LuaRules gadget profiler",
 			"synctest": "[arg1] [arg2] [arg3] [arg4] [arg5] [arg6] Run sync-test command with up to six arguments",
 			"setTestEndConditions": "Test helper: disable normal game-end gadgets and force test end-condition override",
 			"setTestReadyPlayers": "Test helper: set all players to ready state",
-			"unitcallinsgadget": "Toggle debug gadget for unit callins",
+			"unitcallinsgadget": "Toggle debug gadget for unit callins (needs /cheat or a replay)",
 			"volcano": "Toggle volcano pyroclastic system on/off",
 			"scumtextures": "Toggle raptor scum texture resolution",
 			"scumreloadshader": "Reload scum shader (currently stub/not implemented)",
@@ -3737,8 +3772,6 @@
 			"waterlevel": "[value] Adjust map water level offset",
 			"lavalevel": "Progress to the next lava tide (no args) or set a specific lava level: [level] ([speed] [dwellTime])",
 			"battleroyaledebug": "Reset battle royale radius to half start radius (debug)",
-			"HasRaptorEvent": "[0/1] Disable (0) or enable (1) LuaUI raptor event notifications",
-			"HasScavEvent": "[0/1] Disable (0) or enable (1) LuaUI scavenger event notifications",
 			"buildicon": "[unitDefName|all] (profile) (animFrames) Generate build icon(s) (needs /cheat)",
 			"buildicons": "Alias of buildicon: [unitDefName|all] (profile) (animFrames) (needs /cheat)",
 			"targetdrawteam": "[teamID] [0/1] Toggle target-line drawing for all units of a team",

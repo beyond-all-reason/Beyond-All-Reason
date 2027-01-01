@@ -123,9 +123,25 @@ describe("map_export", function()
 		end)
 	end)
 
+	describe("fileBase", function()
+		it("cleans the name and appends the version", function()
+			assert.are.equal("test_map_1_2", MapExport.fileBase("Test Map", "1.2"))
+			assert.are.equal("1944_1_0", MapExport.fileBase("1944", "1.0"))
+			assert.are.equal("c_te_1", MapExport.fileBase("C\195\180te", "1"))
+			assert.are.equal("map", MapExport.fileBase("--"))
+		end)
+
+		it("gives names without ASCII letters a base of their own", function()
+			local first = MapExport.fileBase("\208\154\208\176\209\128\209\130\208\176", "1.0")
+			local second = MapExport.fileBase("\208\158\209\129\209\130\209\128\208\190\208\178 2", "1.0")
+			assert.are.equal("map_18258_1_0", first)
+			assert.are.equal("map_36143_1_0", second)
+		end)
+	end)
+
 	describe("serialize", function()
 		it("round-trips through loadTable with sorted keys", function()
-			local value = { b = 1, a = { 1, 2.5, "x" }, ["not ok"] = true, [0] = { z = -3 } }
+			local value = { b = 1, a = { 1, 2.5, "x" }, ["not ok"] = true, ["end"] = 2, [0] = { z = -3 } }
 			local text = MapExport.serialize(value)
 			local back = assert(MapExport.loadTable("return " .. text))
 			assert.are.same(value, back)
@@ -156,6 +172,20 @@ describe("map_export", function()
 			local t, err = MapExport.loadTable("os.exit(1) return {}")
 			assert.is_nil(t)
 			assert.is_truthy(err)
+		end)
+
+		it("accepts a byte order mark, comments and leading locals", function()
+			local t = MapExport.loadTable("\239\187\191-- note\nlocal a = 3\nreturn { a = a }")
+			assert.are.same({ a = 3 }, t)
+		end)
+
+		it("says what is wrong with a file it cannot use", function()
+			assert.are.same({ nil, "no file" }, { MapExport.loadTable(nil) })
+			assert.are.same({ nil, "file does not return a table" }, { MapExport.loadTable("") })
+			assert.are.same({ nil, "file does not return a table" }, { MapExport.loadTable("return 1") })
+			local t, err = MapExport.loadTable("return {", "@lights.lua")
+			assert.is_nil(t)
+			assert.is_truthy(err and err:find("lights.lua", 1, true))
 		end)
 	end)
 
@@ -218,6 +248,8 @@ describe("map_export", function()
 			assert.are.equal("mapconfig/tileset/surface.png", ts.surface)
 			assert.are.equal("SURF", fs.files["o/archive/mapconfig/tileset/surface.png"])
 			assert.are.equal("a", ts.surface_slots.slot1)
+			assert.is_nil(ts.surface_v4)
+			assert.are.same({}, report.missing)
 		end)
 
 		it("writes lights, decals, weather and blockout as their own files", function()
@@ -266,6 +298,123 @@ describe("map_export", function()
 		local report = run(memoryFs({}))
 		assert.is_false(report.ok)
 		assert.is_truthy(report.errors[1]:find("project.lua", 1, true))
+	end)
+
+	-- adds manifest sections beside the fixture's own
+	local function withSections(sections, files)
+		local fs = project(files)
+		fs.files["p/project.lua"] = fs.files["p/project.lua"]:gsub("sections = {", "sections = {" .. sections, 1)
+		return fs
+	end
+
+	it("writes the same files for folders with a trailing slash", function()
+		local files = { ["p/tileset.lua"] = 'return { ramp = "dusk.png" }', ["lib/Ramps/dusk.png"] = "RAMP" }
+		local plain, slashed = project(files), project(files)
+		run(plain, { assetDirs = { "lib/Ramps" } })
+		local report = MapExport.run({ project = "p/", out = "o/", assetDirs = { "lib/Ramps/" }, io = slashed })
+		assert.is_true(report.ok)
+		for _, path in ipairs(report.files) do
+			assert.is_nil(path:find("//", 1, true))
+		end
+		assert.are.same(plain.files, slashed.files)
+	end)
+
+	it("names the water plane color only while the plane is on", function()
+		local function planeColor(water)
+			local environment = "return { waterColors_planeColor = { 0.1, 0.2, 0.3 }, water = {%s} }"
+			local fs = project({ ["p/environment.lua"] = environment:format(water) })
+			run(fs)
+			return archiveTable(fs, "mapinfo.lua").water.planecolor
+		end
+		assert.is_nil(planeColor("hasWaterPlane = false"))
+		assert.are.same({ 0.1, 0.2, 0.3 }, planeColor("hasWaterPlane = true"))
+		assert.are.same({ 0.1, 0.2, 0.3 }, planeColor(""))
+	end)
+
+	describe("broken project files", function()
+		local GRASS = '\n\t\tgrass = { file = "grass.tga", config = "grass_config.lua" },'
+		local BOXES = '\n\t\tstartboxes = { file = "startboxes.lua" },'
+		local withGrass = { ["p/grass.tga"] = "GRASS", ["p/grass_config.lua"] = "return {}" }
+
+		local function failsNaming(section, fs)
+			local report = run(fs)
+			assert.is_false(report.ok)
+			assert.are.equal(1, #report.errors)
+			assert.are.equal(1, (report.errors[1]:find(section .. ": ", 1, true)))
+			return report
+		end
+
+		it("fails on an unreadable environment, startpos or startboxes file", function()
+			local report = failsNaming("environment", project({ ["p/environment.lua"] = "return {" }))
+			assert.are.same({}, report.notes)
+			failsNaming("startpos", project({ ["p/startpos.lua"] = "return {" }))
+			failsNaming("startboxes", withSections(BOXES, { ["p/startboxes.lua"] = "return {" }))
+		end)
+
+		it("fails when a listed file is absent", function()
+			local fs = project()
+			fs.files["p/environment.lua"] = nil
+			failsNaming("environment", fs)
+		end)
+
+		it("keeps the note for a project without an environment", function()
+			local fs = project()
+			fs.files["p/project.lua"] = fs.files["p/project.lua"]:gsub("environment = {[^}]*},", "")
+			local report = run(fs)
+			assert.is_true(report.ok)
+			assert.is_truthy(report.notes[1]:find("no environment section", 1, true))
+		end)
+
+		it("fails on an unreadable surface or grass companion file", function()
+			failsNaming("surface", project({ ["p/surface.lua"] = "return {" }))
+			local fs = withSections(GRASS, withGrass)
+			fs.files["p/grass_config.lua"] = "return {"
+			failsNaming("grass", fs)
+		end)
+
+		it("lists an absent surface or grass companion file as missing", function()
+			local fs = withSections(GRASS, withGrass)
+			fs.files["p/surface.lua"], fs.files["p/grass_config.lua"] = nil, nil
+			local report = run(fs)
+			assert.is_true(report.ok)
+			assert.are.same({ "project file surface.lua", "project file grass_config.lua" }, report.missing)
+		end)
+	end)
+
+	it("carries grass, start boxes, edge extension, diffuse squares and the v4 surface", function()
+		local fs = withSections(
+			[[
+
+		grass = { file = "grass.tga", config = "grass_config.lua", patch_resolution = 32 },
+		startboxes = { file = "startboxes.lua" },
+		edge_extension = { file = "edge_extension.lua" },
+		diffuse = { square_size = 1024 },]],
+			{
+				["p/grass.tga"] = "GRASS",
+				["p/grass_config.lua"] = 'return { custom = { grassConfig = { grassBladeColorTex = "blades.tga" } } }',
+				["p/startboxes.lua"] = "return { { allyTeam = 0 } }",
+				["p/edge_extension.lua"] = "return { mirror = true }",
+				["p/diffuse/sq_1_0.png"] = "SQUARE",
+				["p/surface_v4.png"] = "SURF4",
+			}
+		)
+		local report = run(fs)
+		assert.is_true(report.ok)
+		assert.are.same({
+			grassbladecolortex = "blades.tga",
+			grassdisttga = "mapconfig/grass_dist.tga",
+			patchresolution = 32,
+		}, archiveTable(fs, "mapinfo.lua").custom.grassconfig)
+		assert.are.equal("GRASS", fs.files["o/archive/mapconfig/grass_dist.tga"])
+		assert.are.same({ { allyTeam = 0 } }, archiveTable(fs, "mapconfig/map_startboxes.lua"))
+		assert.are.same({ mirror = true }, archiveTable(fs, "mapconfig/edge_extension.lua"))
+		assert.are.equal("SQUARE", fs.files["o/compile/diffuse/sq_1_0.png"])
+		assert.is_truthy(report.sections.diffuse:find("1 squares", 1, true))
+		assert.are.equal("SURF4", fs.files["o/archive/mapconfig/tileset/surface_v4.png"])
+		assert.are.equal(
+			"mapconfig/tileset/surface_v4.png",
+			archiveTable(fs, "mapconfig/tileset/tileset.lua").surface_v4
+		)
 	end)
 
 	it("ships the ramp image from the ramp library, or reports it missing", function()

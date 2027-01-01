@@ -245,21 +245,7 @@ local function hsvToRgb(h, s, v)
 	h = (tonumber(h) or 0) % 1.0
 	s = math.max(0, math.min(1, tonumber(s) or 0))
 	v = math.max(0, tonumber(v) or 1)
-	local i = math.floor(h * 6) % 6
-	local f = h * 6 - math.floor(h * 6)
-	local p, q, t = v * (1 - s), v * (1 - f * s), v * (1 - (1 - f) * s)
-	if i == 0 then
-		return v, t, p
-	elseif i == 1 then
-		return q, v, p
-	elseif i == 2 then
-		return p, v, t
-	elseif i == 3 then
-		return p, q, v
-	elseif i == 4 then
-		return t, p, v
-	end
-	return v, p, q
+	return BAR.Utilities.Color.HsvToRgb(h, s, v)
 end
 
 local function rgbToHsv(r, g, b)
@@ -502,15 +488,10 @@ local function loadPresetFiles(T)
 	local files = VFS.DirList(PRESET_DIR, "*.lua", VFS.RAW) or {}
 	table.sort(files)
 	local n = 0
+	local loadTable = VFS.Include("common/map_export.lua").loadTable
 	for _, path in ipairs(files) do
-		local chunk = VFS.LoadFile(path, VFS.RAW)
-		local fn = chunk and loadstring(chunk, "=" .. path)
-		local ok, data = false, nil
-		if fn then
-			setfenv(fn, {})
-			ok, data = pcall(fn)
-		end
-		if ok and type(data) == "table" and type(data.name) == "string" and type(data.knobs) == "table" then
+		local data = loadTable(VFS.LoadFile(path, VFS.RAW))
+		if data and type(data.name) == "string" and type(data.knobs) == "table" then
 			if T.addUserPreset(data.name, data.knobs, data.biome) then
 				presetFile[data.name] = path
 				n = n + 1
@@ -804,7 +785,7 @@ local function rebuildRampList(doc, ctx, T)
 		if name == current then
 			item:SetClass("ts-ramp-current", true)
 		end
-		local safe = tostring(name):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+		local safe = string.escapeXml(name)
 		item.inner_rml = '<div class="tf-hm-row-line"><div class="tf-hm-mapname">' .. safe .. "</div></div>"
 		item:AddEventListener("click", function(ev)
 			---@type table?

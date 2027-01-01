@@ -156,14 +156,14 @@ void main()
 		//if (abs(v_parameters.x - relativehealth )< 0.02) v_numvertices = 0u;
 	}
 	if (UNIFORMLOC == 1u) v_parameters.x = UNITUNIFORMS.userDefined[0].y; //hmm featureresurrect or timeleft?
-	if (UNIFORMLOC == 2u) v_parameters.x = UNITUNIFORMS.userDefined[0].z; // shield/reloadstart/stockpile / buildtimeleft?
+	if (UNIFORMLOC == 2u) v_parameters.x = UNITUNIFORMS.userDefined[0].z; // shield/stockpile / buildtimeleft?
 	if (UNIFORMLOC == 4u) v_parameters.x = UNITUNIFORMS.userDefined[1].x; //emp damage and paralyze
 	if (UNIFORMLOC == 5u) v_parameters.x = UNITUNIFORMS.userDefined[1].y; //capture
 
 	if ((BARTYPE & BITGETPROGRESS) > 0u) { // reload bar progress is calced from nowtime-shottime / (endtime - shottime)
 		v_parameters.x =
-			((timeInfo.x + timeInfo.w) - UNITUNIFORMS.userDefined[0].z ) /
-			(UNITUNIFORMS.userDefined[0].w - UNITUNIFORMS.userDefined[0].z);
+			((timeInfo.x + timeInfo.w) - UNITUNIFORMS.userDefined[0].y ) /
+			(UNITUNIFORMS.userDefined[0].w - UNITUNIFORMS.userDefined[0].y);
 		v_parameters.x = clamp(v_parameters.x * 1.0, 0.0, 1.0);
 	}
 

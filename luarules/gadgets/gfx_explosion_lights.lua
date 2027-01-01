@@ -19,6 +19,7 @@ if gadgetHandler:IsSyncedCode() then
 	local explosionTypes = {
 		Flame = true,
 		Cannon = true,
+		DGun = true,
 		LaserCannon = true,
 		BeamLaser = true,
 		MissileLauncher = true,
@@ -138,7 +139,7 @@ else -- Unsynced
 	end
 
 	function gadget:Shutdown()
-		gadgetHandler.RemoveSyncAction("explosion_light")
-		gadgetHandler.RemoveSyncAction("barrelfire_light")
+		gadgetHandler:RemoveSyncAction("explosion_light")
+		gadgetHandler:RemoveSyncAction("barrelfire_light")
 	end
 end

@@ -2351,6 +2351,20 @@
 					}
 				}
 			},
+			"CutsceneReached": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"cutsceneID": {
+						"name": "",
+						"description": ""
+					},
+					"timeElapsed": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"Event": {
 				"name": "",
 				"description": ""
@@ -3222,12 +3236,40 @@
 				"description": ""
 			}
 		},
+		"cutsceneScriptSettings": {
+			"duration": {
+				"name": "",
+				"description": ""
+			},
+			"lockInput": {
+				"name": "",
+				"description": ""
+			},
+			"showRadar": {
+				"name": "",
+				"description": ""
+			},
+			"steps": {
+				"name": "",
+				"description": ""
+			}
+		},
 		"cutsceneSettings": {
 			"script": {
 				"name": "",
 				"description": ""
 			},
 			"videoFile": {
+				"name": "",
+				"description": ""
+			}
+		},
+		"cutsceneStepSettings": {
+			"actions": {
+				"name": "",
+				"description": ""
+			},
+			"timeElapsed": {
 				"name": "",
 				"description": ""
 			}
@@ -3549,6 +3591,14 @@
 			}
 		},
 		"parameterTypes": {
+			"ActionID": {
+				"name": "",
+				"description": ""
+			},
+			"ActionIDs": {
+				"name": "",
+				"description": ""
+			},
 			"AiState": {
 				"name": "",
 				"description": ""
@@ -3625,7 +3675,11 @@
 				"name": "",
 				"description": ""
 			},
-			"CutsceneScriptID": {
+			"CutsceneScript": {
+				"name": "",
+				"description": ""
+			},
+			"CutsceneSteps": {
 				"name": "",
 				"description": ""
 			},

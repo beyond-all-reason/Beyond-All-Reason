@@ -429,7 +429,7 @@ local function preProcessTweakOptions()
 	for name, value in pairs(modOptions) do
 		local tweakType = name:match("^tweak([a-z]+)%d*$")
 		local index = tonumber(name:match("^tweak[a-z]+(%d*)$")) or 0
-		if (tweakType == "defs" or tweakType == "units") and index then
+		if (tweakType == "defs" or tweakType == "units") and value ~= "" then
 			table.insert(tweaks, { name = name, type = tweakType, index = index, value = value })
 		end
 	end
@@ -477,8 +477,8 @@ local function preProcessTweakOptions()
 				recordTweakFailure(name, postsFuncStr)
 			end
 		else
-			local success, tweakunits = pcall(BAR.Utilities.CustomKeyToUsefulTable, modOptions[name])
-			if success then
+			local success, tweakunits, err = pcall(BAR.Utilities.CustomKeyToUsefulTable, modOptions[name])
+			if success and not err then
 				if type(tweakunits) == "table" then
 					Spring.Echo("Loading " .. name .. " modoption")
 					for unitName, ud in pairs(UnitDefs) do
@@ -501,7 +501,7 @@ local function preProcessTweakOptions()
 				end
 			else
 				Spring.Echo("Failed to parse modoption", name, "with value", modOptions[name])
-				recordTweakFailure(name, tweakunits)
+				recordTweakFailure(name, err or tweakunits)
 			end
 		end
 	end
@@ -538,6 +538,14 @@ local function exportYardmaps()
 	end
 end
 
+local function processDeprecatedProperties()
+	for _, unitDef in pairs(UnitDefs) do
+		unitDef.customparams.maxthisunit = unitDef.maxthisunit or unitDef.unitrestricted
+		unitDef.maxthisunit = nil
+		unitDef.unitrestricted = nil
+	end
+end
+
 --------------------------------------------------------------
 -- UnitDef processing
 --------------------------------------------------------------
@@ -556,4 +564,5 @@ postProcessAllUnitDefs()
 postProcessRegularUnitDefs()
 postProcessScavengerUnitDefs()
 exportYardmaps()
+processDeprecatedProperties()
 publishTweakFailures()

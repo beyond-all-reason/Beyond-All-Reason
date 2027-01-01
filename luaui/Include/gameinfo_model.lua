@@ -178,22 +178,18 @@ local function tweakSlot(key)
 	return kind, tonumber(n) or 0
 end
 
-local function stripColorCodes(str)
-	return (string.gsub(str, "\255...", ""))
-end
-
 -- modoption names/descriptions live in language/<lang>/interface.json under the
 -- 'modoptions' namespace, the (english) texts inside modoptions.lua are the fallback for
 -- options that aren't translated yet
 local function getModoptionName(key)
 	local default = optionDefs[key] and optionDefs[key].name
-	default = default and stripColorCodes(default) or key
+	default = default and string.stripColorCodes(default) or key
 	-- a few names are multi line (lobby layout), here they are shown on a single row
 	return (string.gsub(BAR.I18N("modoptions." .. key .. ".name", { default = default }), "%s*\n%s*", " "))
 end
 
 local function getSectionName(key)
-	local default = sectionNames[key] and stripColorCodes(sectionNames[key]) or key
+	local default = sectionNames[key] and string.stripColorCodes(sectionNames[key]) or key
 	return BAR.I18N("modoptions." .. key .. ".name", { default = default })
 end
 
@@ -205,8 +201,10 @@ end
 -- normally has
 local function getModoptionTooltipText(key, showDefault)
 	local option = optionDefs[key]
-	local str =
-		BAR.I18N("modoptions." .. key .. ".desc", { default = option and stripColorCodes(option.desc or "") or "" })
+	local str = BAR.I18N(
+		"modoptions." .. key .. ".desc",
+		{ default = option and string.stripColorCodes(option.desc or "") or "" }
+	)
 	if option then
 		if option.min and option.max then
 			str = appendTooltipLine(
@@ -344,22 +342,15 @@ local function recordedValue(s)
 	return tonumber(s) or s
 end
 
--- A table's keys in a fixed order: numbers first and counting up, then names alphabetically.
-local function sortedKeys(t)
-	local keys = {}
-	for k in pairs(t) do
-		keys[#keys + 1] = k
+-- Orders a table's keys: numbers first and counting up, then names alphabetically.
+local function compareKeys(a, b)
+	local ta, tb = type(a), type(b)
+	if ta ~= tb then
+		return ta < tb
+	elseif ta == "number" or ta == "string" then
+		return a < b
 	end
-	table.sort(keys, function(a, b)
-		local ta, tb = type(a), type(b)
-		if ta ~= tb then
-			return ta < tb
-		elseif ta == "number" or ta == "string" then
-			return a < b
-		end
-		return tostring(a) < tostring(b)
-	end)
-	return keys
+	return tostring(a) < tostring(b)
 end
 
 -- Flattens a tweakunits def table into one source line per field, in the shape
@@ -371,7 +362,7 @@ local function collectDefLines(t, lines, depth, path, was)
 		lines[#lines + 1] = { depth = depth, parts = { { s = "...", k = "comment" } } }
 		return
 	end
-	for _, k in ipairs(sortedKeys(t)) do
+	for _, k in ipairs(table.sortedKeys(t, compareKeys)) do
 		local v = t[k]
 		local parts = {}
 		addKeyParts(k, parts)
@@ -617,15 +608,15 @@ local function decodeTweak(kind, value)
 		return formatSource(decoded), compileError, decoded
 	end
 
-	local ok, decoded = pcall(string.base64Decode, (string.gsub(value, "_", "=")))
+	local ok, decoded = pcall(string.base64Decode, (string.gsub(value, "_+$", "")))
 	if not ok then
 		return {}, BAR.I18N("ui.gameInfo.decodefailed")
 	end
 
-	local parsed, tweaks = pcall(BAR.Utilities.SafeLuaTableParser, decoded)
-	if parsed and type(tweaks) == "table" then
+	local parsed, tweaks, parseError = pcall(BAR.Utilities.SafeLuaTableParser, decoded)
+	if parsed and not parseError and type(tweaks) == "table" then
 		local lines = {}
-		for _, name in ipairs(sortedKeys(tweaks)) do
+		for _, name in ipairs(table.sortedKeys(tweaks, compareKeys)) do
 			local ud = tweaks[name]
 			if type(ud) == "table" and UnitDefNames[name] then
 				local from = #lines + 1
@@ -652,10 +643,10 @@ local function decodeTweak(kind, value)
 		return lines
 	end
 
-	-- Not a table after all, so it is treated as a snippet and checked like one.
-	local _, compileError = loadstring(decoded, "tweakunits")
+	-- The parser reads less than Lua does, so only the load the game does says whether the tweak is broken.
+	local _, compileError = loadstring("return " .. decoded, "tweakunits")
 
-	return formatSource(decoded), compileError or (not parsed and tostring(tweaks) or nil), decoded
+	return formatSource(decoded), compileError
 end
 
 ----------------------------------------------------------------
@@ -1013,6 +1004,9 @@ local function buildTeams(block)
 		local shortName, version
 		if Spring.GetAIInfo then
 			shortName, version = select(4, Spring.GetAIInfo(ai.teamID))
+			-- what the engine answers for an AI another player hosts
+			shortName = shortName ~= "UNKNOWN" and shortName or nil
+			version = version ~= "UNKNOWN" and version or nil
 		end
 		local what = shortName and shortName ~= "" and shortName or ai.luaAI or ""
 		if version and version ~= "" and not string.find(version, "^<") then
@@ -1686,8 +1680,10 @@ local spGetFeatureTeam = Spring.GetFeatureTeam
 local gaiaTeamId = Spring.GetGaiaTeamID()
 
 -- The wrecks and trees the map starts with, for the map's reclaimable totals: read once the
--- game has loaded them, before the content is built again.
+-- game has loaded them, before the content is built again. Read later in a game, it is what
+-- is left of them, as far as the player sees.
 function model.readReclaimable()
+	reclaimableMetal, reclaimableEnergy = 0, 0
 	for _, featureID in ipairs(spGetAllFeatures()) do
 		local metal, _, energy = spGetFeatureResources(featureID)
 		if spGetFeatureTeam(featureID) == gaiaTeamId then

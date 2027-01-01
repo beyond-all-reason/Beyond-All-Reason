@@ -471,8 +471,9 @@ end
 ---@param constructorIds table
 ---@param buildingId table
 ---@param shift table
+---@param insertAtFront boolean the build orders go in front of the queues, so the other builders keep theirs without a guard order
 ---@return table main builders, the ones that can make the selected building
-local function sortBuilders(units, constructorIds, buildingId, shift)
+local function sortBuilders(units, constructorIds, buildingId, shift, insertAtFront)
 	-- Add highest producing constructors to mainBuilders table + give guard orders to "inferior" constructors
 	local mainBuilders = {}
 	local secondaryBuilders = {}
@@ -490,7 +491,7 @@ local function sortBuilders(units, constructorIds, buildingId, shift)
 					break
 				end
 			end
-			if not canBuild then
+			if not canBuild and not insertAtFront then
 				secondaryBuilders[#secondaryBuilders + 1] = id
 			end
 		end
@@ -614,13 +615,12 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift)
 	end
 	local units = selectedUnits
 	local buildingId = cmds[1][1] -- assume they are all the same building id
-	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift)
+	local _, _, meta, _ = Spring.GetModKeyState()
+	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift, meta)
 
 	if not mainBuilders or #mainBuilders <= 0 then
 		return
 	end
-
-	local _, _, meta, _ = Spring.GetModKeyState()
 
 	local unitArray = {} -- make unit array to avoid extra work
 	for i = 1, #mainBuilders do

@@ -16,12 +16,6 @@ function gadget:GetInfo()
 	}
 end
 
-local enableGenericConfig = Spring.GetModOptions().mapatmospherics or "enabled"
-
---if VFS.FileExists("luarules/configs/Atmosphereconfigs/" .. Game.mapName .. ".lua") then
---elseif enableGenericConfig ~= "disabled" then
---end
-
 local currentMapname = Game.mapName:lower()
 local mapList = VFS.DirList("luarules/configs/Atmosphereconfigs/", "*.lua")
 
