@@ -169,6 +169,7 @@ local trackedUnitData = {
 	airEngage = {},
 	groundEngage = {},
 	canCloak = {},
+	allTerrainDirectFire = {},
 }
 
 for unitDefID, unitDef in pairs(UnitDefs) do
@@ -182,6 +183,7 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 		resurrectingUnits[unitDefID] = true
 	end
 
+	local longestGroundWeaponType
 	if unitDef.weapons and #unitDef.weapons > 0 then
 		local maximumGroundWeaponRange = 0
 		local maximumAirWeaponRange = 0
@@ -206,6 +208,9 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 					elseif isUnderwaterOnly then
 						maximumUnderwaterWeaponRange = math.max(maximumUnderwaterWeaponRange, weaponDef.range)
 					else
+						if weaponDef.range > maximumGroundWeaponRange then
+							longestGroundWeaponType = weaponDef.type
+						end
 						maximumGroundWeaponRange = math.max(maximumGroundWeaponRange, weaponDef.range)
 						if weapon.onlyTargets and weapon.onlyTargets.vtol then
 							maximumAirWeaponRange = math.max(maximumAirWeaponRange, weaponDef.range)
@@ -229,6 +234,17 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	local isObjective = objectifyUnitDefs[unitDefID] == true
 	trackedUnitData.canFly[unitDefID] = unitDef.canFly == true
 	trackedUnitData.height[unitDefID] = unitDef.height or 0
+	local ALL_TERRAIN_MAX_SLOPE = 0.99 -- the engine stores a 90 degree limit as 1
+	local moveDef = unitDef.moveDef
+	local isAllTerrain = moveDef.maxSlope ~= nil
+		and moveDef.maxSlope >= ALL_TERRAIN_MAX_SLOPE
+		and moveDef.smClass ~= Game.speedModClasses.Ship
+	local hasDirectFire = longestGroundWeaponType == "BeamLaser"
+		or longestGroundWeaponType == "LaserCannon"
+		or longestGroundWeaponType == "LightningCannon"
+		or longestGroundWeaponType == "Flame"
+		or longestGroundWeaponType == "MissileLauncher"
+	trackedUnitData.allTerrainDirectFire[unitDefID] = isAllTerrain and hasDirectFire
 	trackedUnitData.capturableOrObjective[unitDefID] = isObjective or unitDef.capturable ~= false
 	if
 		unitDef.canCloak
@@ -1047,6 +1063,27 @@ local function issueCombatMove(unitID, unitDefID, weaponRange, targetX, targetZ,
 		return
 	end
 	local desiredRange = weaponRange * COMBAT_ENGAGE_RANGE_RATIO
+	if trackedUnitData.allTerrainDirectFire[unitDefID] then -- a spot far below the target has no line of fire, so step closer until level
+		local ENGAGE_MAX_DEPTH_BELOW_TARGET = 100
+		local ENGAGE_RANGE_STEPS = 4
+		local lowestEngageHeight = spGetGroundHeight(targetX, targetZ) - ENGAGE_MAX_DEPTH_BELOW_TARGET
+		for stepsLeft = ENGAGE_RANGE_STEPS, 1, -1 do
+			local steppedRange = desiredRange * stepsLeft / ENGAGE_RANGE_STEPS
+			local steppedX = targetX + deltaX / distance * steppedRange
+			local steppedZ = targetZ + deltaZ / distance * steppedRange
+			local steppedY = spGetGroundHeight(steppedX, steppedZ)
+			local isHighEnough = steppedY >= lowestEngageHeight
+			if
+				isHighEnough
+				and (
+					stepsLeft == ENGAGE_RANGE_STEPS or isMoveTargetTraversable(unitDefID, steppedX, steppedY, steppedZ)
+				)
+			then
+				desiredRange = steppedRange
+				break
+			end
+		end
+	end
 	local targetMoveX = targetX + deltaX / distance * desiredRange
 	local targetMoveZ = targetZ + deltaZ / distance * desiredRange
 	if targetMoveX < 0 or targetMoveX > MAP_SIZE_X or targetMoveZ < 0 or targetMoveZ > MAP_SIZE_Z then
@@ -1356,15 +1393,7 @@ local function hasGameEndExplosionStarted() -- last living ally means the end-ga
 		for teamIndex = 1, #teamList do
 			local teamID = teamList[teamIndex]
 			if teamID ~= gaiaTeamID then
-				local teamLuaAI = spring.GetTeamLuaAI(teamID)
-				if
-					not (
-						teamLuaAI
-						and (
-							string.find(teamLuaAI, "Scavengers", 1, true) or string.find(teamLuaAI, "Raptors", 1, true)
-						)
-					)
-				then
+				if not BAR.Utilities.IsPvETeam(teamID) then
 					local _, _, isDead = spring.GetTeamInfo(teamID, false)
 					if not isDead then
 						allyTeamIsAlive = true

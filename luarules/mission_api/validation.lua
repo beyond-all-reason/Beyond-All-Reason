@@ -58,6 +58,7 @@ local function createValidationContext(mission, report)
 		-- Game setup:
 		Teams = missionAPI.Teams or {},
 		Alliances = missionAPI.Alliances or {},
+		DummyTeams = missionAPI.DummyTeams or {},
 		SavedVariables = missionAPI.SavedVariables or {},
 		GameSetupErrors = missionAPI.GameSetupErrors or {},
 

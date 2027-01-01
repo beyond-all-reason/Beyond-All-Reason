@@ -213,10 +213,8 @@ local function parseLabelsFile(path)
 	if not raw or raw == "" then
 		return nil, "empty"
 	end
-	local ok, data = pcall(function()
-		return loadstring(raw, nil, {})()
-	end)
-	if not ok or type(data) ~= "table" or type(data.labels) ~= "table" then
+	local data = VFS.Include("common/map_export.lua").loadTable(raw)
+	if not data or type(data.labels) ~= "table" then
 		return nil, "parse failed"
 	end
 	local labels = {}
@@ -270,13 +268,8 @@ local function findLabel(id)
 	return nil
 end
 
-local function escapeRml(s)
-	s = tostring(s or "")
-	return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
-end
-
 local function renderMultiline(s)
-	return (escapeRml(s):gsub("\n", "<br/>"))
+	return (string.escapeXml(s):gsub("\n", "<br/>"))
 end
 
 local function snippet(s)
@@ -285,9 +278,9 @@ local function snippet(s)
 		return "(empty label)"
 	end
 	if #s > SNIPPET_LEN then
-		return escapeRml(s:sub(1, SNIPPET_LEN - 1)) .. "&#8230;"
+		return string.escapeXml(s:sub(1, SNIPPET_LEN - 1)) .. "&#8230;"
 	end
-	return escapeRml(s)
+	return string.escapeXml(s)
 end
 
 local function displayAuthor(L)
@@ -341,10 +334,10 @@ local function refreshPopupContent()
 		return
 	end
 	if state.popupAuthorEl then
-		state.popupAuthorEl.inner_rml = escapeRml(displayAuthor(L))
+		state.popupAuthorEl.inner_rml = string.escapeXml(displayAuthor(L))
 	end
 	if state.popupDateEl then
-		state.popupDateEl.inner_rml = escapeRml(L.created or "")
+		state.popupDateEl.inner_rml = string.escapeXml(L.created or "")
 	end
 	if state.popupDotEl then
 		state.popupDotEl:SetAttribute("style", "background-color: " .. L.color .. ";")
@@ -482,7 +475,7 @@ local function rebuildUi()
 			local prev = doc:CreateElement("div")
 			prev:SetClass("ml-dot-preview", true)
 			prev.inner_rml = '<div class="ml-preview-author">'
-				.. escapeRml(displayAuthor(L))
+				.. string.escapeXml(displayAuthor(L))
 				.. '</div><div class="ml-preview-text">'
 				.. snippet(L.text)
 				.. "</div>"
@@ -534,7 +527,7 @@ local function rebuildUi()
 			local body = doc:CreateElement("div")
 			body:SetClass("ml-item-body", true)
 			body.inner_rml = '<div class="ml-item-author">'
-				.. escapeRml(displayAuthor(L))
+				.. string.escapeXml(displayAuthor(L))
 				.. '</div><div class="ml-item-snippet">'
 				.. snippet(L.text)
 				.. "</div>"

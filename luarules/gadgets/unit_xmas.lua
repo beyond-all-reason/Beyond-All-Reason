@@ -11,7 +11,7 @@ function gadget:GetInfo()
 		author = "Floris",
 		date = "October 2017",
 		license = "GNU GPL, v2 or later",
-		layer = 0,
+		layer = 6, -- after unit_resurrected.lua (layer 5) so previous_xp/state rules params can be copied, and before game_zombies.lua (layer 7)
 		enabled = true,
 	}
 end
@@ -37,6 +37,10 @@ end
 
 -------------------------------------------------------------------------------
 if not gadgetHandler:IsSyncedCode() then
+	if not gl.SetUnitBufferUniforms then
+		return false
+	end
+
 	local uniformcache = { 0 }
 	function gadget:UnitCreated(unitID, unitDefID)
 		if decorationUdefIDs[unitDefID] then
@@ -49,6 +53,7 @@ end
 -------------------------------------------------------------------------------
 
 local maxDecorations = 400
+local minUnitHeadroom = 150 -- balls count towards the unit limit: only spawn them while the team keeps this many free slots
 local candycaneAmount = math.ceil((Game.mapSizeX * Game.mapSizeZ) / 1800000)
 local candycaneSnowMapMult = 2.5
 local addGaiaBalls = false -- if false, only own team colored balls are added
@@ -128,6 +133,7 @@ local createdDecorations = {}
 local gaiaTeamID = Spring.GetGaiaTeamID()
 local random = math.random
 local GetGroundHeight = Spring.GetGroundHeight
+local spGetTeamMaxUnits = Spring.GetTeamMaxUnits
 local initiated
 
 require("luarules/configs/map_biomes")
@@ -209,7 +215,8 @@ function gadget:GameFrame(n)
 	end
 
 	-- add destroyed unit decorations
-	if enableUnitDecorations then
+	if enableUnitDecorations and createDecorations[1] then
+		local roomLeft = {} -- per team: free unit slots above minUnitHeadroom, counted down as balls spawn
 		for _, data in ipairs(createDecorations) do
 			local i = 0
 			local uID
@@ -219,12 +226,21 @@ function gadget:GameFrame(n)
 				if addGaiaBalls and random() > 0.5 then
 					teamID = gaiaTeamID
 				end
-				local size = math.clamp(math.floor(hasDecoration[data[5]][4]), 1, #decorationSizes) -- retrieve max size
-				size = math.min(size, (math.ceil((size * 0.35) + (math.random() * (size * 0.65))))) -- pick a size
-				local decorationDefID =
-					decorationSizes[size][math.floor(1 + (math.random() * (#decorationSizes[size] - 0.001)))] -- pick one of 2 variants/textured baubles
-				uID = Spring.CreateUnit(decorationDefID, data[1], data[2], data[3], 0, teamID)
+				local room = roomLeft[teamID]
+				if not room then
+					local maxUnits, teamUnits = spGetTeamMaxUnits(teamID)
+					room = (maxUnits and teamUnits) and (maxUnits - teamUnits - minUnitHeadroom) or 0
+				end
+				uID = nil
+				if room > 0 then
+					local size = math.clamp(math.floor(hasDecoration[data[5]][4]), 1, #decorationSizes) -- retrieve max size
+					size = math.min(size, (math.ceil((size * 0.35) + (math.random() * (size * 0.65))))) -- pick a size
+					local decorationDefID =
+						decorationSizes[size][math.floor(1 + (math.random() * (#decorationSizes[size] - 0.001)))] -- pick one of 2 variants/textured baubles
+					uID = Spring.CreateUnit(decorationDefID, data[1], data[2], data[3], 0, teamID)
+				end
 				if uID ~= nil then
+					room = room - 1
 					decorationCount = decorationCount + 1
 					decorations[uID] = Spring.GetGameFrame()
 						+ hasDecoration[data[5]][3]
@@ -238,6 +254,7 @@ function gadget:GameFrame(n)
 						(random() - 0.5) * (impulseMult / 2)
 					)
 				end
+				roomLeft[teamID] = room
 				i = i + 1
 			end
 		end
@@ -269,7 +286,7 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 	end
 end
 
-function gadget:FeatureCreated(featureID, allyTeam)
+function gadget:FeatureCreated(featureID, allyTeam, sourceID)
 	-- replace comwreck with xmas comwreck
 	if isComWreck[Spring.GetFeatureDefID(featureID)] then
 		local px, py, pz = Spring.GetFeaturePosition(featureID)
@@ -278,12 +295,21 @@ function gadget:FeatureCreated(featureID, allyTeam)
 		local heading = Spring.GetFeatureHeading(featureID)
 		local teamID = Spring.GetFeatureTeam(featureID)
 		local featureResurrect, resurrectFacing = Spring.GetFeatureResurrect(featureID)
+		local rulesParams = Spring.GetFeatureRulesParams(featureID)
 		Spring.DestroyFeature(featureID)
 		local xmasFeatureID = Spring.CreateFeature(xmasComwreckDefID, px, py, pz, heading, teamID)
 		if xmasFeatureID then
 			Spring.SetFeatureRotation(xmasFeatureID, rx, ry, rz)
 			Spring.SetFeatureDirection(xmasFeatureID, dx, dy, dz, rightx, righty, rightz)
-			Spring.SetFeatureResurrect(xmasFeatureID, featureResurrect, resurrectFacing, 0)
+			if featureResurrect and featureResurrect ~= "" then
+				Spring.SetFeatureResurrect(xmasFeatureID, featureResurrect, resurrectFacing, 0)
+			end
+			for paramName, paramValue in pairs(rulesParams) do
+				Spring.SetFeatureRulesParam(xmasFeatureID, paramName, paramValue)
+			end
+			if GG.Zombies and GG.Zombies.RegisterFeature then
+				GG.Zombies.RegisterFeature(xmasFeatureID, sourceID)
+			end
 		end
 	end
 end

@@ -1,6 +1,13 @@
 # December
 - [Controls] A default right-click keeps the target you pressed on and uses the modifier keys held when you release the mouse button.
 - [Controls] With CustomFormations2 disabled, right-drag from one end of a movement front to the other to place it.
+- [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
+- [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
+- [Tractor Beams Modoption] Commandos can be hit by direct fire again after their transport is shot down.
+- [Controls] Quick Mex and Geo show a faint extractor at the cursor with a line to the snapped build position.
+- [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
+- [Controls] Area Mex chooses build positions along the route to reduce builder travel distance.
+- [Controls] Quick Mex: right-click a queued metal extractor to cancel just that build, even when placed away from the spot center.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
   - -12 speed
@@ -140,7 +147,10 @@
     - 65m → 95m cost, 450 → 600 health (Cortex)
     - 57m → 90m cost, 335 → 450 health (Armada)
     - 52m → 85m cost, 210 → 350 health (Legion)
-    - Heavy mine 2800e / 700 bt → 2500e / 500 bt
+- [Mines]
+  - Heavy mine 2800e / 700 bt → 2500e / 500 bt
+  - Consistent build grid locations across builders: fixed for T2 engineers and Commando.
+  - Medium mines are selected by default in the Commando's grid combat menu.
 - [T1 vehicle constructors]
     - -15% health
 - [T2 mexes]
@@ -152,14 +162,49 @@
 - [T2 shipyards]
     - Cheaper to match the cost of land T2 factories
     - 2900m / 9700e / 24000 bt → 2600m / 15000e / 27000bt
+- [Zombies]
+  - All buildings that have risen as zombies self-destruct after 5 minutes. Before, the most expensive ones stayed forever and the rest vanished without an explosion.
+  - Zombie buildings captured by a player no longer expire.
 - [Extra Units]
+  - New unit: the Mygalomorph. Replaces the Epic Pawn in the Armada Gantry.
+  - Epic units no longer crush big wrecks by walking over them, only the same wrecks as Titan and Juggernaut
+  - Forge renamed to Smithy. Metal cost 330 -> 310, health 2000 -> 1500, speed 49.5 -> 62, buildpower 140 -> 120, no EMP resist. Flamethrower range 410 -> 215, area of effect 128 -> 48, DPS 158 -> 153, and made accurate.
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
   - Dragon's Constitution health 9600 -> 5600, metal cost 1250 -> 1060
   - Obligator missile damage 255 -> 314
+  - Epic Pulsar range 1800 -> 1580, damage 48000 -> 40000, damage to commanders 480 -> 3000, reload 15s -> 12.5s
+  - Epic Arquebus damage 6000 -> 9000, damage to commanders 1000 -> 1400, range 1600 -> 1460, shot charge time 12s -> 10s, build time 300000 -> 240000, health 40000 -> 36000
+  - Epic Goblin health 15800 -> 19600, range 475 -> 525
+  - Epic Tumbleweed speed 20.1 -> 23.6, metal cost 15000 -> 10400, energy cost 150000 -> 169000, health 67000 -> 60000
+  - Epic Recluse rocket damage 500 -> 620, reload 10s -> 8.2s, speed 36 -> 42, health 28000 -> 23500, metal cost 7500 -> 6600, energy cost 75000 -> 81000
+  - Ratte build time 250000 -> 520000, turret turn speed 80 -> 64
+  - Vesuvius metal cost 30000 -> 26000, main cannon area of effect 350 -> 380 with less falloff
+  - Epic Karganeth missile damage 700 -> 670, build time 120000 -> 210000
+  - Deadeye health 2700 -> 1980, much smaller explosion when it dies
+  - Mini Starfall damage to shields 110 -> 30 per shell
+- [Scavengers]
+  - New final boss: the Devourer. Its weapons fire in turns.
+  - Devour Ability: the boss grows hungry over time, shown as a Boss Hunger bar on the Scavengers panel. When hungry it attempts to consume all that's around it. If it eats enough, it releases a deadly blast.
+  - Raise Ability: once below 60% health it resurrects wrecks to become its Scavenger servants.
+  - Burnout Ability: it stops, marks the ground, then floods it with a toxic charged cloud that burns anything inside it for 4% of its max health and 700 damage every second.
+  - The boss now uses its Burnout Ability more often when many units crowd around it.
+  - Healback Ability: after losing a lot of health quickly, it restores some of what's lost and shields itself for a few seconds. Damage absorbed by that shield heals it.
+  - Overheats when in battle. When overheated it stops and takes extra damage, then releases a shockwave as it recovers.
+  - It stomps to push back units that crowd it.
+  - Its arms no longer fire heat rays.
+  - The previous final boss is now called Colossus and appears as a miniboss, one alive at most.
+  - Each boss is a single unit and its stats follow the lobby difficulty. Health scales with player count and map size.
+  - Endless mode spawns one more boss each round.
+  - The Devourer's wreck can no longer be resurrected.
+- [Fixed] 
+  - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
+  - Extra units no longer go missing from air factories when Tractor beams are on.
+  - Zombie wrecks could still rise as a whole pack instead of a single unit, mostly when a weapon reduced the wreck to a heap or when several zombies of one type died close together.
+  - All-terrain zombies no longer get stuck under the hill
+  - Advanced Construction Turret hitboxes match their models. They reached above the Armada and Legion ones and left the top of the Cortex one uncovered.
 
 # November
-- [Aircraft] Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.
   - Spidergeddon is removed for being too spooky.
@@ -191,6 +236,7 @@
   - Support units stay on hold position when their lab is on maneuver or roam: Ballista, Barrage, Belcher, Inferno, Medusa, Salacia, Hippocampus, Lance, Wheelie
   - Commander D-Gun damage to raptor queens 99999 -> 10, scav bosses 1000 -> 10
 - [Fixed]
+  - Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
   - Transport load and unload orders are more reliable, and transports keep their command queues intact.
   - Units clearing a build site move a shorter distance and do better at remaining clear until the build starts.
   - Rejoining a match in progress after having units taken no longer leaves you stuck with a unit limit of zero.

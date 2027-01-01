@@ -29,7 +29,9 @@ local activeCmdID
 local emptyInfo = false
 local showEngineTooltip = false -- straight up display old engine delivered text
 
+local dynamicBuildOptions = require("common/dynamicBuildOptions")
 local iconTypes = require("gamedata/icontypes")
+local unitBlocking = require("common/unitBlocking")
 local weaponInfo = require("common/weapons")
 
 local vsx, vsy = Spring.GetViewGeometry()
@@ -93,9 +95,11 @@ local selectionHowto = tooltipTextColor
 
 local anonymousName = "?????"
 
+local selectionTooltip = {} -- the texts of the last hovered unit type
+
 local dlistGuishader, bgpadding, ViewResizeUpdate, texOffset, displayMode
 local loadedFontSize, font, font2, font2, cfgDisplayUnitID, cfgDisplayUnitDefID, rankTextures
-local cellRect, cellPadding, cornerSize, cellsize, cellHovered
+local cellRect, cellPadding, cornerSize, cellsize
 local gridHeight, selUnitsSorted, selUnitsCounts, selectionCells, customInfoArea, contentPadding
 local displayUnitID, displayUnitDefID, doUpdateClock
 local contentWidth, bfcolormap, selUnitTypes
@@ -168,8 +172,7 @@ end
 
 local unitDefInfo = {}
 local unitRestricted = {}
-local isWaterUnit = {}
-local isGeothermalUnit = {}
+local blockedUnits, builderBlockedUnits = {}, {} -- the local team's build blocks, also per builder UnitDefID
 
 -- Cache frequently used translated strings
 local cachedTranslations = {}
@@ -236,27 +239,7 @@ local function refreshUnitInfo()
 			unitDefInfo[unitDefID].icontype = iconTypes[unitDef.iconType].bitmap
 		end
 
-		if
-			unitDef.name == "armdl"
-			or unitDef.name == "cordl"
-			or unitDef.name == "legctl"
-			or unitDef.name == "armlance"
-			or unitDef.name == "cortitan"
-			or unitDef.name == "legatorpbomber"
-			or (unitDef.minWaterDepth > 0 or unitDef.modCategories.ship)
-		then
-			if
-				not (unitDef.modCategories.hover or (unitDef.modCategories.mobile and unitDef.modCategories.canbeuw))
-			then
-				isWaterUnit[unitDefID] = true
-			end
-		end
-
-		if unitDef.needGeo then
-			isGeothermalUnit[unitDefID] = true
-		end
-
-		if unitDef.maxThisUnit == 0 then
+		if unitDef.maxThisUnit == 0 or tonumber(unitDef.customParams.maxthisunit) == 0 then
 			unitRestricted[unitDefID] = true
 		end
 
@@ -292,8 +275,12 @@ local function refreshUnitInfo()
 			end
 		end
 		if unitDef.isTransport then
-			unitDefInfo[unitDefID].transport =
-				{ unitDef.transportMass, unitDef.transportSize, unitDef.transportCapacity }
+			unitDefInfo[unitDefID].transport = {
+				unitDef.transportMass,
+				unitDef.transportSize,
+				unitDef.transportCapacity,
+				tonumber(unitDef.customParams.transporterseats), -- tractor beam transports: seats
+			}
 		end
 		if unitDef.customParams.paralyzemultiplier then
 			unitDefInfo[unitDefID].paralyzeMult = tonumber(unitDef.customParams.paralyzemultiplier)
@@ -370,29 +357,28 @@ local function refreshUnitInfo()
 		end
 
 		local function calculateWeaponDPS(def, damage)
-			local reloadDPS = damage * (def.salvoSize * def.projectiles) / def.reload
-			local stockpileDPS = damage
-				* (def.salvoSize * def.projectiles)
-				/ (def.stockpile and def.stockpileTime / 30 or def.reload)
+			local shots, _, _, period = weaponInfo.GetFiringCycle(def, def.reload)
+			local reloadDPS = damage * shots / period
+			local stockpileDPS = damage * shots / (def.stockpile and def.stockpileTime / 30 or period)
 			return math_min(reloadDPS, stockpileDPS), math_max(reloadDPS, stockpileDPS)
 		end
 
 		local function calculateClusterDPS(def, damage)
-			local munition = unitDef.name .. "_" .. def.customParams.cluster_def
+			local munition = WeaponDefNames[def.customParams.cluster_def]
 			local cmNumber = def.customParams.cluster_number
-			local cmDamage = WeaponDefNames[munition].damages[0]
+			local cmDamage = munition and munition.damages[0] or 0
 
-			local mainDps = (def.salvoSize * def.projectiles) / def.reload * damage
-			local cmunDps = (def.salvoSize * def.projectiles) / def.reload * (cmNumber * cmDamage)
+			local shots, _, _, period = weaponInfo.GetFiringCycle(def, def.reload)
+			local mainDps = shots / period * damage
+			local cmunDps = shots / period * (cmNumber * cmDamage)
 			return mainDps, mainDps + cmunDps
 		end
 
 		local function calculateAreaDPS(def, damage)
-			local burst = def.salvoSize * def.projectiles
-			local impactDps = damage * burst / def.reload
+			local shots, _, _, period = weaponInfo.GetFiringCycle(def, def.reload)
+			local impactDps = damage * shots / period
 			local areaDps = def.customParams.area_onhit_damage -- by definition
-			local damageMax =
-				math_max(impactDps + areaDps, areaDps * burst * def.customParams.area_onhit_time / def.reload)
+			local damageMax = math_max(impactDps + areaDps, areaDps * shots * def.customParams.area_onhit_time / period)
 			return impactDps, damageMax
 		end
 
@@ -413,10 +399,11 @@ local function refreshUnitInfo()
 
 		-----------------------------------------------------
 
-		local unitExempt = false
+		local unitExempt = false -- the unit's DPS comes from hand-picked weapons only
 
 		local function refreshUnitWeaponInfo(i, weaponDef, isPrimaryWeapon)
 			unitDefInfo[unitDefID].weapons[i] = weaponDef
+			local weaponCounted = false -- a special branch already added this weapon's DPS
 
 			if isPrimaryWeapon and weapons[i].onlyTargets.vtol then
 				unitDefInfo[unitDefID].isAaUnit = true -- displays airLOS range
@@ -447,7 +434,9 @@ local function refreshUnitInfo()
 				then
 					unitExempt = true -- NB: I hate this thing
 					if weaponDef.customParams.smart_priority then
-						addDPS(calculateWeaponDPS(weaponDef, weaponDef.damages[0]))
+						local isCluster = weaponDef.customParams.cluster_def
+						local calculateDPS = isCluster and calculateClusterDPS or calculateWeaponDPS
+						addDPS(calculateDPS(weaponDef, weaponDef.damages[0]))
 					end
 				elseif
 					unitDef.customParams.evocomlvl -- use primary weapon for evolving commanders
@@ -470,7 +459,7 @@ local function refreshUnitInfo()
 
 						if weaponDef.type == "BeamLaser" then
 							addDPS(calculateLaserDPS(weaponDef, weaponDef.damages[0]))
-						elseif weaponDef.customParams.cluster then -- Bullets that shoot other, smaller bullets
+						elseif weaponDef.customParams.cluster_def then -- Bullets that shoot other, smaller bullets
 							addDPS(calculateClusterDPS(weaponDef, weaponDef.damages[0]))
 						elseif weapons[i].onlyTargets.vtol ~= nil then
 							addDPS(calculateWeaponDPS(weaponDef, weaponDef.damages[armorIndex.vtol])) --Damage to air category
@@ -495,36 +484,45 @@ local function refreshUnitInfo()
 						addDPS(calculateWeaponDPS(weaponDef, weaponDef.damages[0])) --Damage to default armor category
 					end
 				elseif weaponDef.customParams.area_onhit_damage and weaponDef.customParams.area_onhit_time then
-					unitExempt = true
+					weaponCounted = true
 					addDPS(calculateAreaDPS(weaponDef, weaponDef.damages[0]))
-				elseif weaponDef.customParams.cluster then -- Bullets that explode into other, smaller bullets
-					unitExempt = true
+				elseif weaponDef.customParams.cluster_def then -- Bullets that explode into other, smaller bullets
+					weaponCounted = true
 					addDPS(calculateClusterDPS(weaponDef, weaponDef.damages[0]))
 				elseif weaponDef.customParams.speceffect == "split" then -- Bullets that split into other, smaller bullets
-					unitExempt = true
+					weaponCounted = true
 					local splitd = WeaponDefNames[weaponDef.customParams.speceffect_def].damages[0]
 					local splitn = weaponDef.customParams.number or 1
 					addDPS(calculateWeaponDPS(weaponDef, splitd * splitn))
 				elseif weaponDef.customParams.spark_forkdamage then -- Lightning
-					unitExempt = true
-					addDPS(calculateWeaponDPS(weaponDef, weaponDef.damages[0]))
+					weaponCounted = true
+					local minDPS, maxDPS = calculateWeaponDPS(weaponDef, weaponDef.damages[0])
 					-- Sparks cannot retarget the original unit they hit, so add them as secondary damages.
 					local forkDamageRate = weaponDef.customParams.spark_forkdamage
-					addSecondaryDPS(calculateWeaponDPS(weaponDef, weaponDef.damages[0] * forkDamageRate))
-					if unitExempt and weaponDef.paralyzer then -- DPS => EMP
-						unitDefInfo[unitDefID].minemp = unitDefInfo[unitDefID].mindps
-						unitDefInfo[unitDefID].maxemp = unitDefInfo[unitDefID].maxdps
-						unitDefInfo[unitDefID].mindps = nil
-						unitDefInfo[unitDefID].maxdps = nil
+					local minSparkDPS, maxSparkDPS =
+						calculateWeaponDPS(weaponDef, weaponDef.damages[0] * forkDamageRate)
+					if weaponDef.paralyzer then -- DPS => EMP
+						unitDefInfo[unitDefID].minemp = (unitDefInfo[unitDefID].minemp or 0) + minDPS
+						unitDefInfo[unitDefID].maxemp = (unitDefInfo[unitDefID].maxemp or 0) + maxDPS + maxSparkDPS
+					else
+						addDPS(minDPS, maxDPS)
+						addSecondaryDPS(minSparkDPS, maxSparkDPS)
 					end
 				end
 
 				if unitDefInfo[unitDefID].mainWeapon == 0 then
 					unitDefInfo[unitDefID].mainWeapon = i
 					unitDefInfo[unitDefID].range = weaponDef.range
-					unitDefInfo[unitDefID].reloadTime = weaponDef.customParams.dronesuesestockpile
-							and weaponDef.stockpileTime
-						or weaponDef.reload
+					if weaponDef.customParams.dronesusestockpile then
+						unitDefInfo[unitDefID].reloadTime = weaponDef.stockpileTime / Game.gameSpeed
+						unitDefInfo[unitDefID].reloadIsDroneBuild = true
+					else
+						unitDefInfo[unitDefID].reloadTime = weaponDef.reload
+					end
+				end
+				if weaponCounted then
+					setEnergyAndMetalCosts(weaponDef)
+					return
 				end
 				if weaponDef.type == "BeamLaser" and not unitExempt then -- BeamLaser dps calc
 					local defDmg
@@ -546,11 +544,19 @@ local function refreshUnitInfo()
 					end
 				elseif weaponDef.paralyzer == true and unitDef.name ~= "armthor" then -- exclude thor emp missile
 					local defDmg = weaponDef.damages[0] --Damage to default armor category
-					local emp = math_floor(defDmg * weaponDef.salvoSize / weaponDef.reload)
+					local shots, _, _, period = weaponInfo.GetFiringCycle(weaponDef, weaponDef.reload)
+					local emp = math_floor(defDmg * shots / period)
+					if not unitExempt then
+						setEnergyAndMetalCosts(weaponDef)
+					end
 					unitDefInfo[unitDefID].minemp = emp
 					unitDefInfo[unitDefID].maxemp = emp
-					unitDefInfo[unitDefID].range = weaponDef.range
-					unitDefInfo[unitDefID].reloadTime = weaponDef.reload
+					-- a main weapon that does damage keeps its own range and reload time on display
+					if unitDefInfo[unitDefID].weapons[unitDefInfo[unitDefID].mainWeapon].paralyzer then
+						unitDefInfo[unitDefID].mainWeapon = i
+						unitDefInfo[unitDefID].range = weaponDef.range
+						unitDefInfo[unitDefID].reloadTime = weaponDef.reload
+					end
 				end
 				if weaponDef.type ~= "BeamLaser" and weaponDef.paralyzer ~= true and not unitExempt then
 					local defDmg
@@ -645,6 +651,50 @@ end
 local groups, unitGroup = {}, {} -- retrieves from buildmenu in initialize
 local unitOrder = {} -- retrieves from buildmenu in initialize
 
+local patchedBuilders = {} -- the builders a runtime change was applied to
+
+local function patchBuildOption(builderDefID, builtDefID, added)
+	local buildOptions = unitDefInfo[builderDefID].buildOptions
+	if buildOptions then
+		dynamicBuildOptions.patch(buildOptions, builtDefID, added)
+		patchedBuilders[builderDefID] = true
+	end
+end
+
+-- the local team's runtime changes
+local function patchBuildOptions()
+	for builderDefID, options in pairs(dynamicBuildOptions.getChanges(myTeamID)) do
+		for builtDefID, added in pairs(options) do
+			patchBuildOption(builderDefID, builtDefID, added)
+		end
+	end
+end
+
+-- order buildoptions like the buildmenu
+local function sortBuildOptions(builders)
+	if not next(unitOrder) then
+		return
+	end
+	for uDefID in pairs(builders) do
+		local def = unitDefInfo[uDefID]
+		if def.buildOptions then
+			local temp = {}
+			for i, udid in pairs(def.buildOptions) do
+				temp[udid] = i
+			end
+			local newBuildOptions = {}
+			local newBuildOptionsCount = 0
+			for k, orderUDefID in pairs(unitOrder) do
+				if temp[orderUDefID] then
+					newBuildOptionsCount = newBuildOptionsCount + 1
+					newBuildOptions[newBuildOptionsCount] = orderUDefID
+				end
+			end
+			unitDefInfo[uDefID].buildOptions = newBuildOptions
+		end
+	end
+end
+
 local function clearSelectionUnitpicWarmQueue()
 	local warm = selectionUnitpicWarm
 	for defID in pairs(warm.queuedSet) do
@@ -728,46 +778,15 @@ local function flushSelectionUnitpicWarmQueue()
 	return warm.count == 0
 end
 
-local unitDisabled = {}
-local minWaterUnitDepth = -11
-local showWaterUnits = false
-local _, _, mapMinWater, _ = Spring.GetGroundExtremes()
-if mapMinWater <= minWaterUnitDepth then
-	showWaterUnits = true
-end
--- make them a disabled unit (instead of removing it entirely)
-if not showWaterUnits then
-	for unitDefID, _ in pairs(isWaterUnit) do
-		unitDisabled[unitDefID] = true
-	end
+local function loadBlocked()
+	blockedUnits = unitBlocking.getBlockedUnitDefs(myTeamID)
+	builderBlockedUnits = unitBlocking.getBuilderBlockedUnitDefs(myTeamID)
 end
 
-local showGeothermalUnits = false
-local function checkGeothermalFeatures()
-	showGeothermalUnits = false
-	local geoThermalFeatures = {}
-	for defID, def in pairs(FeatureDefs) do
-		if def.geoThermal then
-			geoThermalFeatures[defID] = true
-		end
-	end
-	local features = Spring.GetAllFeatures()
-	for i = 1, #features do
-		if geoThermalFeatures[Spring.GetFeatureDefID(features[i])] then
-			showGeothermalUnits = true
-			break
-		end
-	end
-	-- make them a disabled unit (instead of removing it entirely)
-	for unitDefID, _ in pairs(isGeothermalUnit) do
-		if not showGeothermalUnits then
-			unitDisabled[unitDefID] = true
-		else
-			if not isWaterUnit[unitDefID] or showWaterUnits then
-				unitDisabled[unitDefID] = nil
-			end
-		end
-	end
+-- whether the shown builder can't build it
+local function isBlocked(unitDefID)
+	local builderBlocked = builderBlockedUnits[displayUnitDefID]
+	return unitRestricted[unitDefID] or blockedUnits[unitDefID] or (builderBlocked and builderBlocked[unitDefID])
 end
 
 local function checkGuishader(force)
@@ -779,8 +798,33 @@ local function checkGuishader(force)
 end
 
 function widget:PlayerChanged(playerID)
+	local previousTeamID = myTeamID
 	myTeamID = Spring.GetLocalTeamID()
 	mySpec = Spring.GetSpectatingState()
+	if myTeamID ~= previousTeamID then
+		loadBlocked()
+		for uDefID in pairs(patchedBuilders) do
+			unitDefInfo[uDefID].buildOptions = UnitDefs[uDefID].buildOptions
+		end
+		patchBuildOptions()
+		sortBuildOptions(patchedBuilders)
+		doUpdate = true
+	end
+end
+
+function widget:UnitBlocked(unitDefID, reasons, builderUnitDefID)
+	local blocked = builderUnitDefID and table.ensureTable(builderBlockedUnits, builderUnitDefID) or blockedUnits
+	blocked[unitDefID] = next(reasons) and reasons or nil
+	doUpdate = true
+end
+
+function widget:BuildOptionsChanged(builderUnitDefID, builtUnitDefID, added, teamID)
+	if teamID and teamID ~= myTeamID then
+		return
+	end
+	patchBuildOption(builderUnitDefID, builtUnitDefID, added)
+	sortBuildOptions({ [builderUnitDefID] = true })
+	doUpdate = true
 end
 
 function widget:ViewResize()
@@ -807,6 +851,7 @@ function widget:ViewResize()
 
 	backgroundRect = { 0, 0, width * vsx, height * vsy }
 
+	selectionTooltip.unitDefID = nil
 	doUpdate = true
 	if infoBgTex then
 		gl.DeleteTexture(infoBgTex)
@@ -850,11 +895,7 @@ end
 
 function widget:GameFrame()
 	isPregame = false
-	if checkGeothermalFeatures then
-		checkGeothermalFeatures()
-		checkGeothermalFeatures = nil
-		widgetHandler:RemoveCallIn("GameFrame")
-	end
+	widgetHandler:RemoveCallIn("GameFrame")
 end
 
 function widget:Initialize()
@@ -865,9 +906,7 @@ function widget:Initialize()
 	refreshUnitInfo()
 	tracy.ZoneEnd()
 
-	tracy.ZoneBeginN("W:Info:Initialize:CheckGeothermal")
-	checkGeothermalFeatures()
-	tracy.ZoneEnd()
+	loadBlocked()
 
 	widget:ViewResize()
 
@@ -929,27 +968,10 @@ function widget:Initialize()
 		end
 		if WG.buildmenu.getOrder then
 			unitOrder = WG.buildmenu.getOrder()
-
-			-- order buildoptions
-			for uDefID, def in pairs(unitDefInfo) do
-				if def.buildOptions then
-					local temp = {}
-					for i, udid in pairs(def.buildOptions) do
-						temp[udid] = i
-					end
-					local newBuildOptions = {}
-					local newBuildOptionsCount = 0
-					for k, orderUDefID in pairs(unitOrder) do
-						if temp[orderUDefID] then
-							newBuildOptionsCount = newBuildOptionsCount + 1
-							newBuildOptions[newBuildOptionsCount] = orderUDefID
-						end
-					end
-					unitDefInfo[uDefID].buildOptions = newBuildOptions
-				end
-			end
 		end
 	end
+	patchBuildOptions()
+	sortBuildOptions(unitDefInfo)
 
 	Spring.SetDrawSelectionInfo(false) -- disables springs default display of selected units count
 	Spring.SendCommands("tooltip 0")
@@ -1021,18 +1043,6 @@ function widget:Update(dt)
 			rankTextures = WG.rankicons.getRankTextures()
 		end
 
-		local _, _, mapMinWater, _ = Spring.GetGroundExtremes()
-		if mapMinWater <= minWaterUnitDepth then
-			if not showWaterUnits then
-				showWaterUnits = true
-
-				for unitDefID, _ in pairs(isWaterUnit) do
-					if not isGeothermalUnit[unitDefID] or showGeothermalUnits then -- make sure geothermal units keep being disabled if that should be the case
-						unitDisabled[unitDefID] = nil
-					end
-				end
-			end
-		end
 		tracy.ZoneEnd()
 	end
 
@@ -1121,6 +1131,12 @@ end
 -- Cache for kill counts to avoid expensive spGetUnitRulesParam calls every frame
 local killCountCache = {}
 local killCountCacheTime = 0
+
+-- tractor beam transports: cargo drawn one slot per seat
+local tractorCargo = {
+	MAX_ROW_SEATS = 6, -- more seats than this go in two rows
+	slotsFor = nil, -- the transport cellRect was last filled for by drawSlots
+}
 
 local function drawSelectionCell(cellID, uDefID, usedZoom, highlightColor)
 	tracy.ZoneBeginN("W:Info:DrawSelection:Cell")
@@ -1230,6 +1246,31 @@ local function drawSelectionCell(cellID, uDefID, usedZoom, highlightColor)
 	tracy.ZoneEnd()
 end
 
+-- the hovered unit type of the selection grid, without one what clicks on the grid do
+function selectionTooltip.show(unitDefID)
+	if not unitDefID then
+		WG.tooltip.ShowTooltip("info", selectionHowto)
+		return
+	end
+	local count = selUnitsCounts[unitDefID]
+	if selectionTooltip.unitDefID ~= unitDefID or selectionTooltip.count ~= count then
+		selectionTooltip.unitDefID, selectionTooltip.count = unitDefID, count
+		selectionTooltip.title = unitDefInfo[unitDefID].translatedHumanName
+		if count > 1 then
+			selectionTooltip.title = selectionTooltip.title
+				.. tooltipLabelTextColor
+				.. " x "
+				.. tooltipTextColor
+				.. count
+		end
+		selectionTooltip.text = font:WrapText(
+			unitDefInfo[unitDefID].description,
+			(backgroundRect[3] - backgroundRect[1]) * (loadedFontSize / 16)
+		)
+	end
+	WG.tooltip.ShowTooltip("info", selectionTooltip.text, nil, nil, selectionTooltip.title)
+end
+
 local function drawSelection()
 	tracy.ZoneBeginN("W:Info:DrawSelection")
 	tracy.ZoneBeginN("W:Info:DrawSelection:Query")
@@ -1307,7 +1348,7 @@ local function drawSelection()
 	-- Limit to first 50 units to avoid frame drops during large selections
 	local totalMetalMake, totalMetalUse, totalEnergyMake, totalEnergyUse = 0, 0, 0, 0
 	local totalKills = 0
-	local unitsToCheck = cellHovered and selUnitsSorted[selectionCells[cellHovered]] or selectedUnits
+	local unitsToCheck = selectedUnits
 	local maxUnitsToCheck = math.min(50, #unitsToCheck)
 	tracy.ZoneBeginN("W:Info:DrawSelection:ResourceTotals")
 	for i = 1, maxUnitsToCheck do
@@ -1489,6 +1530,7 @@ local function drawSelection()
 	-- draw grid (bottom right to top left)
 	-- Reuse cellRect table
 	tracy.ZoneBeginN("W:Info:DrawSelection:Grid:CellRects")
+	tractorCargo.slotsFor = nil
 	if not cellRect then
 		cellRect = {}
 	else
@@ -1549,6 +1591,164 @@ local function GetAIName(teamID)
 	return BAR.I18N("ui.playersList.aiName", { name = name })
 end
 
+function tractorCargo.seats(unitID)
+	local seats = Spring.GetUnitRulesParam(unitID, "transporterSeats")
+	if seats and seats > 0 then
+		return seats, Spring.GetUnitRulesParam(unitID, "transporterUsedSeats") or 0
+	end
+end
+
+function tractorCargo.hasCargo(unitID)
+	local units = Spring.GetUnitIsTransporting(unitID)
+	local seats, usedSeats = tractorCargo.seats(unitID)
+	return (units and #units > 0) or (seats ~= nil and usedSeats > 0)
+end
+
+-- units the beam is lifting into this transport right now (not in its cargo list until they arrive)
+function tractorCargo.incoming(unitID)
+	local list = {}
+	local x, _, z = Spring.GetUnitPosition(unitID)
+	if not x then
+		return list
+	end
+	local loadRadius = Spring.GetGameRulesParam("tractorbeam_loadRadius") or 0
+	local nearby = Spring.GetUnitsInCylinder(x, z, math_max(400, 2 * loadRadius))
+	for i = 1, #nearby do
+		if Spring.GetUnitRulesParam(nearby[i], "inLoadAnim") == unitID then
+			list[#list + 1] = nearby[i]
+		end
+	end
+	return list
+end
+
+-- one icon slot per seat, a big unit's extra seats and units flying in faded; false for other transports
+function tractorCargo.drawSlots(unitID, units, area, areaWidth, areaHeight)
+	local seats, usedSeats = tractorCargo.seats(unitID)
+	local api = WG.TransportAPI
+	if not (seats and api) then
+		return false
+	end
+	tractorCargo.slotsFor = unitID
+	local labelSize = math_floor(areaHeight * 0.17)
+	local rows = seats > tractorCargo.MAX_ROW_SEATS and 2 or 1
+	local cols = math_ceil(seats / rows)
+	cellsize = math_floor(math_min(areaWidth / cols, (gridHeight - labelSize * 1.4) / rows) + 0.5)
+	cellPadding = math_floor((cellsize * 0.022) + 0.5)
+	cornerSize = math_max(1, cellPadding * 0.9)
+	cellRect = {}
+
+	local slots = {}
+	local function seat(passengerID, index, faded)
+		for s = 1, math_max(1, api.GetPassengerSize(passengerID)) do
+			if #slots < seats then
+				slots[#slots + 1] = { unitID = passengerID, first = s == 1 and index, faded = faded or s > 1 }
+			end
+		end
+	end
+	for i = 1, #units do
+		seat(units[i], i)
+	end
+	local incoming = tractorCargo.incoming(unitID)
+	for i = 1, #incoming do
+		seat(incoming[i], nil, true)
+	end
+	local held = math_min(usedSeats, seats) - #slots -- set down but still counted while the beam lets go
+
+	local function slotRect(k)
+		local row, col = math_ceil(k / cols), (k - 1) % cols + 1
+		return {
+			math_floor(area[3] - cellPadding - ((cols - col + 1) * cellsize)),
+			math_floor(area[2] + cellPadding + ((rows - row) * cellsize)),
+			math_floor(area[3] - cellPadding - ((cols - col) * cellsize)),
+			math_floor(area[2] + cellPadding + ((rows - row + 1) * cellsize)),
+		}
+	end
+
+	for k = 1, seats do
+		local r = slotRect(k)
+		local x1, y1, x2, y2 = r[1] + cellPadding, r[2] + cellPadding, r[3], r[4]
+		local slot = slots[k]
+		if slot then
+			local uDefID = spGetUnitDefID(slot.unitID)
+			if uDefID then
+				local iconType = unitDefInfo[uDefID].icontype
+				local icon = iconType and ":l:" .. iconType or nil
+				local cost = { unitDefInfo[uDefID].metalCost, unitDefInfo[uDefID].energyCost }
+				local pad, group = cellPadding * 1.3, groups[unitGroup[uDefID]]
+				UiUnit(x1, y1, x2, y2, pad, 1, 1, 1, 1, 0.1, nil, nil, "#" .. uDefID, icon, group, cost)
+				if slot.faded then
+					RectRound(x1, y1, x2, y2, cornerSize, 1, 1, 1, 1, { 0, 0, 0, 0.6 })
+				end
+			end
+			if slot.first then
+				r.unitID = slot.unitID -- clicks and overlays hit the unit drawn here, not a newer cargo list
+				cellRect[slot.first] = r
+			end
+		else
+			-- empty seat, or one still held by a unit just set down (brighter edge)
+			local edge = (k - #slots <= held) and 0.3 or 0.12
+			RectRound(x1, y1, x2, y2, cornerSize, 1, 1, 1, 1, { 1, 1, 1, edge })
+			local inset = cellPadding
+			RectRound(x1 + inset, y1 + inset, x2 - inset, y2 - inset, cornerSize, 1, 1, 1, 1, { 0, 0, 0, 0.35 })
+		end
+	end
+	glTexture(false)
+	glColor(1, 1, 1, 1)
+
+	font2:Begin(true)
+	font2:SetOutlineColor(0, 0, 0, 1)
+	font2:Print(usedSeats .. "/" .. seats, area[1] + labelSize * 0.6, area[4] - labelSize * 1.15, labelSize, "o")
+	font2:End()
+	return true
+end
+
+-- amber on the passenger waiting for the unload command, a health bar on each wounded one
+function tractorCargo.drawOverlays()
+	local dropPassenger = WG.UnloadSnap and select(2, WG.UnloadSnap.GetDrop())
+	for _, r in pairs(cellRect) do
+		if r.unitID == dropPassenger then
+			local amber = { 1, 0.85, 0.1, 0.28 }
+			glBlending(GL_SRC_ALPHA, GL_ONE)
+			RectRound(r[1] + cellPadding, r[2] + cellPadding, r[3], r[4], cellPadding * 0.9, 1, 1, 1, 1, amber, amber)
+			glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+		end
+		local health, maxHealth = spGetUnitHealth(r.unitID)
+		if health and maxHealth and health < maxHealth then
+			local share = math.clamp(health / maxHealth, 0, 1)
+			local color = bfcolormap[math_floor(share * 100)]
+			local x1, y1, x2 = r[1] + cellPadding * 2, r[2] + cellPadding * 2, r[3] - cellPadding
+			local y2 = y1 + math_max(3, math_floor(cellsize * 0.08))
+			RectRound(x1, y1, x2, y2, 1, 1, 1, 1, 1, { 0, 0, 0, 0.75 })
+			local fill = { color[1], color[2], color[3], 1 }
+			RectRound(x1, y1, x1 + (x2 - x1) * share, y2, 1, 1, 1, 1, 1, fill)
+		end
+	end
+end
+
+-- what a click on a passenger's slot does
+function tractorCargo.showTooltip(unitID)
+	local unitDefID = WG.tooltip and spGetUnitDefID(unitID)
+	if not unitDefID then
+		return
+	end
+	tractorCargo.words = tractorCargo.words or VFS.Include("luaui/Include/transport_strings.lua")
+	local text = tooltipTextColor .. tractorCargo.words.slotClick .. "\n" .. tractorCargo.words.slotCtrlClick
+	WG.tooltip.ShowTooltip("info", text, nil, nil, unitDefInfo[unitDefID].translatedHumanName)
+end
+
+-- redraw the cargo slots as soon as the shown transport loads or unloads
+function widget:UnitLoaded(_, _, _, transportID)
+	if transportID == displayUnitID then
+		doUpdate = true
+	end
+end
+
+function widget:UnitUnloaded(_, _, _, transportID)
+	if transportID == displayUnitID then
+		doUpdate = true
+	end
+end
+
 local function drawUnitInfo()
 	tracy.ZoneBeginN("W:Info:DrawUnitInfo")
 	local fontSize = (height * vsy * 0.123) * (0.94 - ((1 - math.max(1.05, ui_scale)) * 0.4))
@@ -1583,17 +1783,11 @@ local function drawUnitInfo()
 		tracy.ZoneEnd()
 		tracy.ZoneBeginN("W:Info:DrawUnitInfo:BuildText")
 		-- price
-		local function AddSpaces(price)
-			if price >= 1000 then
-				return string.format("%s %03d", AddSpaces(math_floor(price / 1000)), price % 1000)
-			end
-			return price
-		end
 		local halfSize = iconSize * 0.5
 		local padding = (halfSize + halfSize) * 0.045
 		local size = (halfSize + halfSize) * 0.195
-		local metalPriceText = "\255\245\245\245" .. AddSpaces(unitDefInfo[displayUnitDefID].metalCost)
-		local energyPriceText = "\n\255\255\255\000" .. AddSpaces(unitDefInfo[displayUnitDefID].energyCost)
+		local metalPriceText = "\255\245\245\245" .. string.formatThousands(unitDefInfo[displayUnitDefID].metalCost)
+		local energyPriceText = "\n\255\255\255\000" .. string.formatThousands(unitDefInfo[displayUnitDefID].energyCost)
 		local energyPriceTextHeight = font2:GetTextHeight(energyPriceText) * size
 
 		font2:Begin(true)
@@ -1619,12 +1813,16 @@ local function drawUnitInfo()
 
 	local mindps, maxdps, minemp, maxemp, range, metalExtraction, stockpile, maxRange, exp, metalMake, metalUse, energyMake, energyUse
 	tracy.ZoneBeginN("W:Info:DrawUnitInfo:DescriptionWrap")
-	local text, unitDescriptionLines = font:WrapText(
-		unitDefInfo[displayUnitDefID].description,
-		(contentWidth - iconSize) * (loadedFontSize / fontSize)
-	)
+	local descriptionSize = fontSize * 0.94
+	local descriptionWidth = (contentWidth - iconSize) * (loadedFontSize / fontSize)
+	local text, unitDescriptionLines = font:WrapText(unitDefInfo[displayUnitDefID].description, descriptionWidth)
+	if unitDescriptionLines > 2 then -- a third line would touch the stats below
+		descriptionSize = descriptionSize * 0.85
+		text, unitDescriptionLines = font:WrapText(unitDefInfo[displayUnitDefID].description, descriptionWidth / 0.85)
+	end
 	tracy.ZoneEnd()
 
+	local rankIconLeft
 	if displayUnitID then
 		tracy.ZoneBeginN("W:Info:DrawUnitInfo:RankKills")
 		tracy.ZoneBeginN("W:Info:DrawUnitInfo:RankKills:Rank")
@@ -1636,10 +1834,11 @@ local function drawUnitInfo()
 					local rankIconSize = math_floor((height * vsy * 0.24) + 0.5)
 					local rankIconMarginX = math_floor((height * vsy * 0.015) + 0.5)
 					local rankIconMarginY = math_floor((height * vsy * 0.18) + 0.5)
+					rankIconLeft = backgroundRect[3] - rankIconMarginX - rankIconSize
 					glColor(1, 1, 1, 0.88)
 					glTexture(":l:" .. rankTextures[rank])
 					glTexRect(
-						backgroundRect[3] - rankIconMarginX - rankIconSize,
+						rankIconLeft,
 						backgroundRect[4] - rankIconMarginY - rankIconSize,
 						backgroundRect[3] - rankIconMarginX,
 						backgroundRect[4] - rankIconMarginY
@@ -1711,13 +1910,17 @@ local function drawUnitInfo()
 	local height = (backgroundRect[4] - backgroundRect[2]) * (unitDescriptionLines > 1 and 0.495 or 0.6)
 
 	-- unit tooltip
+	local descriptionX = backgroundRect[3] - width + bgpadding
+	if rankIconLeft then -- made smaller, as wrapping earlier can add a line there is no room for
+		descriptionSize = math_min(descriptionSize, (rankIconLeft - descriptionX) / font:GetTextWidth(text))
+	end
 	font:Begin(true)
 	font:SetOutlineColor(0, 0, 0, 1)
 	font:Print(
 		descriptionColor .. text,
-		backgroundRect[3] - width + bgpadding,
+		descriptionX,
 		backgroundRect[4] - contentPadding - (fontSize * 2.17),
-		fontSize * 0.94,
+		descriptionSize,
 		"o"
 	)
 	font:End()
@@ -1909,6 +2112,7 @@ local function drawUnitInfo()
 	tracy.ZoneEnd()
 
 	cellRect = nil
+	tractorCargo.slotsFor = nil
 
 	-- draw unit buildoption icons
 	if
@@ -1949,7 +2153,7 @@ local function drawUnitInfo()
 						math_floor(customInfoArea[3] - cellPadding - ((coll - 1) * cellsize)),
 						math_floor(customInfoArea[2] + cellPadding + (row * cellsize)),
 					}
-					local disabled = (unitRestricted[uDefID] or unitDisabled[uDefID])
+					local disabled = isBlocked(uDefID)
 					if disabled then
 						glColor(0.4, 0.4, 0.4, 1)
 					else
@@ -1991,12 +2195,12 @@ local function drawUnitInfo()
 	elseif
 		displayMode == "unit"
 		and unitDefInfo[displayUnitDefID].transport
-		and (Spring.GetUnitIsTransporting(displayUnitID) and #Spring.GetUnitIsTransporting(displayUnitID) or 0) > 0
+		and tractorCargo.hasCargo(displayUnitID)
 	then
 		tracy.ZoneBeginN("W:Info:DrawUnitInfo:Transported")
-		local units = Spring.GetUnitIsTransporting(displayUnitID)
-		if #units > 0 then
-			gridHeight = math_ceil(height * 0.975)
+		local units = Spring.GetUnitIsTransporting(displayUnitID) or {}
+		gridHeight = math_ceil(height * 0.975)
+		if not tractorCargo.drawSlots(displayUnitID, units, customInfoArea, width, height) and #units > 0 then
 			local rows = 2
 			local colls = math_ceil(#units / rows)
 			cellsize = math_floor((math_min(width / colls, gridHeight / rows)) + 0.5)
@@ -2138,13 +2342,15 @@ local function drawUnitInfo()
 					BAR.I18N("ui.info.maxhealth"),
 					"+" .. round((maxHealth / unitDefInfo[displayUnitDefID].health - 1) * 100, 0) .. "%"
 				)
-				currentReloadTime =
-					spGetUnitWeaponState(displayUnitID, unitDefInfo[displayUnitDefID].mainWeapon, "reloadTimeXP")
-				if unitDefInfo[displayUnitDefID].reloadTime then
-					reloadTimeSpeedup = currentReloadTime / unitDefInfo[displayUnitDefID].reloadTime
-					local reloadTimeSpeedupPercentage = tonumber(round((1 - reloadTimeSpeedup) * 100, 0))
-					if reloadTimeSpeedupPercentage > 0 then
-						addTextInfo(BAR.I18N("ui.info.reload"), "-" .. reloadTimeSpeedupPercentage .. "%")
+				if not unitDefInfo[displayUnitDefID].reloadIsDroneBuild then -- experience does not speed up building drones
+					currentReloadTime =
+						spGetUnitWeaponState(displayUnitID, unitDefInfo[displayUnitDefID].mainWeapon, "reloadTimeXP")
+					if unitDefInfo[displayUnitDefID].reloadTime then
+						reloadTimeSpeedup = currentReloadTime / unitDefInfo[displayUnitDefID].reloadTime
+						local reloadTimeSpeedupPercentage = tonumber(round((1 - reloadTimeSpeedup) * 100, 0))
+						if reloadTimeSpeedupPercentage > 0 then
+							addTextInfo(BAR.I18N("ui.info.reload"), "-" .. reloadTimeSpeedupPercentage .. "%")
+						end
 					end
 				end
 			end
@@ -2276,7 +2482,10 @@ local function drawUnitInfo()
 			addTextInfo(BAR.I18N("ui.info.mstorage"), unitDefInfo[displayUnitDefID].metalStorage)
 		end
 
-		if unitDefInfo[displayUnitDefID].transport then
+		if unitDefInfo[displayUnitDefID].transport and unitDefInfo[displayUnitDefID].transport[4] then
+			-- tractor beam transports go by seats, not by mass
+			addTextInfo(BAR.I18N("ui.info.transportcapacity"), unitDefInfo[displayUnitDefID].transport[4])
+		elseif unitDefInfo[displayUnitDefID].transport then
 			if unitDefInfo[displayUnitDefID].transport[1] < 5001 then
 				addTextInfo(BAR.I18N("ui.info.transport_light", { highlightColor = valueColor }), nil)
 			end
@@ -2336,6 +2545,18 @@ local function drawUnitInfo()
 	tracy.ZoneEnd()
 end
 
+-- What the cursor is over: a hover supplied by another widget (e.g. PIP window), else what is below it in the world.
+-- Nothing when a PIP window is in between.
+local function updateHover(x, y)
+	if customHoverType and customHoverData then
+		hoverType, hoverData = customHoverType, customHoverData
+	elseif WG.guiPip and WG.guiPip.IsAbove and WG.guiPip.IsAbove(x, y) then
+		hoverType, hoverData = nil, nil
+	else
+		hoverType, hoverData = spTraceScreenRay(x, y)
+	end
+end
+
 local function drawEngineTooltip()
 	tracy.ZoneBeginN("W:Info:DrawEngineTooltip")
 	local mouseX, mouseY, lmb, mmb, rmb, mouseOffScreen, cameraPanMode = spGetMouseState()
@@ -2357,10 +2578,8 @@ local function drawEngineTooltip()
 			font:End()
 		else
 			local heightStep = (fontSize * 1.4)
-			-- Only trace screen ray if we don't have a custom hover (e.g., from PIP window)
-			if not customHoverType then
-				hoverType, hoverData = spTraceScreenRay(mouseX, mouseY)
-			end
+			updateHover(mouseX, mouseY)
+			local featureDef = hoverType == "feature" and FeatureDefs[spGetFeatureDefID(hoverData)] -- nil once it is gone
 			if hoverType == "ground" then
 				local desc, coords = spTraceScreenRay(mouseX, mouseY, true)
 				local groundType1, groundType2, metal, hardness, tankSpeed, botSpeed, hoverSpeed, shipSpeed, receiveTracks =
@@ -2473,12 +2692,11 @@ local function drawEngineTooltip()
 				--	font:Print(tooltipLabelTextColor..Spring.I18N('ui.info.hardness')..' '..tooltipValueColor..math.floor(hardness), backgroundRect[1] + contentPadding, backgroundRect[4] - contentPadding - (fontSize * 0.8) - height, fontSize, "o")
 				--end
 				font:End()
-			elseif hoverType == "feature" then
-				local featureDefID = Spring.GetFeatureDefID(hoverData)
-				local text = FeatureDefs[featureDefID].tooltip
+			elseif featureDef then
+				local text = featureDef.tooltip
 				local height = 0
 				if text == "" then
-					text = FeatureDefs[featureDefID].translatedDescription
+					text = featureDef.translatedDescription
 				end
 				if text and text ~= "" then
 					font2:Begin(true)
@@ -2658,7 +2876,8 @@ function widget:MousePress(x, y, button)
 	end
 end
 
--- makes sure it gets unloaded at a free spot
+-- makes sure it gets unloaded at a free spot -- NO, we don't need that here, because allowCommand already snaps to valid pos.
+-- so we just give the unload command at current pos anyways
 local mapSizeX, mapSizeZ = Game.mapSizeX, Game.mapSizeZ
 local function unloadTransport(transportID, unitID, x, z, shift, depth)
 	if not depth then
@@ -2771,8 +2990,17 @@ function widget:MouseRelease(x, y, button)
 							cellRect[cellID][4]
 						)
 					then
-						local x, y, z = Spring.GetUnitPosition(displayUnitID)
 						local alt, ctrl, meta, shift = spGetModKeyState()
+						unitID = cellRect[cellID].unitID or unitID
+						-- tractor beam transports: a click sets the unit down here, ctrl + click picks the spot
+						local snap = WG.UnloadSnap
+						if snap and ctrl and snap.DropUnit(displayUnitID, unitID) then
+							return -1
+						end
+						if snap and not ctrl and not shift and snap.DropHere(displayUnitID, unitID) then
+							return -1
+						end
+						local x, y, z = Spring.GetUnitPosition(displayUnitID)
 						if shift then
 							local commandCount = Spring.GetUnitCommandCount(displayUnitID)
 							if commandCount > 0 then
@@ -2785,7 +3013,7 @@ function widget:MouseRelease(x, y, button)
 								end
 							end
 						end
-						unloadTransport(displayUnitID, unitID, math_floor(x), math_floor(z), shift)
+						Spring.GiveOrderToUnit(displayUnitID, CMD.UNLOAD_UNIT, { x, y, z, unitID }, { "" })
 						return -1
 					end
 				end
@@ -2901,6 +3129,10 @@ function widget:DrawScreen()
 		dlistGuishader = nil
 	end
 
+	if infoShows and displayMode == "unit" and cellRect and tractorCargo.slotsFor == displayUnitID then
+		tractorCargo.drawOverlays()
+	end
+
 	-- widget hovered
 	if
 		infoShows and math_isInRect(x, y, backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4])
@@ -2911,6 +3143,7 @@ function widget:DrawScreen()
 
 		-- selection grid
 		if displayMode == "selection" and selectionCells and selectionCells[1] and cellRect then
+			local hoveredUnitDefID
 			for cellID, unitDefID in pairs(selectionCells) do
 				if
 					cellRect[cellID]
@@ -2988,47 +3221,20 @@ function widget:DrawScreen()
 					)
 					glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
-					--cellHovered = cellID
+					hoveredUnitDefID = unitDefID
 					break
 				end
 			end
 
 			if WG.tooltip then
-				local statsIndent = "  "
-				local stats = ""
-				--local cells = cellHovered and { [cellHovered] = selectionCells[cellHovered] } or selectionCells
-				-- description
-				if cellHovered then
-					local text, _ = font:WrapText(
-						unitDefInfo[selectionCells[cellHovered]].description,
-						(backgroundRect[3] - backgroundRect[1]) * (loadedFontSize / 16)
-					)
-					stats = stats .. statsIndent .. tooltipTextColor .. text .. "\n\n"
-				end
-				local text
-				local textTitle
-				stats = "" --getSelectionTotals(cells)
-				if cellHovered then
-					textTitle = unitDefInfo[selectionCells[cellHovered]].translatedHumanName
-						.. tooltipLabelTextColor
-						.. (
-							selUnitsCounts[selectionCells[cellHovered]] > 1
-								and " x " .. tooltipTextColor .. selUnitsCounts[selectionCells[cellHovered]]
-							or ""
-						)
-				else
-					--textTitle = Spring.I18N('ui.info.selectedunits')..": " .. tooltipTextColor .. #selectedUnits
-					text = selectionHowto
-				end
-
-				WG.tooltip.ShowTooltip("info", text, nil, nil, textTitle)
+				selectionTooltip.show(hoveredUnitDefID)
 			end
 		end
 
 		-- transport load list
-		if displayMode == "unit" and unitDefInfo[displayUnitDefID].transport and cellRect then
+		if displayMode == "unit" and displayUnitDefID and unitDefInfo[displayUnitDefID].transport and cellRect then
 			local units = Spring.GetUnitIsTransporting(displayUnitID)
-			if #units > 0 then
+			if units and #units > 0 then
 				for cellID, unitID in pairs(units) do
 					if
 						cellRect[cellID]
@@ -3095,7 +3301,9 @@ function widget:DrawScreen()
 						)
 						glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
-						--cellHovered = cellID
+						if tractorCargo.slotsFor == displayUnitID then
+							tractorCargo.showTooltip(cellRect[cellID].unitID)
+						end
 						break
 					end
 				end
@@ -3115,19 +3323,11 @@ function checkChanges()
 	hideBuildlist = nil -- only set for pregame startunit
 	local x, y, b, _, _, _, cameraPanMode = spGetMouseState()
 
-	-- Use custom hover if provided by external widget (e.g., PIP window)
-	-- or skip hover detection if PIP window is above (to prevent showing units below PIP)
 	tracy.ZoneBeginN("W:Info:CheckChanges:Hover")
-	if customHoverType and customHoverData then
-		hoverType = customHoverType
-		hoverData = customHoverData
-	elseif WG.guiPip and WG.guiPip.IsAbove and WG.guiPip.IsAbove(x, y) then
-		-- PIP window is above the cursor, don't detect anything below it
-		hoverType = nil
-		hoverData = nil
-	else
-		hoverType, hoverData = spTraceScreenRay(x, y)
+	if customHoverType == "feature" and customHoverData and not spGetFeatureDefID(customHoverData) then
+		customHoverType, customHoverData = nil, nil -- gone before the widget that supplied it noticed
 	end
+	updateHover(x, y)
 	tracy.ZoneEnd()
 
 	local prevDisplayMode = displayMode
@@ -3337,7 +3537,10 @@ function widget:SelectionChanged(sel)
 end
 
 function widget:LanguageChanged()
+	cachedTranslations = {}
 	refreshUnitInfo()
+	patchBuildOptions()
+	sortBuildOptions(unitDefInfo)
 	widget:ViewResize()
 end
 

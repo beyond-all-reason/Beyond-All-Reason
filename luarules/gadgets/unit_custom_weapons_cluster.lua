@@ -8,7 +8,7 @@ function gadget:GetInfo()
 		version = "1.1",
 		date = "2024-06-07",
 		license = "GNU GPL, v2 or later",
-		layer = 10, -- before fx_watersplash; Explosion is reverse iterated
+		layer = 10, -- after unit_shield_behaviour, which provides GG.Shields
 		enabled = true,
 	}
 end
@@ -512,6 +512,7 @@ local function spawnClusterProjectiles(data, x, y, z, attackerID, projectileID)
 				if isInShield(position[1], position[2], position[3], shieldUnitID) then
 					addShieldDamage(shieldUnitID, shieldDamage)
 					spDeleteProjectile(spawnedID)
+					break
 				end
 			end
 		end

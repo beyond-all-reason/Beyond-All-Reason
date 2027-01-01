@@ -5,8 +5,6 @@
 -- (pi/2 level, pi straight down), ry the azimuth around +y (0 looks toward -z, the top of
 -- the map), rz the roll. Positions are { x, y, z } tables in elmos.
 
-VFS.Include("common/numberfunctions.lua") -- math.clampRadians
-
 local CameraMath = {}
 
 local PI = math.pi

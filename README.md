@@ -98,6 +98,8 @@ Run the full suite (via [Busted](https://lunarmodules.github.io/busted/)):
 busted
 ```
 
+To run it like CI, on the engine's Lua, use docker: see the [unit test documentation](tools/unit_testing/README.md).
+
 Filter by tag:
 
 ```zsh

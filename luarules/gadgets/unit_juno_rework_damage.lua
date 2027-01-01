@@ -235,7 +235,7 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				else
 					--SendToUnsynced("RemoveFromCenters", counter)
-					table.remove(centers, counter)
+					centers[counter] = nil
 				end
 
 				if

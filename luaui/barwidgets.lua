@@ -69,6 +69,8 @@ local debugGetinfo = debug.getinfo
 local debugGetlocal = debug.getlocal
 local coroutineRunning = coroutine.running
 local ioOpen = io.open
+local osRemove = os.remove
+local osRename = os.rename
 local vfsLoadFile = VFS.LoadFile
 local vfsFileExists = VFS.FileExists
 local vfsDirList = VFS.DirList
@@ -88,12 +90,14 @@ local isSinglePlayer = BAR.Utilities.Gametype.IsSinglePlayer
 local getAccountID = BAR.Utilities.GetAccountID
 
 local CONFIG_FILENAME = LUAUI_DIRNAME .. "Config/" .. Game.gameShortName .. ".lua"
+local CONFIG_TEMPNAME = CONFIG_FILENAME .. ".tmp"
+local CONFIG_BACKUPNAME = CONFIG_FILENAME .. ".bak"
 local WIDGET_DIRNAME = LUAUI_DIRNAME .. "Widgets/"
 local RML_WIDGET_DIRNAME = LUAUI_DIRNAME .. "RmlWidgets/"
 
 local SELECTOR_BASENAME = "widget_selector.lua"
 
-local SAFEWRAP = 1
+local SAFEWRAP = 1 ---@type 0|1|2
 -- 0: disabled
 -- 1: enabled, but can be overridden by widget.GetInfo().unsafe
 -- 2: always enabled
@@ -161,6 +165,21 @@ do
 	Spring.SetConfigString = announcing(Spring.SetConfigString)
 end
 
+-- Same for a team color a widget sets (widget:TeamColorsChanged).
+local teamColorsDirty = false
+if anonymousMode == "disabled" then
+	local spGetTeamColor = Spring.GetTeamColor
+	local spSetTeamColor = Spring.SetTeamColor
+	Spring.SetTeamColor = function(teamID, ...)
+		local oldR, oldG, oldB = spGetTeamColor(teamID)
+		spSetTeamColor(teamID, ...)
+		local r, g, b = spGetTeamColor(teamID)
+		if r ~= oldR or g ~= oldG or b ~= oldB then
+			teamColorsDirty = true
+		end
+	end
+end
+
 -- One widget at a time can filter what the cursor trace reports (widgetHandler:SetTraceScreenRayFilter): the
 -- shroud turns a feature on never seen ground into a ground hit. Replaced before any widget keeps its own
 -- copy, and only in a game that ships the fog of war widget: every other game keeps the engine's function.
@@ -182,6 +201,8 @@ local string = copyTable(string)
 local math = copyTable(math)
 local Spring = copyTable(Spring)
 local Json = copyTable(Json)
+
+local profilingEnv = setmetatable({}, { __index = _G })
 
 local widgetHandler = {
 	widgets = {},
@@ -206,9 +227,10 @@ local widgetHandler = {
 	inCommandsChanged = false,
 
 	allowUserWidgets = true,
+	widgetHashes = {}, -- this is a table of widget md5 values to file names, used for user widget hashing
 
 	actionHandler = vfsInclude(LUAUI_DIRNAME .. "actions.lua", nil, vfsZip),
-	widgetHashes = {}, -- this is a table of widget md5 values to file names, used for user widget hashing
+	profiling = vfsInclude(LUAUI_DIRNAME .. "Include/widget_profiling.lua", profilingEnv, vfsZip),
 
 	WG = {}, -- shared table for widgets
 	widgetsRevision = 0,
@@ -226,6 +248,8 @@ local widgetHandler = {
 	xViewSizeOld = 1,
 	yViewSizeOld = 1,
 }
+
+profilingEnv.widgetHandler = widgetHandler
 
 -- these call-ins are set to 'nil' if not used
 -- they are setup in UpdateCallIns()
@@ -351,6 +375,7 @@ local callInLists = {
 	"CommandsChanged",
 	"LanguageChanged",
 	"SettingChanged",
+	"TeamColorsChanged",
 	"UnitBlocked",
 	"BuildOptionsChanged",
 	"VisibleUnitAdded",
@@ -412,7 +437,8 @@ local callInLists = {
 	--  'MouseRelease',
 }
 
-local unlistedCallIns = { "MouseMove", "MouseRelease", "GetConfigData", "SetConfigData" }
+-- (GetConfigData: see storeConfigData)
+local unlistedCallIns = { "MouseMove", "MouseRelease", "SetConfigData" }
 
 local headlessDisabledCallIns = {
 	FontsChanged = true,
@@ -478,19 +504,57 @@ local function loadSourceFile(filename, env)
 	return loadSourceChunk(text, "@" .. filename, env)
 end
 
-function widgetHandler:LoadConfigData()
-	-- Config must be data. Loaded code cannot access any globals. It gets an empty env.
-	local chunk, err = loadSourceFile(CONFIG_FILENAME, {})
-	if chunk == nil then
-		if err then
-			spLog("barwidgets.lua", LOG.INFO, err)
-		end
-		return {}
+local storeConfigData ---@type function
+local configDataFailed ---@type function
+local configLoaded = false -- the config file on disk was read without a problem, so it may become the backup
+
+---@return table? config
+---@return string? problem nil when there is no such file
+local function readConfigFile(filename)
+	local file, openError, errorCode = ioOpen(filename, "rb")
+	if not file then
+		return nil, errorCode ~= 2 and openError or nil -- 2: no such file
 	end
-	local config = chunk()
-	if config == nil then
-		spLog("barwidgets.lua", LOG.ERROR, "Luaui config file was blank")
-		return {}
+	file:close()
+	-- Config must be data. Loaded code cannot access any globals, only the numbers older versions wrote by name.
+	local env = { math = { huge = math.huge }, inf = math.huge, nan = 0 / 0 }
+	local chunk, err = loadSourceFile(filename, env)
+	if not chunk then
+		return nil, tostring(err)
+	end
+	local ok, config = pcall(chunk)
+	if not ok then
+		return nil, tostring(config)
+	elseif type(config) ~= "table" then
+		return nil, "it is blank"
+	end
+	return config
+end
+
+function widgetHandler:LoadConfigData()
+	local config, problem = readConfigFile(CONFIG_FILENAME)
+	configLoaded = config ~= nil
+	if not config then
+		-- A save that was cut off before its last step left the whole new file under its temporary name.
+		local source = CONFIG_TEMPNAME
+		local tempProblem
+		config, tempProblem = readConfigFile(source)
+		problem = problem or tempProblem
+		-- Without any config file the player removed it to start over, so the backup stays out of it.
+		if not config and problem then
+			source = CONFIG_BACKUPNAME
+			config = readConfigFile(source)
+		end
+		if config then
+			problem = problem or "it is missing"
+			spLog("barwidgets.lua", LOG.ERROR, "Cannot read the LuaUI config (" .. problem .. "), loaded " .. source)
+		elseif problem then
+			spLog("barwidgets.lua", LOG.ERROR, "Cannot read the LuaUI config (" .. problem .. "), using the defaults")
+			return {}
+		else
+			spLog("barwidgets.lua", LOG.INFO, "No LuaUI config yet: " .. CONFIG_FILENAME)
+			return {}
+		end
 	end
 	self.orderList = config.order
 	self.configData = config.data
@@ -504,6 +568,37 @@ function widgetHandler:LoadConfigData()
 	end
 end
 
+-- Swaps a whole new file in, so a crash or a full disk while writing never costs the old one.
+local function writeConfigFile(filetable, header, isReset)
+	if not tableSave(filetable, CONFIG_TEMPNAME, header) then
+		osRemove(CONFIG_TEMPNAME)
+		spLog("barwidgets.lua", LOG.ERROR, "Could not write " .. CONFIG_TEMPNAME .. ", the LuaUI config is not saved")
+		return
+	end
+	-- The backup is the file this session started from: it is known to load. A reset leaves none.
+	if isReset or configLoaded then
+		osRemove(CONFIG_BACKUPNAME)
+	end
+	if configLoaded and not isReset then
+		osRename(CONFIG_FILENAME, CONFIG_BACKUPNAME)
+	end
+	configLoaded = false
+	-- (on Windows a rename fails while the target exists)
+	local swapped = osRename(CONFIG_TEMPNAME, CONFIG_FILENAME)
+	if not swapped and osRemove(CONFIG_FILENAME) then
+		swapped = osRename(CONFIG_TEMPNAME, CONFIG_FILENAME)
+	end
+	if swapped then
+		return
+	end
+	-- Another program has it open: that can block a rename but not a write.
+	if tableSave(filetable, CONFIG_FILENAME, header) then
+		osRemove(CONFIG_TEMPNAME)
+	else
+		spLog("barwidgets.lua", LOG.ERROR, "Could not write " .. CONFIG_FILENAME .. ", the LuaUI config is not saved")
+	end
+end
+
 -- Writes the widget config out.
 --
 -- A reset asked for on the way out is honoured here rather than at the call site,
@@ -514,16 +609,15 @@ end
 function widgetHandler:SaveConfigData()
 	if self.__blankOutConfig then
 		-- Everything goes: which widgets are on, and whatever each of them had saved.
-		tableSave({ allowUserWidgets = self.allowUserWidgets }, CONFIG_FILENAME, "-- Widget Custom data and order")
+		writeConfigFile({ allowUserWidgets = self.allowUserWidgets }, "-- Widget Custom data and order", true)
 
 		return
 	end
 
 	local filetable = {}
+	local previousData = copyTable(self.configData)
 	for i, w in ipairs(self.widgets) do
-		if w.GetConfigData then
-			self.configData[w.whInfo.name] = w:GetConfigData()
-		end
+		storeConfigData(w)
 		self.orderList[w.whInfo.name] = i
 	end
 	-- Which widgets are on goes back to what the game enables by default; what each of
@@ -534,7 +628,22 @@ function widgetHandler:SaveConfigData()
 	end
 	filetable.data = self.configData
 	filetable.allowUserWidgets = self.allowUserWidgets
-	tableSave(filetable, CONFIG_FILENAME, "-- Widget Custom data and order, order = 0 disabled widget")
+	local header = "-- Widget Custom data and order, order = 0 disabled widget"
+	local isReset = self.__blankOutOrder
+	if pcall(writeConfigFile, filetable, header, isReset) then
+		return
+	end
+	-- Some widget handed over a table that cannot be written: that one keeps what it had, the rest is saved.
+	for name, data in pairs(self.configData) do
+		local ok, err = pcall(tableSave, { data }, CONFIG_TEMPNAME)
+		if not ok then
+			local previous = previousData[name]
+			self.configData[name] = pcall(tableSave, { previous }, CONFIG_TEMPNAME) and previous or nil
+			local ki = self.knownWidgets[name]
+			configDataFailed(name, ki and ki.basename or name, "GetConfigData", err)
+		end
+	end
+	writeConfigFile(filetable, header, isReset)
 end
 
 function widgetHandler:SendConfigData()
@@ -542,7 +651,10 @@ function widgetHandler:SendConfigData()
 	for i, w in ipairs(self.widgets) do
 		local data = self.configData[w.whInfo.name]
 		if w.SetConfigData and data then
-			w:SetConfigData(data)
+			local ok, err = pcall(w.SetConfigData, w, data)
+			if not ok then
+				configDataFailed(w.whInfo.name, w.whInfo.basename, "SetConfigData", err)
+			end
 		end
 	end
 end
@@ -674,6 +786,8 @@ local userWritableFolders = { "luaui/config/", "luaui/widgets/" }
 local userReadableFolder = "luaui/"
 local userReadonlyFiles = {
 	[stringLower(CONFIG_FILENAME)] = "is the widget handler config",
+	[stringLower(CONFIG_TEMPNAME)] = "is the widget handler config",
+	[stringLower(CONFIG_BACKUPNAME)] = "is the widget handler config",
 	["luaui/widgets/uikeys.txt"] = "is run as console commands by the game",
 	["luaui/config/keybind_profiles.json"] = "is applied as key binds by the game",
 }
@@ -866,8 +980,6 @@ local function CreateSandboxedSystem()
 	end
 
 	local sandboxedOs = copyTable(os)
-	local osRemove = os.remove
-	local osRename = os.rename
 	sandboxedOs.remove = function(path)
 		local target, reason = checkUserWritePath(path)
 		if not target then
@@ -1415,7 +1527,7 @@ local function getLocalName(level, index)
 	return name
 end
 
-local userWidgets = setmetatable({}, { __mode = "k" }) ---@type table<table, true>
+local userWidgets = setmetatable({}, { __mode = "k" }) ---@type table<table, true?>
 -- Prevent widgets rewriting their own fields, namely unit control flags.
 local loadedWidgets = setmetatable({}, { __mode = "k" }) ---@type table<table, boolean>
 local retiredWidgets = setmetatable({}, { __mode = "k" }) ---@type table<table, boolean>
@@ -1668,14 +1780,13 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 	-- load the config data
 	local config = self.configData[name]
 	if widget.SetConfigData and config then
-		if fromZip then
-			widget:SetConfigData(config)
-		else
-			success, err = pcall(widget.SetConfigData, widget, config)
-			if not success then
+		success, err = pcall(widget.SetConfigData, widget, config)
+		if not success then
+			if not fromZip then
 				knownInfo.active = false
 				return loadFailed(basename, err)
 			end
+			configDataFailed(name, basename, "SetConfigData", err)
 		end
 	end
 
@@ -2210,154 +2321,223 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local function widgetFailure(w, funcName, errorMsg)
-	local memory = memoryGuard and memoryGuard.failure(w, funcName, errorMsg)
-	if memory == "handled" then
+local addErrorBoundary ---@type function
+local guardLateCallIn ---@type function
+local lateCallIns = {} ---@type table<table, table> [widget][call-in] = { func, wrapper }, for those assigned after load
+do
+	local wrappers = setmetatable({}, { __mode = "k" }) ---@type table<function, true?>
+
+	local function widgetFailure(w, funcName, errorMsg)
+		local memory = memoryGuard and memoryGuard.failure(w, funcName, errorMsg)
+		if memory == "handled" then
+			return nil
+		end
+		local name = w.whInfo.name
+		local stop = funcName ~= "Shutdown"
+		-- The widget selector keeps the error record so the user can check it later:
+		widgetHandler:RecordError(w.whInfo.basename, funcName, tostring(errorMsg), stop)
+		local errorBase = "Error"
+		if stop then
+			widgetHandler:RemoveWidget(w)
+			if not loadedWidgets[w] and errorMsg:find(SANDBOXED_ERROR_UNIT_CONTROL) then
+				errorBase = "Sandbox error"
+				widgetHandler:ReloadUserWidgetFromGame(name)
+			end
+		else
+			spEcho("Error in Shutdown()")
+		end
+		spEcho(errorBase .. " in " .. funcName .. "(): " .. tostring(errorMsg))
+		spEcho("Removed widget: " .. name)
+		if memory == "reload" then
+			-- Ran out of memory that a user widget most likely filled, and was freed since.
+			widgetHandler:EnableWidget(name)
+		end
 		return nil
 	end
-	local name = w.whInfo.name
-	-- Kept against the widget as well as said, and before anything below can reload it: the
-	-- log is how the widget selector shows what went wrong once the line has scrolled out of
-	-- the console. Shutdown is the one callin whose failure does not take the widget down.
-	widgetHandler:RecordError(w.whInfo.basename, funcName, tostring(errorMsg), funcName ~= "Shutdown")
-	local errorBase = "Error"
-	if funcName ~= "Shutdown" then
-		widgetHandler:RemoveWidget(w)
-		if not loadedWidgets[w] and errorMsg:find(SANDBOXED_ERROR_UNIT_CONTROL) then
-			errorBase = "Sandbox error"
-			widgetHandler:ReloadUserWidgetFromGame(name)
-		end
-	else
-		spEcho("Error in Shutdown()")
-	end
-	spEcho(errorBase .. " in " .. funcName .. "(): " .. tostring(errorMsg))
-	spEcho("Removed widget: " .. name)
-	if memory == "reload" then
-		-- Ran out of memory that a user widget most likely filled, and was freed since.
-		widgetHandler:EnableWidget(name)
-	end
-	return nil
-end
 
-local function SafeWrapFuncNoGL(func, funcName)
-	return function(w, ...)
-		-- New method avoids needless table creation, but is limited to at most 2 return values per callin!
-		local r1, r2, r3 = pcall(func, w, ...)
-		if r1 then
-			return r2, r3
+	local function wrapCallInNoGL(func, funcName)
+		return function(w, ...)
+			-- Avoids needless table creation, but is limited to at most 2 return values per callin!
+			local r1, r2, r3 = pcall(func, w, ...)
+			if r1 then
+				return r2, r3
+			else
+				return widgetFailure(w, funcName, r2)
+			end
+		end
+	end
+
+	local function wrapCallInGL(func, funcName)
+		return function(w, ...)
+			glPushAttrib(GL_ALL_ATTRIB_BITS)
+			glPopAttrib()
+			local r1, r2, r3 = pcall(func, w, ...)
+			if r1 then
+				return r2, r3
+			else
+				return widgetFailure(w, funcName, r2)
+			end
+		end
+	end
+
+	-- What a user widget's call-in allocates is counted, and one that allocates too much is stopped.
+	local function wrapUserCallIn(func, funcName)
+		local guard = memoryGuard --[[@as table]]
+		local guardEnter, guardLeave, tripError = guard.enter, guard.leave, guard.TRIP_ERROR
+		local function wrapper(w, ...)
+			guardEnter(w)
+			local r1, r2, r3 = pcall(func, w, ...)
+			if guardLeave() then
+				r1, r2 = false, tripError -- also when the widget caught it itself
+			end
+			if r1 then
+				return r2, r3
+			else
+				return widgetFailure(w, funcName, r2)
+			end
+		end
+		guard.addWrapper(wrapper)
+		return wrapper
+	end
+
+	local function finishUserFunction(widget, guarded, ok, ...)
+		local message
+		if guarded and memoryGuard.leave() then
+			message = memoryGuard.TRIP_ERROR
+		elseif ok then
+			return ...
 		else
-			return widgetFailure(w, funcName, r2)
+			message = tostring((...))
 		end
+		return widgetFailure(widget, "callback", message)
 	end
-end
 
-local function SafeWrapFuncGL(func, funcName)
-	return function(w, ...)
-		glPushAttrib(GL_ALL_ATTRIB_BITS)
-		glPopAttrib()
-		local r1, r2, r3 = pcall(func, w, ...)
-		if r1 then
-			return r2, r3
-		else
-			return widgetFailure(w, funcName, r2)
-		end
-	end
-end
-
--- What a user widget's call-in allocates is counted, and one that allocates far too much is stopped.
-local function SafeWrapFuncUser(func, funcName)
-	local guard = memoryGuard --[[@as table]]
-	local guardEnter, guardLeave, tripError = guard.enter, guard.leave, guard.TRIP_ERROR
-	local function wrapper(w, ...)
-		guardEnter(w)
-		local r1, r2, r3 = pcall(func, w, ...)
-		if guardLeave() then
-			r1, r2 = false, tripError -- also when the widget caught it itself
-		end
-		if r1 then
-			return r2, r3
-		else
-			return widgetFailure(w, funcName, r2)
-		end
-	end
-	guard.addWrapper(wrapper)
-	return wrapper
-end
-
-local function finishUserFunction(widget, guarded, ok, ...)
-	local message
-	if guarded and memoryGuard.leave() then
-		message = memoryGuard.TRIP_ERROR
-	elseif ok then
-		return ...
-	else
-		message = tostring((...))
-	end
-	return widgetFailure(widget, "callback", message)
-end
-
--- The engine calls DelayByFrames functions outside the handler's call-in wrappers, so a user one runs like a call-in:
--- under the memory guard, and an error removes its widget. One in an environment no user widget made never runs.
-callUserFunction = function(func, ...)
-	local env = getfenv(func)
-	local widget = ownedEnvs[env]
-	if widget == nil then
-		if env == _G then
+	-- The engine calls DelayByFrames functions outside the handler's call-in wrappers, so a user one runs like a call-in:
+	-- under the memory guard, and an error removes its widget. One in an environment no user widget made never runs.
+	callUserFunction = function(func, ...)
+		local env = getfenv(func)
+		local widget = ownedEnvs[env]
+		if widget == nil then
+			if env == _G then
+				return func(...)
+			end
+			warnOnce("A user function was not run because no user widget made its environment")
+			return
+		elseif not userWidgets[widget] then
 			return func(...)
-		end
-		warnOnce("A user function was not run because no user widget made its environment")
-		return
-	elseif not userWidgets[widget] then
-		return func(...)
-	elseif not table.getKeyOf(widgetHandler.widgets, widget) then
-		return
-	end
-	local guarded = memoryGuard ~= nil and memoryGuard.isUser(widget)
-	if guarded then
-		memoryGuard.enter(widget)
-	end
-	return finishUserFunction(widget, guarded, pcall(func, ...))
-end
-
-local function SafeWrapFunc(func, funcName)
-	if not SAFEDRAW then
-		return SafeWrapFuncNoGL(func, funcName)
-	else
-		if stringSub(funcName, 1, 4) ~= "Draw" then
-			return SafeWrapFuncNoGL(func, funcName)
-		else
-			return SafeWrapFuncGL(func, funcName)
-		end
-	end
-end
-
-local function SafeWrapWidget(widget)
-	-- User widgets cannot opt out: the memory guard sits in the wrapper.
-	local user = memoryGuard ~= nil and memoryGuard.isUser(widget)
-	if SAFEWRAP <= 0 then
-		return
-	elseif SAFEWRAP == 1 then
-		if widget.whInfo.unsafe and not user then
-			spEcho("LuaUI: loaded unsafe widget: " .. widget.whInfo.name)
+		elseif not table.getKeyOf(widgetHandler.widgets, widget) then
 			return
 		end
+		local guarded = memoryGuard ~= nil and memoryGuard.isUser(widget)
+		if guarded then
+			memoryGuard.enter(widget)
+		end
+		return finishUserFunction(widget, guarded, pcall(func, ...))
 	end
 
-	local wrap = user and SafeWrapFuncUser or SafeWrapFunc
-	for _, ciName in ipairs(callInLists) do
-		if widget[ciName] then
-			widget[ciName] = wrap(widget[ciName], ciName)
+	local function wrapCallIn(func, funcName)
+		if not SAFEDRAW then
+			return wrapCallInNoGL(func, funcName)
+		else
+			if stringSub(funcName, 1, 4) ~= "Draw" then
+				return wrapCallInNoGL(func, funcName)
+			else
+				return wrapCallInGL(func, funcName)
+			end
 		end
 	end
 
-	if widget.Initialize then
-		widget.Initialize = wrap(widget.Initialize, "Initialize")
+	local function isMemoryGuarded(widget)
+		return memoryGuard ~= nil and memoryGuard.isUser(widget)
 	end
 
-	if userWidgets[widget] then
-		for _, funcName in ipairs(unlistedCallIns) do
-			if widget[funcName] then
-				widget[funcName] = wrap(widget[funcName], funcName)
+	-- User widgets cannot opt out: the memory guard sits in the wrapper.
+	local function optsOut(widget)
+		return SAFEWRAP <= 0 or (SAFEWRAP == 1 and widget.whInfo.unsafe and not isMemoryGuarded(widget))
+	end
+
+	local function wrap(widget, func, funcName)
+		local wrapper = (isMemoryGuarded(widget) and wrapUserCallIn or wrapCallIn)(func, funcName)
+		wrappers[wrapper] = true
+		return wrapper
+	end
+
+	-- Wraps a call-in assigned after load like the ones present then, once per function.
+	function guardLateCallIn(widget, name)
+		local func = widget[name]
+		if wrappers[func] or optsOut(widget) then
+			return
+		end
+		-- A profiler's hook, or another game widget's: they go around the wrapper, and wrapping one again on
+		-- every toggle would pile up.
+		local env = getfenv(func)
+		if env == profilingEnv or (env ~= widget and loadedWidgets[env] ~= nil and not userWidgets[env]) then
+			return
+		end
+		local late = lateCallIns[widget]
+		if not late then
+			late = {}
+			lateCallIns[widget] = late
+		end
+		local entry = late[name]
+		if not entry or entry.func ~= func then
+			entry = { func = func, wrapper = wrap(widget, func, name) }
+			late[name] = entry
+		end
+		widget[name] = entry.wrapper
+	end
+
+	function configDataFailed(name, basename, funcName, err)
+		widgetHandler:RecordError(basename, funcName, tostring(err), false)
+		spEcho("Error in " .. funcName .. "() of " .. name .. ": " .. tostring(err))
+	end
+
+	-- Takes what a widget wants saved. One that fails keeps what it had saved before.
+	function storeConfigData(widget)
+		if not widget.GetConfigData then
+			return
+		end
+		local guarded = isMemoryGuarded(widget)
+		if guarded then
+			memoryGuard.enter(widget)
+		end
+		local ok, data = pcall(widget.GetConfigData, widget)
+		if guarded and memoryGuard.leave() then
+			ok, data = false, memoryGuard.TRIP_ERROR
+		end
+		local info = widget.whInfo
+		if ok then
+			widgetHandler.configData[info.name] = data
+		elseif userWidgets[widget] then
+			widgetFailure(widget, "GetConfigData", data)
+		else
+			configDataFailed(info.name, info.basename, "GetConfigData", data)
+		end
+	end
+
+	function addErrorBoundary(widget)
+		if optsOut(widget) then
+			if SAFEWRAP == 1 then
+				spEcho("LuaUI: loaded unsafe widget: " .. widget.whInfo.name)
+			end
+			return
+		end
+
+		for _, ciName in ipairs(callInLists) do
+			if widget[ciName] then
+				widget[ciName] = wrap(widget, widget[ciName], ciName)
+			end
+		end
+
+		if widget.Initialize then
+			widget.Initialize = wrap(widget, widget.Initialize, "Initialize")
+		end
+
+		if userWidgets[widget] then
+			for _, funcName in ipairs(unlistedCallIns) do
+				if widget[funcName] then
+					widget[funcName] = wrap(widget, widget[funcName], funcName)
+				end
 			end
 		end
 	end
@@ -2545,7 +2725,7 @@ function widgetHandler:InsertWidgetRaw(widget)
 		return
 	end
 
-	SafeWrapWidget(widget)
+	addErrorBoundary(widget)
 
 	self:ApplyModalExempt(widget)
 
@@ -2577,99 +2757,100 @@ function widgetHandler:InsertWidgetRaw(widget)
 	end
 end
 
-local function forgetWidgetRegistrations(handler, widget)
-	handler:ForgetWidgetState(widget)
-	forgetPausingWidget(handler, widget)
-	handler:RemoveWidgetGlobals(widget)
-	handler.actionHandler:RemoveWidgetActions(widget)
-	if traceFilter.owner == widget then
-		traceFilter.fn, traceFilter.owner = nil, nil
-	end
-end
-
-local retiredProxyNames = setmetatable({}, { __mode = "k" }) ---@type table<table, string|false>
-local RetiredProxyMeta = {
-	__index = function(proxy, key)
-		local name = retiredProxyNames[proxy]
-		if name then
-			retiredProxyNames[proxy] = false
-			spLog(
-				"barwidgets.lua",
-				LOG.WARNING,
-				name .. " is not running, so widgetHandler." .. tostring(key) .. " does nothing"
-			)
-		end
-		return unavailableFunction
-	end,
-}
-
--- Keeps the widget from being reinserted through some cleverness.
--- Empties the proxy so closures that survive cleanup cannot use it.
-local function retireProxy(widget)
-	loadedWidgets[widget] = nil
-	retiredWidgets[widget] = true
-	local wh = widgetProxies[widget]
-	if not wh then
-		return
-	end
-	local info = rawget(widget, "whInfo")
-	local name = tostring(info and info.name or "A widget")
-	local actions = widgetActionProxies[widget]
-	local customCommands = rawget(wh, "customCommands")
-	for key in pairs(wh) do
-		wh[key] = nil
-	end
-	if customCommands then
-		rawset(wh, "customCommands", {})
-	end
-	if actions then
-		for key in pairs(actions) do
-			actions[key] = nil
-		end
-		pcall(setmetatable, actions, RetiredProxyMeta)
-		retiredProxyNames[actions] = name
-		rawset(wh, "actionHandler", actions)
-	end
-	pcall(setmetatable, wh, RetiredProxyMeta)
-	retiredProxyNames[wh] = name
-	rawset(widget, "widgetHandler", wh) -- takes back the real handler if LoadWidget granted it
-end
-
-function widgetHandler:RemoveWidgetRaw(widget)
-	if widget == nil or widget.whInfo == nil then
-		return
-	end
-	if not platformCheck(widget.whInfo.depends) then
-		return
-	end
-
-	-- A refused widget can have queued its own removal and would write over a running one.
-	if table.getKeyOf(self.widgets, widget) then
-		local name = widget.whInfo.name
-		if widget.GetConfigData then
-			self.configData[name] = widget:GetConfigData()
-		end
-		self.knownWidgets[name].active = false
-		if widget.Shutdown then
-			widget:Shutdown()
+do
+	local function forgetWidgetRegistrations(handler, widget)
+		handler:ForgetWidgetState(widget)
+		forgetPausingWidget(handler, widget)
+		handler:RemoveWidgetGlobals(widget)
+		handler.actionHandler:RemoveWidgetActions(widget)
+		if traceFilter.owner == widget then
+			traceFilter.fn, traceFilter.owner = nil, nil
 		end
 	end
-	ArrayRemove(self.widgets, widget)
-	forgetWidgetRegistrations(self, widget)
-	for _, listname in ipairs(callInLists) do
-		ArrayRemove(self[listname .. "List"], widget)
-	end
-	retireProxy(widget)
-	self:UpdateCallIns()
-	self.widgetsRevision = self.widgetsRevision + 1
-end
 
-releaseRefusedWidget = function(handler, widget)
-	forgetWidgetRegistrations(handler, widget)
-	if memoryGuard then
-		memoryGuard.release(widget)
+	local retiredProxyNames = setmetatable({}, { __mode = "k" }) ---@type table<table, string|false>
+	local RetiredProxyMeta = {
+		__index = function(proxy, key)
+			local name = retiredProxyNames[proxy]
+			if name then
+				retiredProxyNames[proxy] = false
+				spLog(
+					"barwidgets.lua",
+					LOG.WARNING,
+					name .. " is not running, so widgetHandler." .. tostring(key) .. " does nothing"
+				)
+			end
+			return unavailableFunction
+		end,
+	}
+
+	-- Keeps the widget from being reinserted through some cleverness.
+	-- Empties the proxy so closures that survive cleanup cannot use it.
+	local function retireProxy(widget)
+		loadedWidgets[widget] = nil
+		retiredWidgets[widget] = true
+		local wh = widgetProxies[widget]
+		if not wh then
+			return
+		end
+		local info = rawget(widget, "whInfo")
+		local name = tostring(info and info.name or "A widget")
+		local actions = widgetActionProxies[widget]
+		local customCommands = rawget(wh, "customCommands")
+		for key in pairs(wh) do
+			wh[key] = nil
+		end
+		if customCommands then
+			rawset(wh, "customCommands", {})
+		end
+		if actions then
+			for key in pairs(actions) do
+				actions[key] = nil
+			end
+			pcall(setmetatable, actions, RetiredProxyMeta)
+			retiredProxyNames[actions] = name
+			rawset(wh, "actionHandler", actions)
+		end
+		pcall(setmetatable, wh, RetiredProxyMeta)
+		retiredProxyNames[wh] = name
+		rawset(widget, "widgetHandler", wh) -- takes back the real handler if LoadWidget granted it
 	end
-	retireProxy(widget)
+
+	function widgetHandler:RemoveWidgetRaw(widget)
+		if widget == nil or widget.whInfo == nil then
+			return
+		end
+		if not platformCheck(widget.whInfo.depends) then
+			return
+		end
+
+		-- A refused widget can have queued its own removal and would write over a running one.
+		if table.getKeyOf(self.widgets, widget) then
+			local name = widget.whInfo.name
+			storeConfigData(widget)
+			self.knownWidgets[name].active = false
+			if widget.Shutdown then
+				widget:Shutdown()
+			end
+		end
+		ArrayRemove(self.widgets, widget)
+		lateCallIns[widget] = nil
+		forgetWidgetRegistrations(self, widget)
+		for _, listname in ipairs(callInLists) do
+			ArrayRemove(self[listname .. "List"], widget)
+		end
+		retireProxy(widget)
+		self:UpdateCallIns()
+		self.widgetsRevision = self.widgetsRevision + 1
+	end
+
+	releaseRefusedWidget = function(handler, widget)
+		forgetWidgetRegistrations(handler, widget)
+		if memoryGuard then
+			memoryGuard.release(widget)
+		end
+		retireProxy(widget)
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -2723,6 +2904,7 @@ function widgetHandler:UpdateWidgetCallInRaw(name, w)
 	if ciList then
 		local func = w[name]
 		if type(func) == "function" then
+			guardLateCallIn(w, name)
 			ArrayInsert(ciList, func, w)
 		else
 			ArrayRemove(ciList, w)
@@ -2838,79 +3020,81 @@ end
 
 --------------------------------------------------------------------------------
 
-local function FindWidgetIndex(t, w)
-	for k, v in ipairs(t) do
-		if v == w then
-			return k
+do
+	local function FindWidgetIndex(t, w)
+		for k, v in ipairs(t) do
+			if v == w then
+				return k
+			end
 		end
+		return nil
 	end
-	return nil
-end
 
-local function FindLowestIndex(t, i, layer)
-	for x = (i - 1), 1, -1 do
-		if t[x].whInfo.layer < layer then
-			return x + 1
+	local function FindLowestIndex(t, i, layer)
+		for x = (i - 1), 1, -1 do
+			if t[x].whInfo.layer < layer then
+				return x + 1
+			end
 		end
+		return 1
 	end
-	return 1
-end
 
-function widgetHandler:RaiseWidgetRaw(widget)
-	if widget == nil then
-		return
-	end
-	local function Raise(t, f, w)
-		if f == nil then
+	function widgetHandler:RaiseWidgetRaw(widget)
+		if widget == nil then
 			return
 		end
-		local i = FindWidgetIndex(t, w)
-		if i == nil then
-			return
+		local function Raise(t, f, w)
+			if f == nil then
+				return
+			end
+			local i = FindWidgetIndex(t, w)
+			if i == nil then
+				return
+			end
+			local n = FindLowestIndex(t, i, w.whInfo.layer)
+			if n and n < i then
+				tableRemove(t, i)
+				tableInsert(t, n, w)
+			end
 		end
-		local n = FindLowestIndex(t, i, w.whInfo.layer)
-		if n and n < i then
-			tableRemove(t, i)
-			tableInsert(t, n, w)
+		Raise(self.widgets, true, widget)
+		for _, listname in ipairs(callInLists) do
+			Raise(self[listname .. "List"], widget[listname], widget)
 		end
 	end
-	Raise(self.widgets, true, widget)
-	for _, listname in ipairs(callInLists) do
-		Raise(self[listname .. "List"], widget[listname], widget)
-	end
-end
 
-local function FindHighestIndex(t, i, layer)
-	local ts = #t
-	for x = (i + 1), ts do
-		if t[x].whInfo.layer > layer then
-			return (x - 1)
+	local function FindHighestIndex(t, i, layer)
+		local ts = #t
+		for x = (i + 1), ts do
+			if t[x].whInfo.layer > layer then
+				return (x - 1)
+			end
 		end
+		return ts
 	end
-	return ts
-end
 
-function widgetHandler:LowerWidgetRaw(widget)
-	if widget == nil then
-		return
-	end
-	local function Lower(t, f, w)
-		if f == nil then
+	function widgetHandler:LowerWidgetRaw(widget)
+		if widget == nil then
 			return
 		end
-		local i = FindWidgetIndex(t, w)
-		if i == nil then
-			return
+		local function Lower(t, f, w)
+			if f == nil then
+				return
+			end
+			local i = FindWidgetIndex(t, w)
+			if i == nil then
+				return
+			end
+			local n = FindHighestIndex(t, i, w.whInfo.layer)
+			if n and n > i then
+				tableInsert(t, n + 1, w)
+				tableRemove(t, i)
+			end
 		end
-		local n = FindHighestIndex(t, i, w.whInfo.layer)
-		if n and n > i then
-			tableInsert(t, n + 1, w)
-			tableRemove(t, i)
+		Lower(self.widgets, true, widget)
+		for _, listname in ipairs(callInLists) do
+			Lower(self[listname .. "List"], widget[listname], widget)
 		end
-	end
-	Lower(self.widgets, true, widget)
-	for _, listname in ipairs(callInLists) do
-		Lower(self[listname .. "List"], widget[listname], widget)
 	end
 end
 
@@ -3383,10 +3567,13 @@ end
 -- or an outright hide that is covering it. A nil widget (e.g. an unowned guishader
 -- region) counts as not allowed, which is the wanted default.
 function widgetHandler:ModalAllows(widget)
-	if widget == nil then
-		return (not modalActive) and not interfaceHidden
+	if not (modalActive or interfaceHidden) then
+		return true
 	end
-	return allowedWidget(widget)
+	if type(widget) == "string" then
+		widget = self:FindWidget(widget)
+	end
+	return widget ~= nil and allowedWidget(widget)
 end
 
 function widgetHandler:SetWindowsHideInterface(enabled)
@@ -3576,6 +3763,15 @@ function widgetHandler:Update()
 
 	if hasPendingSettings then
 		self:FlushSettings()
+	end
+
+	if teamColorsDirty then
+		teamColorsDirty = false
+		tracyZoneBeginN("W:TeamColorsChanged")
+		for _, w in ipairs(self.TeamColorsChangedList) do
+			w:TeamColorsChanged()
+		end
+		tracyZoneEnd()
 	end
 
 	if self.keyBindingsDirty then
@@ -4763,68 +4959,70 @@ end
 --  callin (TakeInterfaceEvents, see luarules/callins/synthetic_callins.lua).
 --
 
--- the events kept for LuaRules, as kind, id, detail runs; at most max of them, dropped after misses Updates
--- without a take (LuaRules no longer listens)
-local forRules = { events = {}, count = 0, spare = {}, spareCount = 0, max = 128, misses = 30, missed = 30 }
+do
+	-- the events kept for LuaRules, as kind, id, detail runs; at most max of them, dropped after misses Updates
+	-- without a take (LuaRules no longer listens)
+	local forRules = { events = {}, count = 0, spare = {}, spareCount = 0, max = 128, misses = 30, missed = 30 }
 
-function widgetHandler:InitInterfaceEvents()
-	local q = forRules
-	local HotkeyEvents = VFS.Include(LUAUI_DIRNAME .. "Include/hotkey_events.lua", nil, VFS.ZIP)
-	self.hotkeyEvents = HotkeyEvents.new(function(action)
-		self:InterfaceEvent("hotkey", action)
-	end, Spring)
-	-- LuaRules unsynced, each Update while a gadget has the callin: what happened since its last take
-	self:RegisterGlobal(self, "TakeInterfaceEvents", function()
-		q.missed = 0
-		local events, count = q.events, q.count
-		if count == 0 then
-			return
-		end
-		-- (the returned table is copied into LuaRules after this: the other one is filled meanwhile)
-		local spare = q.spare
-		for i = 1, q.spareCount * 3 do
-			spare[i] = nil
-		end
-		q.events, q.count, q.spare, q.spareCount = spare, 0, events, count
-		return events, count
-	end)
-end
-
-function widgetHandler:UpdateInterfaceEvents()
-	self.hotkeyEvents.update()
-	local q = forRules
-	if q.missed < q.misses then
-		q.missed = q.missed + 1
-		if q.missed == q.misses then
-			for i = 1, q.count * 3 do
-				q.events[i] = nil
+	function widgetHandler:InitInterfaceEvents()
+		local q = forRules
+		local HotkeyEvents = VFS.Include(LUAUI_DIRNAME .. "Include/hotkey_events.lua", nil, VFS.ZIP)
+		self.hotkeyEvents = HotkeyEvents.new(function(action)
+			self:InterfaceEvent("hotkey", action)
+		end, Spring)
+		-- LuaRules unsynced, each Update while a gadget has the callin: what happened since its last take
+		self:RegisterGlobal(self, "TakeInterfaceEvents", function()
+			q.missed = 0
+			local events, count = q.events, q.count
+			if count == 0 then
+				return
 			end
-			q.count = 0
+			-- (the returned table is copied into LuaRules after this: the other one is filled meanwhile)
+			local spare = q.spare
+			for i = 1, q.spareCount * 3 do
+				spare[i] = nil
+			end
+			q.events, q.count, q.spare, q.spareCount = spare, 0, events, count
+			return events, count
+		end)
+	end
+
+	function widgetHandler:UpdateInterfaceEvents()
+		self.hotkeyEvents.update()
+		local q = forRules
+		if q.missed < q.misses then
+			q.missed = q.missed + 1
+			if q.missed == q.misses then
+				for i = 1, q.count * 3 do
+					q.events[i] = nil
+				end
+				q.count = 0
+			end
 		end
 	end
-end
 
----Whether a widget or gadget has the InterfaceEvent callin: a widget saying them can skip the work while not.
----@return boolean
-function widgetHandler:InterfaceEventsWanted()
-	return forRules.missed < forRules.misses or self.InterfaceEventList[1] ~= nil
-end
+	---Whether a widget or gadget has the InterfaceEvent callin: a widget saying them can skip the work while not.
+	---@return boolean
+	function widgetHandler:InterfaceEventsWanted()
+		return forRules.missed < forRules.misses or self.InterfaceEventList[1] ~= nil
+	end
 
----@param kind string click, change, open, close, hover, leave, dwell, idle, command, select, hotkey
----@param id string the element, "<namespace>.<kind>.<key>"; of a hotkey, the action
----@param detail any the mouse button, the new value, ...
-function widgetHandler:InterfaceEvent(kind, id, detail)
-	tracyZoneBeginN("W:InterfaceEvent")
-	local q = forRules
-	if q.missed < q.misses and q.count < q.max then
-		local at, events = q.count * 3, q.events
-		events[at + 1], events[at + 2], events[at + 3] = kind, id, detail
-		q.count = q.count + 1
+	---@param kind string click, change, open, close, hover, leave, dwell, idle, command, select, hotkey
+	---@param id string the element, "<namespace>.<kind>.<key>"; of a hotkey, the action
+	---@param detail any the mouse button, the new value, ...
+	function widgetHandler:InterfaceEvent(kind, id, detail)
+		tracyZoneBeginN("W:InterfaceEvent")
+		local q = forRules
+		if q.missed < q.misses and q.count < q.max then
+			local at, events = q.count * 3, q.events
+			events[at + 1], events[at + 2], events[at + 3] = kind, id, detail
+			q.count = q.count + 1
+		end
+		for _, w in ipairs(self.InterfaceEventList) do
+			w:InterfaceEvent(kind, id, detail)
+		end
+		tracyZoneEnd()
 	end
-	for _, w in ipairs(self.InterfaceEventList) do
-		w:InterfaceEvent(kind, id, detail)
-	end
-	tracyZoneEnd()
 end
 
 function widgetHandler:GameSetup(state, ready, playerStates)
@@ -4900,6 +5098,12 @@ function widgetHandler:FlushSettings()
 		self:ViewResize(vsx, vsy)
 	end
 	tracyZoneEnd()
+end
+
+-- game_autocolors.lua calls this from its PlayerChanged, which runs before LuaUI's: widgets hear it on the next
+-- Update, once they know the new spectator state.
+function widgetHandler:TeamColorsChanged()
+	teamColorsDirty = true
 end
 
 -- The engine calls this once per bind command; widgets hear it once, on the next Update.
@@ -5314,10 +5518,10 @@ function widgetHandler:AlliedUnitRemoved(unitID, unitDefID, unitTeam)
 	tracyZoneEnd()
 end
 
-function widgetHandler:AlliedUnitsChanged(visibleUnits, numVisibleUnits)
+function widgetHandler:AlliedUnitsChanged(alliedUnits, numAlliedUnits)
 	tracyZoneBeginN("W:AlliedUnitsChanged")
 	for _, w in ipairs(self.AlliedUnitsChangedList) do
-		w:AlliedUnitsChanged(visibleUnits, numVisibleUnits)
+		w:AlliedUnitsChanged(alliedUnits, numAlliedUnits)
 	end
 	tracyZoneEnd()
 end

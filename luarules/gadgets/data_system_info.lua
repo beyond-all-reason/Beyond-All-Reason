@@ -12,31 +12,25 @@ function gadget:GetInfo()
 	}
 end
 
+local MESSAGE_TYPE = "$y$"
+
 if gadgetHandler:IsSyncedCode() then
-	local validation = string.randomString(2)
-	_G.validationSys = validation
+	local authToken = string.randomString(2)
+	_G.authTokenSys = authToken
 
-	-- Cache prefix bytes: "$y$"(3) + validation(2) = 5 bytes
-	local sy1, sy2, sy3 = string.byte("$y$", 1, 3) -- 36, 121, 36
-	local vb1, vb2 = string.byte(validation, 1, 2)
+	local function onSystemInfo(payload, playerID)
+		SendToUnsynced("systemBroadcast", playerID, payload)
+	end
 
-	function gadget:RecvLuaMsg(msg, playerID)
-		if #msg < 5 then
-			return
-		end
-		local b1, b2, b3, b4, b5 = string.byte(msg, 1, 5)
-		if b1 ~= sy1 or b2 ~= sy2 or b3 ~= sy3 or b4 ~= vb1 or b5 ~= vb2 then
-			return
-		end
-		SendToUnsynced("systemBroadcast", playerID, msg:sub(6))
-		return true
+	function gadget:Initialize()
+		gadgetHandler:RegisterLuaMsg(MESSAGE_TYPE, onSystemInfo, authToken)
 	end
 else
 	local chobbyLoaded = (Spring.GetMenuName and string.find(string.lower(Spring.GetMenuName()), "chobby") ~= nil)
 
 	local SendLuaRulesMsg = Spring.SendLuaRulesMsg
 	local systems = {}
-	local validation = SYNCED.validationSys
+	local authToken = SYNCED.authTokenSys
 
 	local myPlayerID = Spring.GetLocalPlayerID()
 	local myPlayerName = Spring.GetPlayerInfo(myPlayerID)
@@ -57,16 +51,6 @@ else
 		end
 	end
 
-	local function lines(str)
-		local t = {}
-		local function helper(line)
-			table.insert(t, line)
-			return ""
-		end
-		helper((str:gsub("(.-)\r?\n", helper)))
-		return t
-	end
-
 	function gadget:Shutdown()
 		gadgetHandler:RemoveSyncAction("systemBroadcast")
 	end
@@ -83,9 +67,7 @@ else
 			)
 		)
 
-		local myvalidation = validation
-
-		local s_cpu, s_gpu, s_gpuVram, s_ram, s_os, s_resolution, s_displaymode, s_displays, s_config, s_configs_os, s_cpuCoresLogical, s_cpuCoresPhysical, ds, nl, configEnd
+		local s_cpu, s_gpu, s_gpuVram, s_ram, s_os, s_resolution, s_displaymode, s_displays, s_cpuCoresLogical, s_cpuCoresPhysical, ds
 
 		if Engine ~= nil and Platform ~= nil then -- v104
 			if Platform.gpu ~= nil then
@@ -136,12 +118,20 @@ else
 
 		local infolog = VFS.LoadFile("infolog.txt")
 		if infolog then
-			local fileLines = lines(infolog)
-			for i, line in ipairs(fileLines) do
-				if string.sub(line, 1, 3) == "[F=" then
-					break
+			-- the startup block ends at the first frame-tagged line; only the display mode is logged again after it
+			local startupEnd = infolog:find("][f=", 1, true)
+			if startupEnd then
+				local displayMode = ""
+				local pos = infolog:find("display-mode set to ", startupEnd, true)
+				while pos do
+					displayMode = infolog:match("[^\r\n]*", pos)
+					pos = infolog:find("display-mode set to ", pos + 1, true)
 				end
+				infolog = infolog:sub(1, startupEnd) .. "\n" .. displayMode
+			end
 
+			local fileLines = string.lines(infolog)
+			for i, line in ipairs(fileLines) do
 				-- Spring v104
 				if s_gpu ~= nil and string.match(line, "current=%{[0-9]*x[0-9]*") then
 					s_resolution = string.sub(string.match(line, "current=%{[0-9]*x[0-9]*"), 10)
@@ -197,18 +187,6 @@ else
 				--	local charStart = string.find(line, 'Operating System:')
 				--	s_os = string.sub(line, 18 + charStart)
 				--end
-
-				if s_config ~= nil and configEnd == nil and line == "============== </User Config> ==============" then
-					configEnd = true
-				end
-				if s_config ~= nil and configEnd == nil then
-					s_config = s_config .. nl .. line
-					nl = "\n"
-				end
-				if s_config == nil and line == "============== <User Config> ==============" then
-					s_config = ""
-					nl = ""
-				end
 			end
 		end
 
@@ -256,7 +234,7 @@ else
 
 		system = string.sub(system, 2)
 		if system ~= "" then
-			SendLuaRulesMsg("$y$" .. myvalidation .. system)
+			SendLuaRulesMsg(MESSAGE_TYPE .. authToken .. ":" .. system)
 		end
 	end
 
@@ -264,7 +242,7 @@ else
 		if playerID == myPlayerID and cmdType == "point" and string.len(labelText) > 2 then
 			local msg = string.format(
 				"m@pm@rk%s:%d:%d:%d:%d:%s:%s",
-				validation,
+				authToken,
 				Spring.GetGameFrame(),
 				playerID,
 				px,
