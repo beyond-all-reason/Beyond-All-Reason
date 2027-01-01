@@ -19,10 +19,15 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'startCountdown' },
+	},
+
 	start = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'start',
 		},
 		actions = { 'defineWestEnd', 'defineRaiders' },
 	},
@@ -71,6 +76,15 @@ local triggers = {
 }
 
 local actions = {
+
+	startCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'start',
+			seconds = 5,
+			displayed = false,
+		},
+	},
 
 	defineWestEnd = {
 		type = actionTypes.DefineAiRegion,

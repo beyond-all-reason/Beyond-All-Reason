@@ -186,7 +186,7 @@ for udefID, def in ipairs(UnitDefs) do
 end
 
 local function getTeamSums(allyIndex)
-	local tE, tEr, tM, tMr, sx, sy = 0, 0, 0, 0, 0, 0
+	local tE, tEr, tM, tMr = 0, 0, 0, 0
 	local teamList = allyData[allyIndex].teams
 	local teamListLen = #teamList
 	for i = 1, teamListLen do
@@ -198,12 +198,10 @@ local function getTeamSums(allyIndex)
 				tEr = tEr + (d.erecl or 0)
 				tM = tM + (d.minc or 0)
 				tMr = tMr + (d.mrecl or 0)
-				sx = sx + (d.startx or 0)
-				sy = sy + (d.starty or 0)
 			end
 		end
 	end
-	return tE, tEr, tM, tMr, sx, sy
+	return tE, tEr, tM, tMr
 end
 
 local function isTeamRealUncached(allyID)
@@ -279,35 +277,6 @@ local function getMaxPlayers()
 		end
 	end
 	return maxPlayers
-end
-
-local function getNbPlacedPositions(teamID)
-	local nbPlayers = 0
-	local startx, starty, active, leaderID, leaderName, isDead
-
-	for _, pID in ipairs(spGetTeamList(teamID)) do
-		if teamData[pID] == nil then
-			spEcho("getNbPlacedPositions returned nil:", teamID)
-			return nil
-		end
-		leaderID = teamData[pID].leaderID
-		if leaderID == nil then
-			spEcho("getNbPlacedPositions returned nil:", teamID)
-			return nil
-		end
-		startx = teamData[pID].startx or -1
-		starty = teamData[pID].starty or -1
-		active = teamData[pID].active
-		leaderName, active = spGetPlayerInfo(leaderID, false)
-		leaderName = ((WG.playernames and WG.playernames.getPlayername) and WG.playernames.getPlayername(leaderID))
-			or leaderName
-
-		isDead = teamData[pID].isDead
-		if (active and startx >= 0 and starty >= 0 and leaderName ~= nil) or isDead then
-			nbPlayers = nbPlayers + 1
-		end
-	end
-	return nbPlayers
 end
 
 local function updateDrawPos()
@@ -465,7 +434,7 @@ end
 
 local function setTeamTable(teamID)
 	local minc, mrecl, einc, erecl
-	local _, leaderID, isDead, isAI, aID = spGetTeamInfo(teamID, false)
+	local _, leaderID, isDead, isAI, _, aID = spGetTeamInfo(teamID, false)
 	local leaderName, active, spectator = spGetPlayerInfo(leaderID, false)
 	leaderName = ((WG.playernames and WG.playernames.getPlayername) and WG.playernames.getPlayername(leaderID))
 		or leaderName
@@ -495,11 +464,6 @@ local function setTeamTable(teamID)
 	tData.red = tred
 	tData.green = tgreen
 	tData.blue = tblue
-	if not tData.startx then
-		local x, _, y = spGetTeamStartPosition(teamID)
-		tData.startx = x
-		tData.starty = y
-	end
 	tData.isDead = tData.isDead or isDead
 	tData.hasCom = checkCommanderAlive(teamID)
 	tData.minc = minc
@@ -540,15 +504,12 @@ local function setAllyData(allyID)
 	allyIDdata[allyID] = index
 
 	allyData[index].teams = teamList
-	local tE, tEr, tM, tMr, sx, sy = getTeamSums(index)
+	local tE, tEr, tM, tMr = getTeamSums(index)
 	allyData[index].tE = tE
 	allyData[index].tEr = tEr
 	allyData[index].tM = tM
 	allyData[index].tMr = tMr
 	allyData[index].isAlive = isTeamAlive(allyID)
-	allyData[index].validPlayers = getNbPlacedPositions(allyID)
-	allyData[index].x = sx
-	allyData[index].y = sy
 	allyData[index].leader = teamData[team1].leaderName or "N/A"
 	allyData[index].aID = allyID
 	allyData[index].exists = #teamList > 0
@@ -842,7 +803,8 @@ local function makeTeamCompositionList()
 			guishaderRectsDlists[id] = gl.CreateList(function()
 				RectRound(r1, r2, r3, r4, r5, 1, 0, 0, 1)
 			end)
-			WG.guishader.InsertDlist(guishaderRectsDlists[id], id)
+			-- forced: the new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(guishaderRectsDlists[id], id, true)
 		end
 	end
 end
@@ -915,8 +877,12 @@ function widget:GetConfigData(data)
 end
 
 function widget:SetConfigData(data)
-	cfgResText = data.cfgResText2 or cfgResText
-	cfgTrackReclaim = data.cfgTrackReclaim or cfgTrackReclaim
+	if data.cfgResText2 ~= nil then
+		cfgResText = data.cfgResText2
+	end
+	if data.cfgTrackReclaim ~= nil then
+		cfgTrackReclaim = data.cfgTrackReclaim
+	end
 	cfgSticktotopbar = data.cfgSticktotopbar or true
 	cfgRemoveDead = false
 	xRelPos = data.xRelPos or xRelPos
@@ -1430,7 +1396,7 @@ function widget:PlayerChanged(playerID)
 	end
 
 	if fullviewChanged then
-		if myFullview then
+		if currentFullview then
 			doReinit = true
 		else
 			removeGuiShaderRects()
@@ -1522,15 +1488,25 @@ function widget:KeyRelease(key)
 	return false
 end
 
+-- the rows of the allyteams still alive are packed to the top of the area that has room for all of them
+local function isOverRows(x, y)
+	local top = widgetPosY + widgetHeight
+	return math_isInRect(x, y, widgetPosX, top - aliveAllyTeams * tH, widgetPosX + widgetWidth, top)
+end
+
 function widget:MousePress(x, y, button)
-	if not inSpecMode or not myFullview then
+	if not inSpecMode or not myFullview or aliveAllyTeams > 16 or Spring.IsGUIHidden() then
 		return
 	end
 
 	if button == 1 then
 		for teamID, button in pairs(Button) do
 			button.click = false
-			if button.x1 and math_isInRect(x, y, button.x1, button.y1, button.x2, button.y2) then
+			if
+				button.x1
+				and allyData[teamData[teamID].allyID + 1].isAlive -- a dead allyteam's row isn't drawn anymore
+				and math_isInRect(x, y, button.x1, button.y1, button.x2, button.y2)
+			then
 				if ctrlDown and teamData[teamID].hasCom then
 					local com
 					for i = 1, #comDefList do
@@ -1556,18 +1532,18 @@ function widget:MousePress(x, y, button)
 						end
 					end
 				elseif not ctrlDown then
-					local sx = teamData[teamID].startx
-					local sz = teamData[teamID].starty
-					if sx ~= nil and sz ~= nil then
+					-- read now: the position can be unset or still change until the game starts
+					local sx, _, sz, valid = spGetTeamStartPosition(teamID)
+					if valid then
 						local sy = Spring.GetGroundHeight(sx, sz)
 						local camState = Spring.GetCameraState()
-						if camState and sx and sz and sx > 0 and sz > 0 then
+						if camState then
 							camState.px = sx
 							camState.py = sy
 							camState.pz = sz
 							camState.height = 5000
 							Spring.SetCameraState(camState, 2)
-						elseif sx then
+						else
 							Spring.SetCameraTarget(sx, sy, sz, 0.5)
 						end
 					end
@@ -1576,7 +1552,7 @@ function widget:MousePress(x, y, button)
 			end
 		end
 	end
-	if math_isInRect(x, y, widgetPosX, widgetPosY, widgetPosX + widgetWidth, widgetPosY + widgetHeight) then
+	if isOverRows(x, y) then
 		return true
 	end
 end
@@ -1732,7 +1708,7 @@ function widget:DrawScreen()
 	end
 
 	local mx, my = spGetMouseState()
-	if math_isInRect(mx, my, widgetPosX, widgetPosY, widgetPosX + widgetWidth, widgetPosY + widgetHeight) then
+	if isOverRows(mx, my) then
 		spSetMouseCursor("cursornormal")
 	end
 end

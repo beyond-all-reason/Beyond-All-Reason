@@ -147,8 +147,10 @@ local vertexVBO, indexVBO
 -- height fog): the backdrop is in neither, so without this the fog treats it as open sky.
 local GL_DEPTH_COMPONENT24 = 0x81A6
 local GL_R8 = 0x8229
----@type { tex: string?, color: string?, fbo: any, w: integer, h: integer, frame: integer }
-local depth = { tex = nil, color = nil, fbo = nil, w = 0, h = 0, frame = -1 }
+-- Drawn only while something keeps asking for it, and released DEPTH_KEEP_DRAWS after the last ask.
+local DEPTH_KEEP_DRAWS = 30
+---@type { tex: string?, color: string?, fbo: any, w: integer, h: integer, frame: integer, wanted: integer }
+local depth = { tex = nil, color = nil, fbo = nil, w = 0, h = 0, frame = -1, wanted = 0 }
 local tables = {} -- featureDefID -> instance table
 ---@type table<integer, string|false>
 local normalTexOf = {} -- featureDefID -> normal map path or false
@@ -170,6 +172,7 @@ local catalog -- built on first use: { { name, label, defID }, ... }
 ---@type number[]
 local instanceCache = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 local listeners = {}
+local drawIdle = false -- no layer set: DrawWorldPreUnit is removed until refresh() places one
 
 local function buildCatalog()
 	catalog = {}
@@ -245,6 +248,10 @@ local function refresh()
 			instanceCache[1], instanceCache[2], instanceCache[3], instanceCache[4] = cx, 0, cz, math.rad(l.yaw)
 			instanceCache[5], instanceCache[6], instanceCache[7], instanceCache[8] = l.scale, 0, 0, 0
 			pushDefElement(t, instanceCache, i, def.id)
+			if drawIdle then
+				drawIdle = false
+				widgetHandler:UpdateCallIn("DrawWorldPreUnit")
+			end
 		end
 	end
 	for _, fn in pairs(listeners) do
@@ -334,8 +341,10 @@ function Blockout.onChange(key, fn)
 	listeners[key] = fn
 end
 
+---Ask every frame it is read, it is drawn only then: the first ask returns nil.
 ---@return any? texture depth of the layers drawn this frame (screen sized), nil when none are drawn
 function Blockout.getDepthTexture()
+	depth.wanted = DEPTH_KEEP_DRAWS
 	if depth.tex and depth.frame == Spring.GetDrawFrame() then
 		return depth.tex
 	end
@@ -484,6 +493,9 @@ function widget:DrawWorldPreUnit()
 		end
 	end
 	if not any then
+		releaseDepthTarget()
+		drawIdle = true
+		widgetHandler:RemoveCallIn("DrawWorldPreUnit")
 		return
 	end
 	gl.DepthTest(GL.LEQUAL)
@@ -494,15 +506,20 @@ function widget:DrawWorldPreUnit()
 	shader:Activate()
 	submitLayers()
 	-- the same layers once more, into the depth target the fog reads
-	local vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
-	if ensureDepthTarget(vsx, vsy) then
-		gl.ActiveFBO(depth.fbo, function()
-			gl.Viewport(0, 0, vsx, vsy)
-			gl.Clear(GL.DEPTH_BUFFER_BIT, 1)
-			submitLayers()
-		end)
-		gl.Viewport(vpx, vpy, vsx, vsy)
-		depth.frame = Spring.GetDrawFrame()
+	if depth.wanted > 0 then
+		depth.wanted = depth.wanted - 1
+		local vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
+		if ensureDepthTarget(vsx, vsy) then
+			gl.ActiveFBO(depth.fbo, function()
+				gl.Viewport(0, 0, vsx, vsy)
+				gl.Clear(GL.DEPTH_BUFFER_BIT, 1)
+				submitLayers()
+			end)
+			gl.Viewport(vpx, vpy, vsx, vsy)
+			depth.frame = Spring.GetDrawFrame()
+		end
+	elseif depth.fbo then
+		releaseDepthTarget()
 	end
 	shader:Deactivate()
 	gl.DepthClamp(false)

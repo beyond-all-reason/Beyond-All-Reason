@@ -11,8 +11,8 @@ return {
 		requiresOneOf = { 'regionName', 'squadName', 'teamName' },
 	},
 	callins = {
-		SquadEnteredRegion = function(trigger, triggerID, context, regionName, squadName, teamID)
-			local parameters = trigger.parameters
+		SquadEnteredRegion = function(condition, context, regionName, squadName, teamID)
+			local parameters = condition.parameters
 			if parameters.regionName and parameters.regionName ~= regionName then
 				return
 			end
@@ -22,7 +22,7 @@ return {
 			if parameters.teamName and parameters.teamName ~= teamID then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

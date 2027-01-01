@@ -22,6 +22,7 @@ if gadgetHandler:IsSyncedCode() then
 	-- Synced Var
 	----------------------------------------------------------------
 	local StartboxLib = require("luarules/gadgets/include/startbox_utilities")
+	require("common/lib_startpoint_guesser") -- defines IsSteep
 
 	local coopStartPoints = {} -- coopStartPoints[playerID] = {x,y,z}, also acts as is-player-a-coop-player
 	GG.coopStartPoints = coopStartPoints -- Share to other gadgets
@@ -91,35 +92,6 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		return true
-	end
-
-	function IsSteep(x, z)
-		-- check if the position (x,z) is too step to start a commander on or not
-		local mtta = math.acos(1.0 - 0.41221) - 0.02 -- http://springrts.com/wiki/Movedefs.lua#How_slope_is_determined & the -0.02 is for safety
-		local a1, a2, a3, a4 = 0, 0, 0, 0
-		local d = 5
-		local y = Spring.GetGroundHeight(x, z)
-		local y1 = Spring.GetGroundHeight(x + d, z)
-		if math.abs(y1 - y) > 0.1 then
-			a1 = math.atan((y1 - y) / d)
-		end
-		local y2 = Spring.GetGroundHeight(x, z + d)
-		if math.abs(y2 - y) > 0.1 then
-			a2 = math.atan((y2 - y) / d)
-		end
-		local y3 = Spring.GetGroundHeight(x - d, z)
-		if math.abs(y3 - y) > 0.1 then
-			a3 = math.atan((y3 - y) / d)
-		end
-		local y4 = Spring.GetGroundHeight(x, z + d)
-		if math.abs(y4 - y) > 0.1 then
-			a4 = math.atan((y4 - y) / d)
-		end
-		if math.abs(a1) > mtta or math.abs(a2) > mtta or math.abs(a3) > mtta or math.abs(a4) > mtta then
-			return true --too steep
-		else
-			return false --ok
-		end
 	end
 
 	local function SpawnTeamStartUnit(playerID, teamID, allyID, x, z)

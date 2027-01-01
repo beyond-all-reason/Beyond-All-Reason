@@ -102,6 +102,28 @@ The original creator of an asset remains the owner, even when new contributors m
 modifications. New contributors can be listed separately, but the original author
 stays the same unless the asset has been completely remade from scratch.
 
+Editing a file that is already in the repository needs no licensing step, whoever made
+the edit. If a file was remade from scratch, expand it under **Edited existing files** in
+the PR's License Selection section, tick **Remade from scratch**, pick a license and,
+if someone else made it, fill in their GitHub handle. That person then confirms with
+`/confirm-authorship`, as for any file submitted on someone's behalf.
+
+## I made a new file from an existing one. Who is its author?
+
+A recolour, resize or edit of a file already in the repository, saved as a new file
+(for example a Scavenger build picture made from the normal one), is **derived**. It keeps
+the author and license of the file it was made from; you are listed as having modified it.
+
+In the License Selection section, tick **Derived from** instead of a license. The bot
+fills in the source file when it can find one with the same name; correct the path if it
+is wrong. With many files, tick **Derived from existing files** under **All new files**.
+
+- You do not submit anything on behalf of the original author.
+- Your changes are contributed under the same license as the source file.
+- A copy of a CC-BY-SA file is CC-BY-SA as well.
+- If the source still awaits its author's consent, so does the copy, and that author's
+  answer covers both.
+
 ## What if I want to submit artwork on behalf of an artist who doesn't usually use GitHub?
 
 A contributor with a GitHub account (typically a developer or integration maintainer) can
@@ -148,7 +170,6 @@ rename information from Git (via the GitHub PR API) and:
 This means routine reorganisation — moving a model from one unit folder to another,
 renaming a texture to match a unit-id change — needs no extra licensing action.
 
-Wholesale rewrites or replacements (a new asset committed under an existing path) are
-handled by the separate **modified existing art** flow, which prompts you to declare
-whether you replaced the file from scratch.
+A new asset committed under an existing path is an edit unless you mark it
+**Remade from scratch** (see above).
 <!-- REUSE-IgnoreEnd -->

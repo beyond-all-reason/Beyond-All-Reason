@@ -2,56 +2,98 @@ local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnFirstPairCountdown',
+			'setLosRadiusCountdown',
+			'spawnThirdCountdown',
+			'clearLosRadiusCountdown',
+			'halveLosRadiusCountdown',
+			'clearHalvingCountdown',
+		},
+	},
+
 	spawnFirstPair = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'spawnFirstPair',
 		},
 		actions = { 'spawnFirstPair', 'messageSpawnFirstPair' },
 	},
 
 	setLosRadius = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 8,
+			countdownID = 'setLosRadius',
 		},
 		actions = { 'setLosRadius', 'messageSetLosRadius' },
 	},
 
 	spawnThird = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 14,
+			countdownID = 'spawnThird',
 		},
 		actions = { 'spawnThird', 'messageSpawnThird' },
 	},
 
 	clearLosRadius = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'clearLosRadius',
 		},
 		actions = { 'clearLosRadius', 'messageClearLosRadius' },
 	},
 
 	halveLosRadius = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 26,
+			countdownID = 'halveLosRadius',
 		},
 		actions = { 'halveLosRadius', 'messageHalveLosRadius' },
 	},
 
 	clearHalving = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 32,
+			countdownID = 'clearHalving',
 		},
 		actions = { 'clearHalving', 'messageClearHalving' },
 	},
 }
 
 local actions = {
+	spawnFirstPairCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnFirstPair', seconds = 2, displayed = false },
+	},
+
+	setLosRadiusCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'setLosRadius', seconds = 8, displayed = false },
+	},
+
+	spawnThirdCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnThird', seconds = 14, displayed = false },
+	},
+
+	clearLosRadiusCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'clearLosRadius', seconds = 20, displayed = false },
+	},
+
+	halveLosRadiusCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'halveLosRadius', seconds = 26, displayed = false },
+	},
+
+	clearHalvingCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'clearHalving', seconds = 32, displayed = false },
+	},
+
 	spawnFirstPair = {
 		type = actionTypes.SpawnUnits,
 		parameters = {

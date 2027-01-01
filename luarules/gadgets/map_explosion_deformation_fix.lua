@@ -26,11 +26,15 @@ local pendingFoundations = {}
 local trackedBuildings = {}
 -- Include 5x5 solars. Smaller foundations still protect neighboring terrain during settlement.
 local MIN_FOOTPRINT_SIZE = 5 * Game.footprintScale
+local blocksHeightChanges = {}
 local footprintsByUnitDefID = {}
 local largestHalfExtent = 0.0
 local crateringWeapons = {}
 
 for unitDefID, unitDef in pairs(UnitDefs) do
+	if unitDef.isBuilding and unitDef.levelGround then
+		blocksHeightChanges[unitDefID] = true
+	end
 	if unitDef.isImmobile and unitDef.levelGround and not unitDef.customParams.mobilebuilding then
 		-- From Builder.cpp:862-865
 		local halfWidth, halfDepth = unitDef.xsize * squareSize / 2, unitDef.zsize * squareSize / 2
@@ -86,23 +90,10 @@ local function sampleGroundHeights(foundation)
 	return heightSamples, sum / #heightSamples
 end
 
-local function allowDeformation(unitID)
-	local isBlocking, isSolidObjectCollidable, isProjectileCollidable, isRaySegmentCollidable, isCrushable, blocksEnemyPushing =
-		Spring.GetUnitBlocking(unitID)
-	Spring.SetUnitBlocking(
-		unitID,
-		isBlocking,
-		isSolidObjectCollidable,
-		isProjectileCollidable,
-		isRaySegmentCollidable,
-		isCrushable,
-		blocksEnemyPushing,
-		false
-	)
-end
-
 function gadget.UnitCreated(_, unitID, unitDefID)
-	allowDeformation(unitID)
+	if blocksHeightChanges[unitDefID] then
+		Spring.SetUnitBlocking(unitID, nil, nil, nil, nil, nil, nil, false)
+	end
 	local footprint = footprintsByUnitDefID[unitDefID]
 	if footprint and footprint.shouldTrack then
 		trackedBuildings[unitID] = footprint

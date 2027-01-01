@@ -47,6 +47,35 @@ local function shouldAssist(builderID, x, y, z, buildeeRadius)
 	return dx * dx + dy * dy + dz * dz <= range * range
 end
 
+local function getAssistInsertIndex(unitID)
+	local current, _, _, targetID, secondParam = GetUnitCurrentCommand(unitID, 1)
+	local following, options = GetUnitCurrentCommand(unitID, 2)
+	if current == nil or current == CMD_FIGHT or following == CMD_FIGHT then
+		return 0
+	end
+
+	if current ~= CMD_REPAIR or not targetID or secondParam then
+		return
+	end
+	---@cast targetID UnitID
+	if not nanoDefs[GetUnitDefID(targetID)] then
+		return
+	end
+	if
+		following
+		and (math.bit_and(options or 0, CMD.OPT_INTERNAL) == 0 or GetUnitCurrentCommand(unitID, 3) ~= CMD_FIGHT)
+	then
+		return
+	end
+
+	-- The engine may still have the completed assist in front of the patrol's own task.
+	-- Insert behind it so the engine retires it before starting the next turret.
+	local hp, maxHP, _, _, buildProgress = Spring.GetUnitHealth(targetID)
+	if buildProgress == 1 and hp and hp >= maxHP then
+		return 1
+	end
+end
+
 function widget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 	if unitTeam ~= myTeam or nanoDefs[unitDefID] == nil then
 		return
@@ -62,8 +91,9 @@ function widget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 
 	for _, allyID in ipairs(GetUnitsInSphere(x, y, z, buildDistanceMax + buildeeRadius, -3)) do
 		if allyID ~= unitID and shouldAssist(allyID, x, y, z, buildeeRadius) then
-			local inCommand = GetUnitCurrentCommand(allyID, 1)
-			if inCommand == nil or inCommand == CMD_FIGHT or GetUnitCurrentCommand(allyID, 2) == CMD_FIGHT then
+			local insertIndex = getAssistInsertIndex(allyID)
+			if insertIndex then
+				insertParams[1] = insertIndex
 				GiveOrderToUnit(allyID, CMD_INSERT, insertParams, insertOptions)
 			end
 		end

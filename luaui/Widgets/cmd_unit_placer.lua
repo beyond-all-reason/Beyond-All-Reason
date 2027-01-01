@@ -39,6 +39,7 @@ local Placer = VFS.Include("luaui/Include/unit_placer/placer.lua")
 local Cycle = VFS.Include("luaui/Include/unit_placer/cycle.lua")
 local Layout = VFS.Include("luaui/Include/unit_placer/layout.lua")
 local BrushShapes = require("common/brush_shapes")
+local PolygonLib = require("common/lib_polygon")
 local Scatter = require("common/feature_scatter")
 local WorldTool = require("luaui/Include/tf_world_tool")
 
@@ -515,13 +516,13 @@ local function cadenceInterval()
 	return max(0.03, 2.0 / up.cadence)
 end
 
---- A heading (0-65535) as the nearer of the four facings: 0 S, 1 E, 2 N, 3 W.
+--- A heading as the nearer of the four facings: 0 S, 1 E, 2 N, 3 W.
 local function headingToFacing(heading)
-	return floor(((heading + 8192) % 65536) / 16384) % 4
+	return Spring.GetFacingFromHeading(heading)
 end
 
 local function degreesToFacing(deg)
-	return headingToFacing(floor((deg or 0) / 360 * 65536) % 65536)
+	return headingToFacing((floor((deg or 0) / 360 * 65536) + 32768) % 65536 - 32768)
 end
 
 local function isStructure(def)
@@ -817,11 +818,7 @@ local function pickedNames()
 	end
 	if lastPick.kind == "unit" then
 		if lastPick.cycle then
-			local out = {}
-			for index, name in ipairs(lastPick.cycle.names()) do
-				out[index] = name
-			end
-			return out
+			return table.shallowCopy(lastPick.cycle.names())
 		end
 		return { lastPick.value }
 	end
@@ -975,22 +972,6 @@ local function ensureLayout(params)
 	return pv.layout
 end
 
---- Out-of-map entries are dropped per symmetry copy BEFORE resolve, which would clamp them
---- onto the border (the feature placer's layoutInsideMap).
-local function layoutInsideMap(layout, cx, cz, extraRotDeg)
-	local kept = {}
-	for _, entry in ipairs(layout) do
-		local dx, dz = entry.dx, entry.dz
-		if extraRotDeg ~= 0 then
-			dx, dz = Scatter.rotatePoint(dx, dz, extraRotDeg)
-		end
-		if insideMap(cx + dx, cz + dz) then
-			kept[#kept + 1] = entry
-		end
-	end
-	return kept
-end
-
 --- A key for everything a stamp at (x, z) depends on besides the layout: the symmetry copies
 --- and the smart filters.
 local function stampKey(positions, x, z)
@@ -1038,7 +1019,7 @@ local function currentStamp(x, z)
 		for _, p in ipairs(positions) do
 			-- The copy's extra turn, negated like the base rotation in stampParams.
 			local copyRot = up.rotation - (p.rot or up.rotation)
-			local resolved = Scatter.resolve(layoutInsideMap(layout, p.x, p.z, copyRot), p.x, p.z, params, copyRot)
+			local resolved = Scatter.resolve(layout, p.x, p.z, params, copyRot)
 			for _, placement in ipairs(resolved) do
 				local spot =
 					makeSpot(placement.defName, placement.x, placement.z, headingToFacing(placement.heading), team)
@@ -1092,9 +1073,10 @@ local function expandPlacement(result)
 	-- place (the mission editor's orders, quantity, ...). Carried through untouched; the
 	-- gadget's sink never sends it.
 	local function add(name, x, z, facing, team, extra)
-		local positions = getSymmetricPositions(x, z, facing * 90)
+		-- symmetry turns angles from +x toward +z, which are 90 minus heading degrees
+		local positions = getSymmetricPositions(x, z, 90 - facing * 90)
 		for index, p in ipairs(positions) do
-			local copyFacing = index == 1 and facing or degreesToFacing(p.rot)
+			local copyFacing = index == 1 and facing or degreesToFacing(90 - p.rot)
 			local spot = makeSpot(name, p.x, p.z, copyFacing, team)
 			if spot then
 				spot.extra = extra
@@ -1296,11 +1278,7 @@ end
 --- LIVE mode: the tool's selection becomes the game's.
 function mission.pushToGame()
 	Spring.SelectUnitArray(sel.ids)
-	local seen = {}
-	for _, unitID in ipairs(sel.ids) do
-		seen[unitID] = true
-	end
-	mission.lastGame = seen
+	mission.lastGame = table.toSet(sel.ids)
 end
 
 --- LIVE mode: take the game's selection as the tool's (the other half of setSelection's
@@ -1377,34 +1355,6 @@ for i = 0, LASSO_SIDES - 1 do
 	LASSO_COS[i], LASSO_SIN[i] = cos(i * 2 * pi / LASSO_SIDES), sin(i * 2 * pi / LASSO_SIDES)
 end
 
-local function convexHull(points)
-	table.sort(points, function(a, b)
-		return a.x < b.x or (a.x == b.x and a.z < b.z)
-	end)
-	local function cross(o, a, b)
-		return (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x)
-	end
-	local lower, upper = {}, {}
-	for i = 1, #points do
-		while #lower >= 2 and cross(lower[#lower - 1], lower[#lower], points[i]) <= 0 do
-			lower[#lower] = nil
-		end
-		lower[#lower + 1] = points[i]
-	end
-	for i = #points, 1, -1 do
-		while #upper >= 2 and cross(upper[#upper - 1], upper[#upper], points[i]) <= 0 do
-			upper[#upper] = nil
-		end
-		upper[#upper + 1] = points[i]
-	end
-	lower[#lower] = nil
-	upper[#upper] = nil
-	for i = 1, #upper do
-		lower[#lower + 1] = upper[i]
-	end
-	return lower
-end
-
 --- The loop round the selection (counter-clockwise), or nil under two selected.
 local function lassoHull()
 	if #sel.ids < 2 then
@@ -1423,7 +1373,7 @@ local function lassoHull()
 			points[#points + 1] = { x = info.x + LASSO_COS[i] * radius, z = info.z + LASSO_SIN[i] * radius }
 		end
 	end
-	lasso.hull = #points >= 3 and convexHull(points) or nil
+	lasso.hull = #points >= 3 and PolygonLib.ConvexHull(points) or nil
 	return lasso.hull
 end
 
@@ -1800,20 +1750,12 @@ local function loadUnits(path)
 		Spring.Echo("[Unit Placer] Cannot open " .. tostring(path))
 		return false
 	end
-	local fn, err = loadstring(content, nil, {})
-	if not fn then
-		Spring.Echo("[Unit Placer] Parse error: " .. tostring(err))
+	local data, err = VFS.Include("common/map_export.lua").loadTable(content, "@" .. path)
+	if not (data and type(data.units) == "table") then
+		Spring.Echo("[Unit Placer] Not a unit map: " .. path .. (err and " (" .. err .. ")" or ""))
 		return false
 	end
-	local ok, data = pcall(fn)
-	if not (ok and type(data) == "table" and type(data.units) == "table") then
-		Spring.Echo("[Unit Placer] Not a unit map: " .. tostring(path))
-		return false
-	end
-	local known = {}
-	for _, teamID in ipairs(teams()) do
-		known[teamID] = true
-	end
+	local known = table.toSet(teams())
 	local spots = {}
 	for _, unit in ipairs(data.units) do
 		local x, z = tonumber(unit.x), tonumber(unit.z)
@@ -2113,11 +2055,7 @@ end
 
 --- The selection, as ids in the order selected (a copy).
 function Tool.selection()
-	local out = {}
-	for index, id in ipairs(sel.ids) do
-		out[index] = id
-	end
-	return out
+	return table.shallowCopy(sel.ids)
 end
 
 --- Set the selection from outside (an owner whose own lists select things: the mission

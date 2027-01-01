@@ -33,8 +33,7 @@ local objectives = {
 
 	objectiveWithInvalidSchemaTypes = {
 		textKey = "schema_type_check",
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 100000000 },
+		type = conditionTypes.MissionStarted,
 		count = 'notANumber',    -- error: count must be a positive integer
 		coop = 'notABoolean',    -- error: coop must be a boolean
 	},
@@ -58,8 +57,7 @@ local objectives = {
 
 	objectiveWithInvalidNextStage = {
 		textKey = "invalid_next_stage",
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 100000000 },
+		type = conditionTypes.MissionStarted,
 		nextStage = 'nonExistentStage',  -- error: nonExistentStage is not defined in Stages
 	},
 
@@ -79,7 +77,7 @@ local objectives = {
 
 	objectiveWithDifficultiesType = {
 		textKey = "type_must_not_have_difficulties",
-		type = { difficulties = { Easy = conditionTypes.TimeElapsed } },  -- error: type does not support difficulties
+		type = { difficulties = { Easy = conditionTypes.MissionStarted } },  -- error: type does not support difficulties
 	},
 }
 
@@ -95,45 +93,33 @@ local triggers = {
 
 	-- Valid: settings are optional in raw missions, the loader applies the defaults.
 	triggerWithoutSettings = {
-		type = conditionTypes.TimeElapsed,
-		parameters = {
-			seconds = 100000000,
-		},
+		type = conditionTypes.MissionStarted,
 		actions = { 'actionMissingType' },
 	},
 
 	-- error: settings must be a table
 	triggerWithNonTableSettings = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.MissionStarted,
 		settings = 'notATable',
-		parameters = {
-			seconds = 100000000,
-		},
 		actions = { 'actionMissingType' },
 	},
 
 	-- error: maxRepeats without repeating
 	triggerWithMaxRepeatsButNotRepeating = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.MissionStarted,
 		settings = {
 			maxRepeats = 3,
-		},
-		parameters = {
-			seconds = 100000000,
 		},
 		actions = { 'actionMissingType' },
 	},
 
 	triggerWithInvalidActionID = {
-		type = conditionTypes.TimeElapsed,
-		parameters = {
-			seconds = 100000000,
-		},
+		type = conditionTypes.MissionStarted,
 		actions = { 'invalidActionID' },
 	},
 
 	triggerWithInvalidTypesInSettings = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.MissionStarted,
 		settings = {
 			prerequisites = { 'invalidTriggerID' },
 			repeating = 0,
@@ -143,18 +129,17 @@ local triggers = {
 			active = 0,
 			stages = { 123 },   -- error: stage list entries must be stageID strings
 		},
-		parameters = {
-			seconds = 100000000,
-		},
 		actions = { 'actionMissingType' },
 	},
 
 	triggerWithInvalidDifficultiesValues = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.UnitDwellLocation,
 		parameters = {
-			seconds = {
+			includeUnit = { teamName = 'player' },
+			area = { x1 = 2000, z1 = 2300, x2 = 2200, z2 = 2500 },
+			duration = {
 				difficulties = {
-					Easy = 'notANumber',      -- error: seconds must be a number
+					Easy = 'notANumber',      -- error: duration must be a number
 					invalidDifficulty = 30,   -- error: not a known difficulty (its value is still validated)
 				},
 			},
@@ -163,28 +148,29 @@ local triggers = {
 	},
 
 	triggerWithExtraKeyBesideDifficulties = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.UnitDwellLocation,
 		parameters = {
-			seconds = { difficulties = { Easy = 30 }, extraKey = 60 },  -- error: no keys other than 'difficulties' allowed
+			includeUnit = { teamName = 'player' },
+			area = { x1 = 2000, z1 = 2300, x2 = 2200, z2 = 2500 },
+			duration = { difficulties = { Easy = 30 }, extraKey = 60 },  -- error: no keys other than 'difficulties' allowed
 		},
 		actions = { 'actionMissingType' },
 	},
 
 	triggerWithEmptyDifficulties = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.UnitDwellLocation,
 		parameters = {
-			seconds = { difficulties = {} },  -- error: difficulties table is empty
+			includeUnit = { teamName = 'player' },
+			area = { x1 = 2000, z1 = 2300, x2 = 2200, z2 = 2500 },
+			duration = { difficulties = {} },  -- error: difficulties table is empty
 		},
 		actions = { 'actionMissingType' },
 	},
 
 	triggerWithInvalidDifficultyInGate = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.MissionStarted,
 		settings = {
 			difficulties = { 'invalidDifficulty' },  -- error: not a known difficulty
-		},
-		parameters = {
-			seconds = 100000000,
 		},
 		actions = { 'actionMissingType' },
 	},
@@ -253,8 +239,7 @@ local triggers = {
 	},
 
 	triggerWithUnknownKey = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 100000000 },
+		type = conditionTypes.MissionStarted,
 		amount = 3,   -- error: unknown field
 		actions = { 'actionMissingType' },
 	},

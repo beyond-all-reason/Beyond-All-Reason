@@ -194,8 +194,15 @@ end
 local isHeadless = (Platform and Platform.isHeadless) or false
 
 if IsSyncedCode() then
-	local devModeEnabled = string.find(string.upper(Game.gameVersion), "$VERSION", 1, true)
+	-- (Dev Mode Toggle's switch, devModeToggle, outlasts a LuaRules reload)
+	local devModeEnabled = Spring.GetGameRulesParam("devModeToggle")
+		or string.find(string.upper(Game.gameVersion), "$VERSION", 1, true)
 	Spring.SetGameRulesParam("isDevMode", devModeEnabled)
+
+	-- (LuaUI reads it after a reload, when resigned players have left their teams)
+	if not Spring.GetGameRulesParam("startPlayerCount") then
+		Spring.SetGameRulesParam("startPlayerCount", BAR.Utilities.GetPlayerCount())
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -259,6 +266,7 @@ local callInLists = {
 	"GameFrame",
 	"GameFramePost",
 	"GamePaused",
+	"GameProgress",
 
 	"ViewResize", -- FIXME ?
 
@@ -500,6 +508,16 @@ local projectileDestroyedLists = registered.getLists("ProjectileDestroyed")
 local explosionLists = registered.getLists("Explosion")
 local weaponTargetCheckLists = registered.getLists("AllowWeaponTargetCheck")
 local weaponTargetLists = registered.getLists("AllowWeaponTarget")
+
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+--
+--  Lua messages
+--
+--  Gadgets register the types of the Lua rules messages that they receive:
+local luaMessages = VFS.Include(SCRIPT_DIR .. "callins/lua_messages.lua", nil, VFSMODE) ---@type LuaMessagesAPI
+
+local dispatchLuaMsg = luaMessages.dispatch
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
@@ -820,6 +838,9 @@ function gadgetHandler:NewGadget()
 	gh.DeregisterWeaponTarget = function(_, weaponDefID)
 		return self:DeregisterWeaponTarget(gadget, weaponDefID)
 	end
+	gh.RegisterLuaMsg = function(_, messageType, onMessage, authToken)
+		return self:RegisterLuaMsg(gadget, messageType, onMessage, authToken)
+	end
 	gh.RegisterUnitPreDamagedWeapon = function(_, weaponDefID)
 		return self:RegisterUnitPreDamagedWeapon(gadget, weaponDefID)
 	end
@@ -954,15 +975,6 @@ local function ArrayInsert(t, f, g)
 	end
 end
 
-local function ArrayRemove(t, g)
-	for k, v in ipairs(t) do
-		if v == g then
-			table.remove(t, k)
-			-- break
-		end
-	end
-end
-
 --------------------------------------------------------------------------------
 --- Safe reordering
 
@@ -1092,11 +1104,11 @@ function gadgetHandler:RemoveGadgetRaw(gadget)
 		gadget:Shutdown()
 	end
 
-	ArrayRemove(self.gadgets, gadget)
+	table.removeFirst(self.gadgets, gadget)
 	self:RemoveGadgetGlobals(gadget)
 	actionHandler.RemoveGadgetActions(gadget)
 	for _, listname in ipairs(callInLists) do
-		ArrayRemove(self[listname .. "List"], gadget)
+		table.removeFirst(self[listname .. "List"], gadget)
 	end
 
 	for id, g in pairs(self.CMDIDs) do
@@ -1164,7 +1176,7 @@ function gadgetHandler:UpdateGadgetCallInRaw(name, g)
 		if type(func) == "function" then
 			ArrayInsert(ciList, func, g)
 		else
-			ArrayRemove(ciList, g)
+			table.removeFirst(ciList, g)
 		end
 		self:UpdateCallIn(name)
 	else
@@ -1176,7 +1188,7 @@ function gadgetHandler:RemoveGadgetCallInRaw(name, g)
 	local listName = name .. "List"
 	local ciList = self[listName]
 	if ciList then
-		ArrayRemove(ciList, g)
+		table.removeFirst(ciList, g)
 		self:UpdateCallIn(name)
 	else
 		Spring.Log(LOG_SECTION, LOG.ERROR, "RemoveGadgetCallIn: bad name: " .. name)
@@ -1250,15 +1262,6 @@ end
 
 --------------------------------------------------------------------------------
 
-local function FindGadgetIndex(t, w)
-	for k, v in ipairs(t) do
-		if v == w then
-			return k
-		end
-	end
-	return nil
-end
-
 local function FindLowestIndex(t, i, layer)
 	for x = (i - 1), 1, -1 do
 		if t[x].ghInfo.layer < layer then
@@ -1276,7 +1279,7 @@ function gadgetHandler:RaiseGadgetRaw(gadget)
 		if f == nil then
 			return
 		end
-		local i = FindGadgetIndex(t, w)
+		local i = table.getKeyOf(t, w)
 		if i == nil then
 			return
 		end
@@ -1310,7 +1313,7 @@ function gadgetHandler:LowerGadgetRaw(gadget)
 		if f == nil then
 			return
 		end
-		local i = FindGadgetIndex(t, w)
+		local i = table.getKeyOf(t, w)
 		if i == nil then
 			return
 		end
@@ -1530,9 +1533,7 @@ end
 function gadgetHandler:GameFramePost(frameNum)
 	callinDepth = 1 -- See notes on GameFrame.
 	tracyZoneBeginN("G:GameFramePost")
-	local list = self.GameFramePostList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.GameFramePostList) do
 		tracyZoneBeginN(g._tracyGameFramePostName)
 		g:GameFramePost(frameNum)
 		tracyZoneEnd()
@@ -1623,6 +1624,10 @@ function gadgetHandler:RecvLuaMsg(msg, player)
 		return true
 	end
 	tracyZoneBeginN("G:RecvLuaMsg")
+	if dispatchLuaMsg(msg, player) then
+		tracyZoneEnd()
+		return true
+	end
 	for _, g in ipairs(self.RecvLuaMsgList) do
 		if g:RecvLuaMsg(msg, player) then
 			tracyZoneEnd()
@@ -1910,9 +1915,7 @@ function gadgetHandler:AllowUnitTransportUnload(
 	unloadPosY,
 	unloadPosZ
 )
-	local list = self.AllowUnitTransportUnloadList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.AllowUnitTransportUnloadList) do
 		if
 			not g:AllowUnitTransportUnload(
 				transporterID,
@@ -2204,18 +2207,14 @@ function gadgetHandler:UnitFromFactory(unitID, unitDefID, unitTeam, factID, fact
 end
 
 function gadgetHandler:UnitReverseBuilt(unitID, unitDefID, unitTeam)
-	local list = self.UnitReverseBuiltList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.UnitReverseBuiltList) do
 		g:UnitReverseBuilt(unitID, unitDefID, unitTeam)
 	end
 	return
 end
 
 function gadgetHandler:UnitStunned(unitID, unitDefID, unitTeam, stunned)
-	local list = self.UnitStunnedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.UnitStunnedList) do
 		g:UnitStunned(unitID, unitDefID, unitTeam, stunned)
 	end
 	return
@@ -2237,9 +2236,7 @@ function gadgetHandler:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, at
 end
 
 function gadgetHandler:RenderUnitDestroyed(unitID, unitDefID, unitTeam)
-	local list = self.RenderUnitDestroyedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.RenderUnitDestroyedList) do
 		g:RenderUnitDestroyed(unitID, unitDefID, unitTeam)
 	end
 	return
@@ -2396,10 +2393,27 @@ function gadgetHandler:UnitCommand(
 	fromLua
 )
 	tracyZoneBeginN("G:UnitCommand")
+	local fromInsert
+	if cmdId == CMD_INSERT then
+		fromInsert = cmdOpts
+		cmdTag, cmdId, cmdOpts = unpackInsertParams(cmdParams)
+	end
 	local list = unitCommandLists[cmdId] or unitCommandLists[cmdId < 0 and CMD_BUILD or CMD_ANY]
 	for i = 1, #list do
 		local g = list[i]
-		g:UnitCommand(unitID, unitDefID, unitTeam, cmdId, cmdParams, cmdOpts, cmdTag, playerID, fromSynced, fromLua)
+		g:UnitCommand(
+			unitID,
+			unitDefID,
+			unitTeam,
+			cmdId,
+			cmdParams,
+			cmdOpts,
+			cmdTag,
+			playerID,
+			fromSynced,
+			fromLua,
+			fromInsert
+		)
 	end
 	markIdle(unitID)
 	tracyZoneEnd()
@@ -2508,9 +2522,7 @@ function gadgetHandler:UnitUnitCollision(colliderID, collideeID)
 end
 
 function gadgetHandler:UnitFeatureCollision(colliderID, collideeID)
-	local list = self.UnitFeatureCollisionList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.UnitFeatureCollisionList) do
 		if g:UnitFeatureCollision(colliderID, collideeID) then
 			return true
 		end
@@ -2699,7 +2711,7 @@ end
 function gadgetHandler:Explosion(weaponID, px, py, pz, ownerID, projectileID)
 	-- "noGfx = noGfx or ..." short-circuits, so equivalent to this
 	local list = explosionLists[weaponID]
-	for i = #list, 1, -1 do
+	for i = 1, #list do
 		local g = list[i]
 		if g:Explosion(weaponID, px, py, pz, ownerID, projectileID) then
 			return true
@@ -2759,17 +2771,13 @@ function gadgetHandler:ActiveCommandChanged(id, cmdType)
 end
 
 function gadgetHandler:CameraRotationChanged(rotx, roty, rotz)
-	local list = self.CameraRotationChangedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.CameraRotationChangedList) do
 		g:CameraRotationChanged(rotx, roty, rotz)
 	end
 end
 
 function gadgetHandler:CameraPositionChanged(posx, posy, posz)
-	local list = self.CameraPositionChangedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.CameraPositionChangedList) do
 		g:CameraPositionChanged(posx, posy, posz)
 	end
 end
@@ -3013,9 +3021,7 @@ function gadgetHandler:GetTooltip(x, y)
 end
 
 function gadgetHandler:UnsyncedHeightMapUpdate(x1, z1, x2, z2)
-	local list = self.UnsyncedHeightMapUpdateList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.UnsyncedHeightMapUpdateList) do
 		g:UnsyncedHeightMapUpdate(x1, z1, x2, z2)
 	end
 	return
@@ -3059,9 +3065,7 @@ end
 
 function gadgetHandler:FontsChanged()
 	tracyZoneBeginN("G:FontsChanged")
-	local list = self.FontsChangedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.FontsChangedList) do
 		g:FontsChanged()
 	end
 	tracyZoneEnd()
@@ -3073,5 +3077,6 @@ end
 
 synthetic.install(gadgetHandler)
 registered.install(gadgetHandler)
+luaMessages.install(gadgetHandler)
 
 gadgetHandler:Initialize()

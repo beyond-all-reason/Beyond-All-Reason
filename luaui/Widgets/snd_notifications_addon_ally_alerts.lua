@@ -27,6 +27,10 @@ function widget:RecvLuaMsg(msg, playerID)
 		return
 	end
 
+	if WG.ignoreList and WG.ignoreList.isPlayerIgnored(playerID) then
+		return
+	end
+
 	if WG.notifications and WG.notifications.queueNotification then
 		-- Check which resource is being requested
 		if msg == "alert:allyRequest:energy" then

@@ -19,8 +19,8 @@ local unitUnloaded = MissionSpecEnv.include(env, "luarules/mission_api/condition
 local onUnitUnloaded = unitUnloaded.callins.UnitUnloaded
 
 describe("mission_api.conditions.unit_unloaded", function()
-	local function trigger(parameters)
-		return { parameters = parameters or {}, settings = {} }
+	local function condition(parameters)
+		return { parameters = parameters or {} }
 	end
 
 	local function newContext()
@@ -28,11 +28,9 @@ describe("mission_api.conditions.unit_unloaded", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
 	-- unitID 100 is the passenger and unitID 50 the transport; the gadget resolves the transport's defID.
-	local function unloaded(trigger, context, unitDefID, unitTeam, transportDefID)
-		onUnitUnloaded(trigger, triggerID, context, 100, unitDefID, unitTeam, 50, transportDefID or 10)
+	local function unloaded(condition, context, unitDefID, unitTeam, transportDefID)
+		onUnitUnloaded(condition, context, 100, unitDefID, unitTeam, 50, transportDefID or 10)
 	end
 
 	it("declares its type and parameters", function()
@@ -50,19 +48,19 @@ describe("mission_api.conditions.unit_unloaded", function()
 
 	it("fires when a unit is unloaded from a transport", function()
 		local context, fired = newContext()
-		unloaded(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0)
+		unloaded(condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0)
 		assert.are.equal(1, fired())
 	end)
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		unloaded(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0) -- unitDefID 2 = armck
+		unloaded(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0) -- unitDefID 2 = armck
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName, which is the passenger's team", function()
 		local context, fired = newContext()
-		unloaded(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 9 } }), context, 1, 0)
+		unloaded(condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 9 } }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
@@ -71,7 +69,7 @@ describe("mission_api.conditions.unit_unloaded", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		unloaded(trigger({ includeUnit = { unitName = "passenger" } }), context, 1, 0)
+		unloaded(condition({ includeUnit = { unitName = "passenger" } }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
@@ -80,14 +78,14 @@ describe("mission_api.conditions.unit_unloaded", function()
 		context.DoesUnitHaveName = function(unitID)
 			return unitID == 100 -- the passenger has the name, the transport does not
 		end
-		unloaded(trigger({ includeUnit = { unitName = "passenger" }, transportName = "dropship" }), context, 1, 0)
+		unloaded(condition({ includeUnit = { unitName = "passenger" }, transportName = "dropship" }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by transportDefName", function()
 		local context, fired = newContext()
 		unloaded(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, transportDefName = "corvalk" }),
+			condition({ includeUnit = { unitDefName = { [1] = true } }, transportDefName = "corvalk" }),
 			context,
 			1,
 			0,
@@ -95,7 +93,7 @@ describe("mission_api.conditions.unit_unloaded", function()
 		) -- 10 = armatlas
 		assert.are.equal(0, fired())
 		unloaded(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, transportDefName = "corvalk" }),
+			condition({ includeUnit = { unitDefName = { [1] = true } }, transportDefName = "corvalk" }),
 			context,
 			1,
 			0,
@@ -107,9 +105,9 @@ describe("mission_api.conditions.unit_unloaded", function()
 	-- Spring.UnitDetach raises UnitUnloaded for undocking drones and detached turrets.
 	it("does not fire when the unloader is not a transport, even when named", function()
 		local context, fired = newContext()
-		unloaded(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, 20) -- 20 = a drone carrier
+		unloaded(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, 20) -- 20 = a drone carrier
 		unloaded(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, transportDefName = "armdronecarryland" }),
+			condition({ includeUnit = { unitDefName = { [1] = true } }, transportDefName = "armdronecarryland" }),
 			context,
 			1,
 			0,

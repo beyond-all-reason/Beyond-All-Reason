@@ -38,7 +38,14 @@ local function loadTargetGadget()
 			AREA_ATTACK_GROUND = 1007,
 		},
 		CMDTYPE = { ICON = 0, ICON_UNIT_OR_AREA = 1 },
-		Game = { gameSpeed = 30 },
+		Game = {
+			gameSpeed = 30,
+			Commands = {
+				IsEnqueuedFirst = function()
+					return true
+				end,
+			},
+		},
 		UnitDefs = {
 			{
 				canAttack = true,
