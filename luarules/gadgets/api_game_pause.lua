@@ -47,7 +47,7 @@ local RULESPARAM_PAUSED = "gamePaused"
 local RULESPARAM_GENERATION = "gamePauseGeneration"
 local RULESPARAM_PUBLISH = "gamePausePublished"
 local SYNCACTION = "GamePause"
-local MESSAGE_UNPAUSE = SYNCACTION .. "Unpause:"
+local MESSAGE_UNPAUSE = SYNCACTION .. "Unpause"
 local MESSAGE_WIDGETS_UNPAUSED = SYNCACTION .. "WidgetsUnpaused"
 
 local getPauseControllerID = BAR.Utilities.GetHostCommandPlayerID
@@ -125,23 +125,19 @@ if gadgetHandler:IsSyncedCode() then
 		return (active and not spectator) or playerID == getPauseControllerID()
 	end
 
-	function gadget:RecvLuaMsg(message, playerID)
-		if message:sub(1, #MESSAGE_WIDGETS_UNPAUSED) == MESSAGE_WIDGETS_UNPAUSED then
-			local messageGeneration = tonumber(message:sub(#MESSAGE_WIDGETS_UNPAUSED + 2))
-			if next(pauseSources) ~= nil and messageGeneration == pausedGeneration and canRelease(playerID) then
-				SendToUnsynced(MESSAGE_WIDGETS_UNPAUSED)
-			end
-			return true
-		end
-		if message:sub(1, #MESSAGE_UNPAUSE) ~= MESSAGE_UNPAUSE then
-			return
-		end
-		local generationText, source = message:match("^(%d+):(.*)$", #MESSAGE_UNPAUSE + 1)
+	local function onUnpause(payload, playerID)
+		local generationText, source = payload:match("^(%d+):(.*)$")
 		local data = source and pauseSources[source]
 		if data and data.publish and data.generation == tonumber(generationText) and canRelease(playerID) then
 			unpause(source)
 		end
-		return true -- consume
+	end
+
+	local function onWidgetsUnpaused(payload, playerID)
+		local messageGeneration = tonumber(payload)
+		if next(pauseSources) ~= nil and messageGeneration == pausedGeneration and canRelease(playerID) then
+			SendToUnsynced(MESSAGE_WIDGETS_UNPAUSED)
+		end
 	end
 
 	function gadget:Initialize()
@@ -149,6 +145,8 @@ if gadgetHandler:IsSyncedCode() then
 		spSetGameRulesParam(RULESPARAM_PAUSED, 0)
 		spSetGameRulesParam(RULESPARAM_GENERATION, 0)
 		spSetGameRulesParam(RULESPARAM_PUBLISH, "[]")
+		gadgetHandler:RegisterLuaMsg(MESSAGE_UNPAUSE, onUnpause)
+		gadgetHandler:RegisterLuaMsg(MESSAGE_WIDGETS_UNPAUSED, onWidgetsUnpaused)
 	end
 
 	function gadget:Shutdown()
@@ -255,14 +253,16 @@ else
 	-- A client replaying a backlog would send its pauses to the live game.
 	function gadget:GameProgress(serverFrameNum)
 		serverFrame = serverFrameNum
-		if spGetGameFrame() < serverFrame - CATCH_UP_FRAMES then
+		if not catchingUp and spGetGameFrame() < serverFrame - CATCH_UP_FRAMES then
 			catchingUp = true
+			gadgetHandler:UpdateCallIn("GameFrame")
 		end
 	end
 
 	function gadget:GameFrame(frame)
 		if catchingUp and frame >= serverFrame - CATCH_UP_FRAMES then
 			catchingUp = false
+			gadgetHandler:RemoveCallIn("GameFrame")
 			applyPendingPause()
 		end
 	end
@@ -272,6 +272,7 @@ else
 		controllerID = getPauseControllerID()
 		gadgetHandler:AddSyncAction(SYNCACTION, onGamePause)
 		gadgetHandler:AddSyncAction(MESSAGE_WIDGETS_UNPAUSED, onWidgetsUnpaused)
+		gadgetHandler:RemoveCallIn("GameFrame")
 	end
 
 	function gadget:Shutdown()

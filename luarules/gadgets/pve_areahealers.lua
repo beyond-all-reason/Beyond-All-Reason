@@ -17,16 +17,15 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 if BAR.Utilities.Gametype.IsRaptors() then
-	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Raptor Defense Spawner Activated!")
+	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Activated for raptors")
 elseif BAR.Utilities.Gametype.IsScavengers() then
-	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Scav Defense Spawner Activated!")
+	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Activated for scavengers")
 else
-	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Defense Spawner Deactivated!")
+	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Deactivated")
 	return false
 end
 
 local spGetUnitHealth = Spring.GetUnitHealth
-local spAreTeamsAllied = Spring.AreTeamsAllied
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitsInSphere = Spring.GetUnitsInSphere
 local spGetUnitNearestEnemy = Spring.GetUnitNearestEnemy
@@ -35,11 +34,10 @@ local spSetUnitHealth = Spring.SetUnitHealth
 local spSpawnCEG = Spring.SpawnCEG
 local mathCeil = math.ceil
 
-local unitTeams = {}
-
 local pveTeamID = BAR.Utilities.GetRaptorTeamID() or BAR.Utilities.GetScavTeamID()
 
-local aliveHealers = {}
+local nanoframeHealth = { health = 0, build = 0 }
+local aliveHealers = {} -- unitID -> its row of healersTable
 local healersTable = {}
 if BAR.Utilities.Gametype.IsRaptors() then
 	healersTable[UnitDefNames.raptor_land_swarmer_heal_t1_v1.id] = {
@@ -82,17 +80,18 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 end
 
 local function trackUnit(unitID, unitDefID, unitTeam)
-	if healersTable[unitDefID] and (unitTeam == pveTeamID) then
-		aliveHealers[unitID] = {
-			teamID = unitTeam,
-			healingpower = healersTable[unitDefID].healingpower,
-			healingrange = healersTable[unitDefID].healingrange,
-			canbehealed = healersTable[unitDefID].canbehealed,
-		}
-	else
-		aliveHealers[unitID] = nil
+	aliveHealers[unitID] = unitTeam == pveTeamID and healersTable[unitDefID] or nil
+end
+
+function gadget:Initialize()
+	local allUnits = Spring.GetAllUnits()
+	for i = 1, #allUnits do
+		local unitID = allUnits[i]
+		-- a unit in its death animation is still listed but already had its UnitDestroyed
+		if not Spring.GetUnitIsDead(unitID) then
+			trackUnit(unitID, spGetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+		end
 	end
-	unitTeams[unitID] = unitTeam
 end
 
 function gadget:UnitCreated(unitID, unitDefID, unitTeam)
@@ -105,7 +104,6 @@ end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 	aliveHealers[unitID] = nil
-	unitTeams[unitID] = nil
 end
 
 function gadget:GameFrame(frame)
@@ -120,20 +118,22 @@ function gadget:GameFrame(frame)
 					not aliveHealers[surroundingUnitID]
 					or (aliveHealers[surroundingUnitID].canbehealed and unitID ~= surroundingUnitID)
 				then
-					if pveTeamID or spAreTeamsAllied(statsTable.teamID, unitTeams[surroundingUnitID]) then
-						local oldHP, maxHP, _, _, oldBuild = spGetUnitHealth(surroundingUnitID)
-						if oldHP < maxHP then
+					local oldHP, maxHP, _, _, oldBuild = spGetUnitHealth(surroundingUnitID)
+					if oldHP < maxHP then
+						if not spGetUnitNearestEnemy(surroundingUnitID, mathCeil(statsTable.healingrange)) then
 							local x2, y2, z2 = spGetUnitPosition(surroundingUnitID)
-							if not spGetUnitNearestEnemy(surroundingUnitID, mathCeil(statsTable.healingrange)) then
-								local healedUnitBuildTime = unitBuildtime[spGetUnitDefID(surroundingUnitID)]
-								local healValue = (maxHP / healedUnitBuildTime) * statsTable.healingpower
+							local healedUnitBuildTime = unitBuildtime[spGetUnitDefID(surroundingUnitID)]
+							local healValue = (maxHP / healedUnitBuildTime) * statsTable.healingpower
+							if oldBuild < 1 then
 								local buildValue = (statsTable.healingpower / healedUnitBuildTime) * 2
-								spSetUnitHealth(
-									surroundingUnitID,
-									{ health = oldHP + healValue, build = oldBuild + buildValue }
-								)
-								spSpawnCEG("heal", x2, y2 + 10, z2, 0, 1, 0)
+								nanoframeHealth.health = oldHP + healValue
+								nanoframeHealth.build = oldBuild + buildValue
+								spSetUnitHealth(surroundingUnitID, nanoframeHealth)
+							else
+								-- the engine keeps progress above 1, which would raise the reclaim refund
+								spSetUnitHealth(surroundingUnitID, oldHP + healValue)
 							end
+							spSpawnCEG("heal", x2, y2 + 10, z2, 0, 1, 0)
 						end
 					end
 				end

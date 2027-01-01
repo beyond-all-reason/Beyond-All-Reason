@@ -21,21 +21,32 @@ if gadgetHandler:IsSyncedCode() then
 	local closeList = {}
 	local activeAttacks = {}
 	local finishedAttacks = {}
+	local pendingShots = {} -- generated shots of immobile units that have not fired yet
 
 	local math_random = math.random
 	local math_pi = math.pi
 	local math_sqrt = math.sqrt
 	local math_cos = math.cos
 	local math_sin = math.sin
+	local math_max = math.max
+	local math_min = math.min
+	local math_acos = math.acos
+	local math_atan2 = math.atan2
+	local math_bit_and = math.bit_and
 
 	local CMD_ATTACK = CMD.ATTACK
 	local reissueOrder = Game.Commands.ReissueOrder
 	local giveInsertOrderToUnit = Game.Commands.GiveInsertOrderToUnit
 
+	local SAMPLE_TRIES = 4
+	local RETEST_FRAMES = 15
+
 	local canAreaAttack = {}
 	local areaAttackWeapons = {}
 	local areaAttackWeaponByUnitDef = {}
 	local groundAttackAfterSalvos = {}
+	local isImmobile = {}
+	local CMD_OPT_INTERNAL = CMD.OPT_INTERNAL
 	for unitDefID, unitDef in pairs(UnitDefs) do
 		local advanceAfterSalvos = math.max(tonumber(unitDef.customParams.groundattackaftersalvos) or 0, 0)
 		if #unitDef.weapons > 0 and (unitDef.customParams.canareaattack or advanceAfterSalvos > 0) then
@@ -47,6 +58,7 @@ if gadgetHandler:IsSyncedCode() then
 				groundAttackAfterSalvos[unitDefID] = advanceAfterSalvos
 				if unitDef.customParams.canareaattack then
 					canAreaAttack[unitDefID] = weaponDef.range
+					isImmobile[unitDefID] = unitDef.isImmobile
 				end
 			end
 		end
@@ -61,6 +73,53 @@ if gadgetHandler:IsSyncedCode() then
 		tooltip = "attack an area randomly",
 		cursor = "cursorattack",
 	}
+
+	local function randomPointInArea(o)
+		local phase = math_random(200 * math_pi) / 100.0
+		local amp = math_random(o.radius)
+		return o.x + math_cos(phase) * amp, o.z + math_sin(phase) * amp
+	end
+
+	-- The height the weapon would aim at, when it can fire at the point from where the unit stands.
+	local function getFireableHeight(unitID, x, z)
+		local y = math_max(Spring.GetGroundHeight(x, z), 0)
+		if
+			Spring.GetUnitWeaponTestRange(unitID, 1, x, y, z)
+			and Spring.GetUnitWeaponHaveFreeLineOfFire(unitID, 1, nil, nil, nil, x, y, z)
+		then
+			return y
+		end
+	end
+
+	-- A random point of the area that a unit which cannot move closer can fire at, or nil.
+	local function randomFireablePoint(o)
+		for _ = 1, SAMPLE_TRIES do
+			local x, z = randomPointInArea(o)
+			local y = getFireableHeight(o.unit, x, z)
+			if y then
+				return x, y, z
+			end
+		end
+		-- The part in range can be a sliver of the area: pick a distance from the unit, then a direction inside the area.
+		local dx, dz = o.x - o.unitX, o.z - o.unitZ
+		local dist = math_sqrt(dx * dx + dz * dz)
+		local near, far = math_max(dist - o.radius, 0), math_min(o.range, dist + o.radius)
+		if near >= far then
+			return
+		end
+		local heading = math_atan2(dz, dx)
+		for _ = 1, SAMPLE_TRIES do
+			local d = near + (far - near) * math_random()
+			local cosine = (d * d + dist * dist - o.radius * o.radius) / math_max(2 * d * dist, 0.001)
+			local spread = math_acos(math_max(-1, math_min(1, cosine)))
+			local angle = heading + spread * (2 * math_random() - 1)
+			local x, z = o.unitX + math_cos(angle) * d, o.unitZ + math_sin(angle) * d
+			local y = getFireableHeight(o.unit, x, z)
+			if y then
+				return x, y, z
+			end
+		end
+	end
 
 	function gadget:GameFrame(f)
 		-- UnitWeaponBurstEnd runs during weapon simulation. Defer command-queue
@@ -85,22 +144,76 @@ if gadgetHandler:IsSyncedCode() then
 
 		for i, o in pairs(attackList) do
 			attackList[i] = nil
-			local phase = math_random(200 * math_pi) / 100.0
-			if o.radius > 0 then
-				local amp = math_random(o.radius)
-				Spring.GiveOrderToUnit(o.unit, CMD.INSERT, {
-					0,
-					CMD.ATTACK,
-					CMD.OPT_INTERNAL,
-					o.x + math_cos(phase) * amp,
-					o.y,
-					o.z + math_sin(phase) * amp,
-				}, { "alt" })
+			if o.radius >= 1 then
+				local x, y, z
+				if o.range then
+					x, y, z = randomFireablePoint(o)
+				else
+					x, z = randomPointInArea(o)
+					y = o.y
+				end
+				if x then
+					Spring.GiveOrderToUnit(o.unit, CMD.INSERT, { 0, CMD.ATTACK, CMD_OPT_INTERNAL, x, y, z }, { "alt" })
+					if o.range then
+						local commandID, _, commandTag = Spring.GetUnitCurrentCommand(o.unit)
+						if commandID == CMD_ATTACK then
+							pendingShots[o.unit] =
+								{ commandTag = commandTag, x = x, z = z, checkFrame = f + RETEST_FRAMES }
+						end
+					end
+				end
 			end
 		end
 		for i, o in pairs(closeList) do
 			closeList[i] = nil
 			Spring.SetUnitMoveGoal(o.unit, o.x, o.y, o.z, o.radius)
+		end
+	end
+
+	function gadget:GameFramePost(frame)
+		for unitID, shot in pairs(pendingShots) do
+			if frame >= shot.checkFrame then
+				local commandID, _, commandTag = Spring.GetUnitCurrentCommand(unitID)
+				if
+					commandID ~= CMD_ATTACK
+					or commandTag ~= shot.commandTag
+					or activeAttacks[unitID]
+					or finishedAttacks[unitID]
+				then
+					pendingShots[unitID] = nil
+				elseif getFireableHeight(unitID, shot.x, shot.z) then
+					shot.checkFrame = frame + RETEST_FRAMES
+				else
+					-- Range and line of fire shift as the turret turns: let the area order pick another point.
+					pendingShots[unitID] = nil
+					Spring.UnitFinishCommand(unitID)
+				end
+			end
+		end
+		if Script.SetWatchWeaponBurst then
+			return
+		end
+		for unitID, attack in pairs(activeAttacks) do
+			if frame >= attack.checkFrame then
+				local salvoLeft = Spring.GetUnitWeaponState(unitID, 1, "salvoLeft")
+				if not salvoLeft then
+					activeAttacks[unitID] = nil
+				elseif salvoLeft > 0 then
+					local nextSalvo = Spring.GetUnitWeaponState(unitID, 1, "nextSalvo")
+					attack.checkFrame = math_max(nextSalvo or 0, frame + 1)
+				else
+					activeAttacks[unitID] = nil
+					local commandID, _, commandTag = Spring.GetUnitCurrentCommand(unitID)
+					if commandID == CMD_ATTACK and commandTag == attack.commandTag then
+						-- Internal commands are not requeued by normal command completion.
+						Spring.UnitFinishCommand(unitID)
+					else
+						-- A command can move ahead while the burst is active. Remove only
+						-- the generated attack in that case.
+						Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { attack.commandTag }, 0)
+					end
+				end
+			end
 		end
 	end
 
@@ -135,17 +248,45 @@ if gadgetHandler:IsSyncedCode() then
 				return true, true
 			end
 			local dist = math_sqrt((x - param[1]) * (x - param[1]) + (z - param[3]) * (z - param[3]))
-			if dist <= range[ud] - param[4] then
+			local radius, maxRange = param[4], range[ud]
+			if isImmobile[ud] then
+				-- Height changes the real range, so the weapon decides per point.
+				attackList[#attackList + 1] = {
+					unit = u,
+					x = param[1],
+					z = param[3],
+					radius = radius,
+					range = maxRange,
+					unitX = x,
+					unitZ = z,
+				}
+			elseif dist <= maxRange - radius then
 				attackList[#attackList + 1] = {
 					unit = u,
 					x = param[1],
 					y = param[2],
 					z = param[3],
-					radius = param[4],
+					radius = radius,
+				}
+			elseif radius >= maxRange and dist <= radius then
+				-- The area cannot fit within range, so attack the largest circle that is inside both.
+				local inset = math_max(dist + maxRange - radius, 0) / 2
+				local toCenter = inset / math_max(dist, 1)
+				attackList[#attackList + 1] = {
+					unit = u,
+					x = x + (param[1] - x) * toCenter,
+					y = param[2],
+					z = z + (param[3] - z) * toCenter,
+					radius = maxRange - inset,
 				}
 			else
-				closeList[#closeList + 1] =
-					{ unit = u, x = param[1], y = param[2], z = param[3], radius = range[ud] - param[4] }
+				closeList[#closeList + 1] = {
+					unit = u,
+					x = param[1],
+					y = param[2],
+					z = param[3],
+					radius = radius >= maxRange and radius or maxRange - radius,
+				}
 			end
 			return true, false
 		end
@@ -174,6 +315,7 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 
+		pendingShots[unitID] = nil
 		local advanceAfterSalvos = groundAttackAfterSalvos[unitDefID]
 		if attackCommand.options.internal then
 			if not canAreaAttack[unitDefID] or not commands[2] or commands[2].id ~= CMD_AREA_ATTACK_GROUND then
@@ -215,10 +357,6 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	if not Script.SetWatchWeaponBurst then
-		local math_max = math.max
-		local math_bit_and = math.bit_and
-		local CMD_OPT_INTERNAL = CMD.OPT_INTERNAL
-
 		function gadget:ProjectileCreated(projectileID, ownerID, weaponDefID)
 			if activeAttacks[ownerID] then
 				return
@@ -239,30 +377,6 @@ if gadgetHandler:IsSyncedCode() then
 			}
 		end
 
-		function gadget:GameFramePost(frame)
-			for unitID, attack in pairs(activeAttacks) do
-				if frame >= attack.checkFrame then
-					local salvoLeft = Spring.GetUnitWeaponState(unitID, 1, "salvoLeft")
-					if not salvoLeft then
-						activeAttacks[unitID] = nil
-					elseif salvoLeft > 0 then
-						local nextSalvo = Spring.GetUnitWeaponState(unitID, 1, "nextSalvo")
-						attack.checkFrame = math_max(nextSalvo or 0, frame + 1)
-					else
-						activeAttacks[unitID] = nil
-						local commandID, _, commandTag = Spring.GetUnitCurrentCommand(unitID)
-						if commandID == CMD_ATTACK and commandTag == attack.commandTag then
-							-- Internal commands are not requeued by normal command completion.
-							Spring.UnitFinishCommand(unitID)
-						else
-							-- A command can move ahead while the burst is active. Remove only
-							-- the generated attack in that case.
-							Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { attack.commandTag }, 0)
-						end
-					end
-				end
-			end
-		end
 	end
 
 	function gadget:UnitCreated(u, ud, team)
@@ -274,6 +388,7 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:UnitDestroyed(unitID)
 		activeAttacks[unitID] = nil
 		finishedAttacks[unitID] = nil
+		pendingShots[unitID] = nil
 	end
 
 	function gadget:Initialize()

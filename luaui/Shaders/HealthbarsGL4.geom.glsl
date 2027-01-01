@@ -112,12 +112,7 @@ void emitGlyph(vec2 bottomleft, vec2 uvbottomleft, vec2 uvsizes){
 
 #line 22000
 void main(){
-	// bail super early like scum if simple bar with >0.99 value
-	//if (v_bartype_index_ssboloc.y < 32u){ // for paralyze and emp bars, which should always go above regular health bar
-		zoffset =  1.15 * BARHEIGHT *  float(dataIn[0].v_bartype_index_ssboloc.y);
-	//}else{
-	//	zoffset =  1.15 * BARHEIGHT *  -1.0;
-	//}
+	zoffset = BARROWSTEP * BARHEIGHT * float(dataIn[0].v_bartype_index_ssboloc.y);
 
 	centerpos = dataIn[0].v_centerpos;
 

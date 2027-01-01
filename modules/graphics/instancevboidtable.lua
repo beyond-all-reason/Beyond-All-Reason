@@ -140,17 +140,6 @@ local function dbgt(t, name)
 	return res
 end
 
-local function counttable(t)
-	local count = 0
-	if type(t) ~= type({}) then
-		return 0
-	end
-	for k, v in pairs(t) do
-		count = count + 1
-	end
-	return count
-end
-
 local function resizeInstanceVBOTable(iT)
 	--[[
 		Spring.Echo("Resizing", iT.myName, "from size",iT.maxElements, "currently", iT.usedElements)
@@ -518,7 +507,7 @@ local function popElementInstance(iT, instanceID, noUpload)
 						iT.instanceVBO:InstanceDataFromFeatureIDs(myunitID, iT.objectTypeAttribID, oldElementIndex - 1)
 					else
 						if iT.debugZombies then
-							--Spring.Echo("Warning: Tried to pop back an invalid " .. ((iT.featureIDs and "featureID") or "unitID"), myunitID, "with instanceid:",lastElementInstanceID, "from", iT.myName, "while removing instance", instanceID, counttable(iT.instanceIDtoIndex), counttable(iT.indextoInstanceID), counttable(iT.indextoUnitID))
+							--Spring.Echo("Warning: Tried to pop back an invalid " .. ((iT.featureIDs and "featureID") or "unitID"), myunitID, "with instanceid:",lastElementInstanceID, "from", iT.myName, "while removing instance", instanceID, table.count(iT.instanceIDtoIndex), table.count(iT.indextoInstanceID), table.count(iT.indextoUnitID))
 							--Spring.Debug.TraceFullEcho()
 							--dbgt(iT.indextoUnitID)
 							--dbgt(iT.indextoInstanceID)
@@ -934,9 +923,9 @@ local function validateInstanceVBOIDTable(iT, calledfrom)
 		Spring.Echo(errorKey, " removed invalid instanceIDs", idsremoved)
 	end
 	--[[
-	local indextoInstanceIDsize = counttable(iT.indextoInstanceID)
-	local instanceIDtoIndexsize = counttable(iT.instanceIDtoIndex)
-	local indextoUnitID = counttable(iT.indextoUnitID)
+	local indextoInstanceIDsize = table.count(iT.indextoInstanceID)
+	local instanceIDtoIndexsize = table.count(iT.instanceIDtoIndex)
+	local indextoUnitID = table.count(iT.indextoUnitID)
 	if (indextoInstanceIDsize ~= instanceIDtoIndexsize) or (instanceIDtoIndexsize ~= indextoUnitID) then
 		Spring.Echo("Table size mismatch during validation of", iT.myName, indextoInstanceIDsize, instanceIDtoIndexsize, indextoUnitID)
 	end

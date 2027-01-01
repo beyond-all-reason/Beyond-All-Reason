@@ -2289,12 +2289,12 @@ local unitGrids = {
 		{
 			{ "corarad", "coreyes", "corfort", "corshroud" }, -- adv radar, camera, wall, adv jammer
 			{}, --
-			{ "cormine2" }, -- med mine
+			{ "", "cormine2" }, -- med mine
 		},
 		{
 			{ "corlab", "corck" }, -- bot lab, bot con
-			{ "cornanotc", "corcs" }, -- nano, sea con
-			{ "cormando" }, -- commando
+			{ "cornanotc", "cormando" }, -- nano, commando
+			{ "corcs" }, -- sea con
 		},
 	},
 
@@ -2361,7 +2361,7 @@ local unitGrids = {
 		{
 			{ "armarad", "armeyes", "armfort", "armveil" }, -- adv radar, camera, wall, adv jammer
 			{}, --
-			{ "armmine2" }, -- med. mine
+			{ "", "armmine2" }, -- med. mine
 		},
 		{
 			{ "armcv", "armvp" }, -- T1 veh con, vehicle lab
@@ -2378,14 +2378,14 @@ local unitGrids = {
 			{}, --
 		},
 		{
-			{ "cormaw" }, -- flame turret
+			{ "", "cormine2", "", "cormaw" }, -- med. mine, flame turret
 			{}, --
 			{}, --
 		},
 		{
-			{ "cormine2", "coreyes", "cordrag", "corjamt" }, -- commando mine, camera, dragon's teeth, jammer
-			{ "corvalk" }, -- transport
-			{ "corfink" }, -- scout plane
+			{ "", "coreyes", "cordrag", "corjamt" }, -- camera, dragon's teeth, jammer
+			{ "corfink", "corvalk" }, -- scout place, transport
+			{ "", "cormine2" }, -- med. mine
 		},
 		{
 			{}, --
@@ -2432,9 +2432,9 @@ local unitGrids = {
 			{ "armnavaldefturret", "armanavaldefturret", "", "" },
 		},
 		{
-			{ "armfrad", "armarad" }, -- fl radar, adv radar
+			{ "armfrad", "armarad", "armfdrag" }, -- fl radar, adv radar, shark's teeth
 			{}, --
-			{ "armfmine3" }, -- naval mine
+			{ "", "", "armfmine3" }, -- naval mine
 		},
 		{
 			{ "armsy", "armcs" }, -- shipyard, sea con
@@ -2456,9 +2456,9 @@ local unitGrids = {
 			{ "cornavaldefturret", "coranavaldefturret", "", "" },
 		},
 		{
-			{ "corfrad", "corarad" }, -- fl radar, adv radar
+			{ "corfrad", "corarad", "corfdrag" }, -- fl radar, adv radar, shark's teeth
 			{}, --
-			{ "corfmine3" }, -- naval mine
+			{ "", "", "corfmine3" }, -- naval mine
 		},
 		{
 			{ "corsy", "corcs" }, -- shipyard, sea con
@@ -2482,7 +2482,7 @@ local unitGrids = {
 		{
 			{ "legfrad", "legarad", "legfdrag" }, -- fl radar, adv radar, shark's teeth
 			{}, --
-			{ "corfmine3" }, -- naval mine
+			{ "", "", "corfmine3" }, -- naval mine
 		},
 		{
 			{ "legsy", "legnavyconship" }, -- shipyard, sea con

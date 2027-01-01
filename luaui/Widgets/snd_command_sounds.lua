@@ -30,12 +30,14 @@ local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetMyPlayerID = Spring.GetLocalPlayerID
 local spGetMyTeamID = Spring.GetLocalTeamID
 local spGetGameFrame = Spring.GetGameFrame
+local spGetGameState = Spring.GetGameState
 local spPlaySoundFile = Spring.PlaySoundFile
 
 local CMD_UNIT_SET_TARGET = GameCMD.UNIT_SET_TARGET
 local CMD_UNIT_SET_TARGET_NO_GROUND = GameCMD.UNIT_SET_TARGET_NO_GROUND
 local CMD_UNIT_SET_TARGET_RECTANGLE = GameCMD.UNIT_SET_TARGET_RECTANGLE
 local CMD_WANT_CLOAK = GameCMD.WANT_CLOAK
+local CMD_INSERT = CMD.INSERT
 
 -- Command sounds are limited by both game frames and by game time
 -- So we reuse the time per frame for when the game is paused:
@@ -91,8 +93,9 @@ newGUIUnitSoundEffects = nil
 local myTeamID = spGetMyTeamID()
 local myAllyTeamID = Spring.GetLocalAllyTeamID()
 local spectator, fullview = Spring.GetSpectatingState()
-local gameFrame = spGetGameFrame()
-local usedFrame = gameFrame - 1
+local pausedFrameCount = 0
+local soundFrame = spGetGameFrame() -- the game frame, plus paused time in frames
+local usedFrame = soundFrame - 1
 local unitsAllyTeam = {}
 
 local function isSoundEnabled()
@@ -102,8 +105,8 @@ local function isSoundEnabled()
 end
 local hasSound = isSoundEnabled()
 
-local function getRandomizedGameFrame()
-	return gameFrame + math_random(-delayRandomization, delayRandomization)
+local function getRandomizedSoundFrame()
+	return soundFrame + math_random(-delayRandomization, delayRandomization)
 end
 
 local function getRandomSelectedUnitID()
@@ -115,10 +118,10 @@ local function pickSound(sound)
 	return type(sound) == "string" and sound or sound[math_random(1, #sound)]
 end
 
-local function playCommandSound(cmdID, cmdParams)
+local function playCommandSound(cmdID, state)
 	local soundDef = CommandSoundEffects[cmdID]
-	if cmdID == CMD_WANT_CLOAK and cmdParams and cmdParams[1] ~= nil then
-		soundDef = cmdParams[1] == 1 and soundDef.on or soundDef.off
+	if cmdID == CMD_WANT_CLOAK and state ~= nil then
+		soundDef = state == 1 and soundDef.on or soundDef.off
 	end
 	spPlaySoundFile(soundDef[1], soundDef[2], "ui")
 end
@@ -134,16 +137,16 @@ local function playUnitSounds(sound, volume, weaponSound, weaponVolume, posx, po
 end
 
 local function playSetTargetSounds(preferredUnitID, cmdID, forceUi)
-	gameFrame = spGetGameFrame()
+	soundFrame = spGetGameFrame() + pausedFrameCount
 	local soundDef = CommandSoundEffects[cmdID] or CommandSoundEffects[CMD_UNIT_SET_TARGET]
-	if soundDef and (forceUi or gameFrame >= commandUISoundDelayLastFrame + commandUISoundDelayFrames) then
+	if soundDef and (forceUi or soundFrame >= commandUISoundDelayLastFrame + commandUISoundDelayFrames) then
 		spPlaySoundFile(soundDef[1], soundDef[2], "ui")
 		if not forceUi then
-			commandUISoundDelayLastFrame = getRandomizedGameFrame()
+			commandUISoundDelayLastFrame = getRandomizedSoundFrame()
 		end
 	end
 
-	if gameFrame < commandUnitSoundDelayLastFrame + commandUnitSoundDelayFrames then
+	if soundFrame < commandUnitSoundDelayLastFrame + commandUnitSoundDelayFrames then
 		return
 	end
 
@@ -170,7 +173,7 @@ local function playSetTargetSounds(preferredUnitID, cmdID, forceUi)
 				posz
 			)
 		then
-			commandUnitSoundDelayLastFrame = getRandomizedGameFrame()
+			commandUnitSoundDelayLastFrame = getRandomizedSoundFrame()
 		end
 	end
 end
@@ -226,6 +229,11 @@ local slowTimer, fastTimer = 0, 0
 function widget:Update(dt)
 	fastTimer = fastTimer + dt
 	if fastTimer > commandSoundTimer then
+		local _, _, isPaused = spGetGameState()
+		if isPaused then
+			pausedFrameCount = pausedFrameCount + fastTimer * Game.gameSpeed
+			soundFrame = spGetGameFrame() + pausedFrameCount
+		end
 		fastTimer = 0
 		commandSoundCount = commandSoundLimit
 	end
@@ -241,7 +249,7 @@ end
 
 function widget:GameFrame(n)
 	if hasSound then
-		gameFrame = spGetGameFrame()
+		soundFrame = spGetGameFrame() + pausedFrameCount
 	end
 end
 
@@ -260,7 +268,12 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 		return
 	end
 
-	if gameFrame ~= usedFrame and commandSoundCount > 1 then
+	local state = cmdParams[1]
+	if cmdID == CMD_INSERT then
+		cmdID, state = cmdParams[2] or cmdID, cmdParams[4]
+	end
+
+	if soundFrame ~= usedFrame and commandSoundCount > 1 then
 		commandSoundCount = commandSoundCount - 1
 
 		if spIsUnitSelected(unitID) then
@@ -275,16 +288,16 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 
 			local ValidCommandSound = false
 
-			if gameFrame >= commandUISoundDelayLastFrame + commandUISoundDelayFrames then
+			if soundFrame >= commandUISoundDelayLastFrame + commandUISoundDelayFrames then
 				if CommandSoundEffects[cmdID] then
-					playCommandSound(cmdID, cmdParams)
-					commandUISoundDelayLastFrame = getRandomizedGameFrame()
+					playCommandSound(cmdID, state)
+					commandUISoundDelayLastFrame = getRandomizedSoundFrame()
 					ValidCommandSound = true
 				elseif cmdID < 0 then -- unit build
 					local buildingSounds = GUIUnitSoundEffects[-cmdID] ---@as table?
 					if
 						buildingSounds
-						and gameFrame >= unitBuildOrderSoundDelayLastFrame + unitBuildOrderSoundDelayFrames
+						and soundFrame >= unitBuildOrderSoundDelayLastFrame + unitBuildOrderSoundDelayFrames
 						and playUnitSounds(
 							buildingSounds.BaseSoundSelectType,
 							0.3,
@@ -295,13 +308,13 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 							posz
 						)
 					then
-						unitBuildOrderSoundDelayLastFrame = getRandomizedGameFrame()
+						unitBuildOrderSoundDelayLastFrame = getRandomizedSoundFrame()
 					end
 				end
 			end
 
 			local tryUnitSound = ValidCommandSound
-				and gameFrame >= commandUnitSoundDelayLastFrame + commandUnitSoundDelayFrames
+				and soundFrame >= commandUnitSoundDelayLastFrame + commandUnitSoundDelayFrames
 			local unitSounds = tryUnitSound and GUIUnitSoundEffects[unitDefID] ---@as table?
 			if
 				unitSounds
@@ -315,8 +328,8 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 					posz
 				)
 			then
-				usedFrame = gameFrame
-				commandUnitSoundDelayLastFrame = getRandomizedGameFrame()
+				usedFrame = soundFrame
+				commandUnitSoundDelayLastFrame = getRandomizedSoundFrame()
 			end
 		end
 	end
@@ -324,7 +337,7 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 	if unitTeam ~= myTeamID then
 		if spIsUnitInView(unitID) and (unitsAllyTeam[unitID] == myAllyTeamID or (spectator and fullview)) then
 			local unitSounds = GUIUnitSoundEffects[unitDefID] ---@as table?
-			if unitSounds and gameFrame >= allyCommandUnitDelayLastFrame + allyCommandUnitDelayFrames then
+			if unitSounds and soundFrame >= allyCommandUnitDelayLastFrame + allyCommandUnitDelayFrames then
 				local posx, posy, posz = spGetUnitPosition(unitID)
 				if
 					playUnitSounds(
@@ -337,7 +350,7 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 						posz
 					)
 				then
-					allyCommandUnitDelayLastFrame = getRandomizedGameFrame()
+					allyCommandUnitDelayLastFrame = getRandomizedSoundFrame()
 				end
 			end
 		end

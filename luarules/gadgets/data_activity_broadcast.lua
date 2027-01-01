@@ -18,21 +18,21 @@ end
 
 local sendPacketEvery = 2
 
+local MESSAGE_TYPE = "^"
+
 --------------------------------------------------------------------------------
 -- synced
 --------------------------------------------------------------------------------
 if gadgetHandler:IsSyncedCode() then
-	local validation = string.randomString(2)
-	_G.validationActivity = validation
+	local authToken = string.randomString(2)
+	_G.authTokenActivity = authToken
 
-	local hat_b = string.byte("^") -- 94
-	local vb1, vb2 = string.byte(validation, 1, 2)
+	local function onActivity(_, playerID)
+		SendToUnsynced("activityBroadcast", playerID)
+	end
 
-	function gadget:RecvLuaMsg(msg, playerID)
-		if #msg >= 3 and string.byte(msg, 1) == hat_b and string.byte(msg, 2) == vb1 and string.byte(msg, 3) == vb2 then
-			SendToUnsynced("activityBroadcast", playerID)
-			return true
-		end
+	function gadget:Initialize()
+		gadgetHandler:RegisterLuaMsg(MESSAGE_TYPE, onActivity, authToken)
 	end
 else
 	--------------------------------------------------------------------------------
@@ -48,7 +48,7 @@ else
 	local old_mx, old_my = 0, 0
 	local updateTimer = 0
 	local prevCameraState = GetCameraState()
-	local validation = SYNCED.validationActivity
+	local authToken = SYNCED.authTokenActivity
 
 	function gadget:Initialize()
 		gadgetHandler:AddSyncAction("activityBroadcast", handleActivityEvent)
@@ -87,7 +87,7 @@ else
 			end
 
 			if activity then
-				SendLuaRulesMsg("^" .. validation)
+				SendLuaRulesMsg(MESSAGE_TYPE .. authToken)
 				activity = false
 			end
 			updateTimer = 0

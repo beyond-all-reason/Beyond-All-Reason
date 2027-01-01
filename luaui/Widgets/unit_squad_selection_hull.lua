@@ -33,6 +33,7 @@ end
 local spIsGUIHidden = Spring.IsGUIHidden
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGroundHeight = Spring.GetGroundHeight
+local spGetGameFrame = Spring.GetGameFrame
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
 local spIsSphereInView = Spring.IsSphereInView
@@ -94,7 +95,28 @@ local config = nil ---@type table? live config table from WG['squadselection'].g
 local squadState = nil ---@type table? snapshot from WG['squadselection'].getSquadState()
 local registered = false
 
-local function onSquadChange(event)
+---@class CachedHull Unit positions only change per sim frame, so the draw frames in between reuse a squad's hull.
+---@field frame integer sim frame the bounds are from
+---@field nWorld integer units with a known position
+---@field cx number bounds centre
+---@field cz number
+---@field extent number distance from the bounds centre to its corner
+---@field padding number? padding `flat` was built with, nil while it isn't built for this frame
+---@field arcRes number?
+---@field n integer? vertices in `flat`
+---@field flat number[] x, y, z per vertex, for the VBO upload
+---@field pcx number? centroid of the vertices
+---@field pcz number?
+---@field radius number? distance from the centroid to the farthest vertex
+
+local cachedHulls = {} ---@type table<table, CachedHull?> squad -> its hull
+
+local function onSquadChange(event, _, squad)
+	if event == "rebuild" then
+		cachedHulls = {}
+	else
+		cachedHulls[squad] = nil
+	end
 	-- Only "rebuild" (rebuildTracking) reassigns the squads/blend tables; "add"
 	-- and "remove" mutate them in place, so the cached references stay valid for those.
 	if event == "rebuild" then
@@ -286,7 +308,6 @@ local scratchWorld = {} -- {x=world_x, y=world_z} per unit
 local scratchHull = {} -- refs into scratchWorld
 local scratchUpper = {} -- internal to convexHull
 local scratchPadded = {} -- {x, y} per padded-hull vertex
-local scratchFlat = {} -- flat {x, y, z, x, y, z, ...} for VBO upload
 
 local function comparePoints(a, b)
 	return a.x < b.x or (a.x == b.x and a.y < b.y)
@@ -405,6 +426,107 @@ local function getPaddedHull(nWorld, radius, arcSegmentsAngle)
 		truncate(scratchPadded, 0)
 		return 0
 	end
+end
+
+-- Fill scratchWorld in place (reuse {x,y} tables) and track the bbox in the same pass.
+local function collectWorld(squad)
+	local nWorld = 0
+	local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
+	for i = 1, #squad do
+		local x, _, z = spGetUnitPosition(squad[i])
+		if x and z then
+			nWorld = nWorld + 1
+			local p = scratchWorld[nWorld]
+			if not p then
+				p = {}
+				scratchWorld[nWorld] = p
+			end
+			p.x = x
+			p.y = z
+			if x < minX then
+				minX = x
+			end
+			if x > maxX then
+				maxX = x
+			end
+			if z < minZ then
+				minZ = z
+			end
+			if z > maxZ then
+				maxZ = z
+			end
+		end
+	end
+	truncate(scratchWorld, nWorld)
+	return nWorld, minX, maxX, minZ, maxZ
+end
+
+-- The squad's cached hull with up to date bounds. scratchWorld is only filled when that took a new look at the units.
+local function getBounds(squad, frame)
+	local hull = cachedHulls[squad]
+	if hull and hull.frame == frame then
+		return hull, false
+	end
+	if not hull then
+		hull = { frame = frame, nWorld = 0, cx = 0, cz = 0, extent = 0, flat = {} }
+		cachedHulls[squad] = hull
+	end
+	local nWorld, minX, maxX, minZ, maxZ = collectWorld(squad)
+	hull.frame = frame
+	hull.nWorld = nWorld
+	hull.padding = nil
+	if nWorld > 0 then
+		local hx = (maxX - minX) * 0.5
+		local hz = (maxZ - minZ) * 0.5
+		hull.cx = (minX + maxX) * 0.5
+		hull.cz = (minZ + maxZ) * 0.5
+		hull.extent = math.sqrt(hx * hx + hz * hz)
+	end
+	return hull, true
+end
+
+-- Build the ground-sampled vertices from scratchWorld.
+local function buildHull(hull, padding, arcRes)
+	local n = getPaddedHull(hull.nWorld, padding, arcRes)
+	hull.padding = padding
+	hull.arcRes = arcRes
+	hull.n = n
+	if n < 3 or n > HULL_MAX_VERTICES then
+		return
+	end
+
+	-- Centroid (average of padded vertices) and max radius
+	-- are uploaded as a uniform to drive the fragment-shader
+	-- center -> edge alpha gradient. The hull stays convex so
+	-- TRIANGLE_FAN can still pivot on vertex 0.
+	local flat = hull.flat
+	local pcx, pcz = 0, 0 ---@type number, number
+	local fi = 0
+	for i = 1, n do
+		local p = scratchPadded[i]
+		pcx = pcx + p.x
+		pcz = pcz + p.y
+		flat[fi + 1] = p.x
+		flat[fi + 2] = spGetGroundHeight(p.x, p.y)
+		flat[fi + 3] = p.y
+		fi = fi + 3
+	end
+	pcx = pcx / n
+	pcz = pcz / n
+
+	local maxR2 = 0 ---@type number
+	for i = 1, n do
+		local p = scratchPadded[i]
+		local rdx = p.x - pcx
+		local rdz = p.y - pcz
+		local r2 = rdx * rdx + rdz * rdz
+		if r2 > maxR2 then
+			maxR2 = r2
+		end
+	end
+	hull.pcx = pcx
+	hull.pcz = pcz
+	hull.radius = math.sqrt(maxR2)
 end
 
 -------------------------------------------------------------------------------
@@ -527,6 +649,7 @@ function widget:DrawWorldPreUnit()
 		hullTimeOrigin = spGetTimer()
 	end
 	local now = spDiffTimers(spGetTimer(), hullTimeOrigin)
+	local frame = spGetGameFrame()
 
 	glDepthTest(false)
 	glUseShader(hullShader)
@@ -605,91 +728,33 @@ function widget:DrawWorldPreUnit()
 						cb = cb + (1 - cb) * lockFlash
 					end
 
-					-- fill scratchWorld in place (reuse {x,y} tables) and track
-					-- the bbox in the same pass, so we can frustum-cull without a
-					-- second iteration.
-					local nWorld = 0
-					local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
-					for i = 1, size do
-						local x, _, z = spGetUnitPosition(squad[i])
-						if x and z then
-							nWorld = nWorld + 1
-							local p = scratchWorld[nWorld]
-							if not p then
-								p = {}
-								scratchWorld[nWorld] = p
-							end
-							p.x = x
-							p.y = z
-							if x < minX then
-								minX = x
-							end
-							if x > maxX then
-								maxX = x
-							end
-							if z < minZ then
-								minZ = z
-							end
-							if z > maxZ then
-								maxZ = z
-							end
-						end
-					end
-					truncate(scratchWorld, nWorld)
-
-					if nWorld > 0 then
+					local hull, worldFilled = getBounds(squad, frame)
+					if hull.nWorld > 0 then
 						-- Frustum cull: enclose the squad + padding in one sphere
 						-- around the bbox centre. Vertical slop (256) covers
 						-- terrain variation under the ground-projected hull.
-						local cx = (minX + maxX) * 0.5
-						local cz = (minZ + maxZ) * 0.5
-						local hx = (maxX - minX) * 0.5
-						local hz = (maxZ - minZ) * 0.5
+						local cx, cz = hull.cx, hull.cz
 						local cy = spGetGroundHeight(cx, cz)
-						local radius = math.sqrt(hx * hx + hz * hz) + effPadding + 256
+						local radius = hull.extent + effPadding + 256
 						local visible = (not spIsSphereInView) or spIsSphereInView(cx, cy, cz, radius)
 
 						if visible then
-							local n = getPaddedHull(nWorld, effPadding, arcRes)
+							if hull.padding ~= effPadding or hull.arcRes ~= arcRes then
+								if not worldFilled then
+									hull.nWorld = collectWorld(squad)
+								end
+								buildHull(hull, effPadding, arcRes)
+							end
+							local n = hull.n
 							if n >= 3 and n <= HULL_MAX_VERTICES then
 								local seed = squad.tagSeed or 0
 
-								-- Centroid (average of padded vertices) and max radius
-								-- are uploaded as a uniform to drive the fragment-shader
-								-- center -> edge alpha gradient. The hull stays convex so
-								-- TRIANGLE_FAN can still pivot on vertex 0.
-								local pcx, pcy = 0, 0 ---@type number, number
-								local fi = 0
-								for i = 1, n do
-									local p = scratchPadded[i]
-									pcx = pcx + p.x
-									pcy = pcy + p.y
-									scratchFlat[fi + 1] = p.x
-									scratchFlat[fi + 2] = spGetGroundHeight(p.x, p.y)
-									scratchFlat[fi + 3] = p.y
-									fi = fi + 3
-								end
-								pcx = pcx / n
-								pcy = pcy / n
-
-								local maxR2 = 0 ---@type number
-								for i = 1, n do
-									local p = scratchPadded[i]
-									local rdx = p.x - pcx
-									local rdy = p.y - pcy
-									local r2 = rdx * rdx + rdy * rdy
-									if r2 > maxR2 then
-										maxR2 = r2
-									end
-								end
-								local hullRadiusNorm = math.sqrt(maxR2)
-
-								hullVbo:Upload(scratchFlat, nil, nil, 1, fi)
+								hullVbo:Upload(hull.flat, nil, nil, 1, n * 3)
 
 								local pulseVal = 1
 									+ hullConfig.hullPulseAmplitude
 										* math.sin(now * hullConfig.hullPulseRate + seed * 6.2831853)
-								glUniform(hullCentroidLoc, pcx, pcy, hullRadiusNorm)
+								glUniform(hullCentroidLoc, hull.pcx, hull.pcz, hull.radius)
 								glUniform(hullPulseLoc, pulseVal)
 
 								if squad.isReserve then

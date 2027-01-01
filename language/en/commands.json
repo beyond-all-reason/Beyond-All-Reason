@@ -203,7 +203,13 @@
 			"factoryModeQuota": "Factory mode: Quota",
 			"factoryGuard": "Toggle factory guard",
 			"factoryGuardOff": "Factory guard off",
-			"factoryGuardOn": "Factory guard on"
+			"factoryGuardOn": "Factory guard on",
+			"statePrefsRecord": "Save state for new units (hold)",
+			"statePrefsRecordDescription": "Hold this key and click a state button, such as Hold fire or Roam. New units of the selected types will start with that state.",
+			"statePrefsClear": "Remove saved state (hold)",
+			"statePrefsClearDescription": "Hold this key and click a state button. New units of the selected types will start with the normal state again.",
+			"statePrefsClearUnit": "Remove all saved states of selected units",
+			"statePrefsClearUnitDescription": "New units of the selected types will start with their normal states again."
 		},
 		"controlGroups": {
 			"select": "Select control group %{n}",

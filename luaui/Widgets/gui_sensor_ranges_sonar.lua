@@ -333,9 +333,6 @@ function widget:VisibleUnitRemoved(unitID)
 end
 
 function widget:GameFrame(n)
-	if spec and fullview then
-		return
-	end
 	if n % 15 == 2 then
 		for unitID, oldActive in pairs(unitList) do
 			local active = spGetUnitIsActive(unitID)

@@ -35,6 +35,7 @@ local desiredLosmode
 local myLastCameraState
 ---@type integer?
 local lockPlayerID
+local reapplyTrackedCamera = false
 ---@type integer?
 local scheduledSpecFullView
 ---@type integer?
@@ -51,7 +52,7 @@ local spSendCommands = Spring.SendCommands
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetMapDrawMode = Spring.GetMapDrawMode
 local spGetMyPlayerID = Spring.GetLocalPlayerID
-local spGetGameFrame = Spring.GetGameFrame
+local spGetGameRulesParam = Spring.GetGameRulesParam
 
 local os_clock = os.clock
 local math_pi = math.pi
@@ -205,6 +206,15 @@ function widget:CameraBroadcastEvent(playerID, cameraState)
 end
 
 function widget:Update(dt)
+	if reapplyTrackedCamera then
+		-- after a luaui reload Camera Remember has just put the viewer's own camera back
+		reapplyTrackedCamera = false
+		local info = lastBroadcasts[lockPlayerID]
+		if info then
+			spSetCameraState(info[2], 0)
+		end
+	end
+
 	sec = sec + dt
 	if sec > 1 then
 		sec = 0
@@ -316,6 +326,10 @@ function widget:Initialize()
 		local info = lastBroadcasts[playerID]
 		return info and info[2]
 	end
+	-- the viewer's own camera while the view is another player's, else nil
+	WG.lockcamera.GetOwnCameraState = function()
+		return lockPlayerID and lastBroadcasts[lockPlayerID] and myLastCameraState or nil
+	end
 	WG.lockcamera.recentBroadcasters = recentBroadcasters
 
 	UpdateRecentBroadcasters()
@@ -339,6 +353,18 @@ function widget:GetConfigData() -- save
 		lockcameraHideEnemies = lockcameraHideEnemies,
 		lockcameraLos = lockcameraLos,
 	}
+	if lockPlayerID then
+		settings.lockPlayerID = lockPlayerID
+		settings.myLastCameraState = myLastCameraState
+		settings.gameID = spGetGameRulesParam("GameID")
+	end
+	if next(lastBroadcasts) then
+		settings.playerCameras = {}
+		for playerID, info in pairs(lastBroadcasts) do
+			settings.playerCameras[playerID] = info[2]
+		end
+		settings.gameID = spGetGameRulesParam("GameID")
+	end
 	return settings
 end
 
@@ -355,27 +381,28 @@ function widget:SetConfigData(data)
 		transitionTime = data.transitionTime
 	end
 
-	if spGetGameFrame() > 0 then
-		if data.lockPlayerID ~= nil then
-			RefreshLocalPlayerStateIfDirty()
-			lockPlayerID = data.lockPlayerID
-			if lockPlayerID and not select(3, spGetPlayerInfo(lockPlayerID, false)) then
-				if not lockcameraHideEnemies then
-					if not fullView then
-						spSendCommands("specfullview")
-						if lockcameraLos and mySpecStatus and spGetMapDrawMode() == "los" then
-							SetDesiredLosmode("normal")
-						end
-					end
-				else
-					if fullView then
-						spSendCommands("specfullview")
-						if lockcameraLos and mySpecStatus then
-							SetDesiredLosmode("los")
-						end
-					end
-				end
-			end
+	-- keep tracking through a luaui reload; the spectated team and view are engine state and survive it
+	if
+		data.lockPlayerID
+		and data.gameID
+		and data.gameID == spGetGameRulesParam("GameID")
+		and spGetPlayerInfo(data.lockPlayerID, false)
+	then
+		lockPlayerID = data.lockPlayerID
+		myLastCameraState = data.myLastCameraState
+	end
+
+	-- a camera is only broadcast when it moves: know where they were after a luaui reload
+	-- (frame 0: the same replay watched again)
+	if
+		data.playerCameras
+		and data.gameID
+		and data.gameID == spGetGameRulesParam("GameID")
+		and Spring.GetGameFrame() > 0
+	then
+		for playerID, cameraState in pairs(data.playerCameras) do
+			lastBroadcasts[playerID] = { totalTime - listTime - 1, cameraState } -- too old for the recent list
 		end
+		reapplyTrackedCamera = lockPlayerID ~= nil
 	end
 end

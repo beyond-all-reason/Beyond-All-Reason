@@ -129,7 +129,7 @@ local function weaponDealsDamage(weaponDef)
 end
 
 function WeaponThreat.isThreateningUnitDef(enemyUnitDef)
-	if enemyUnitDef.canReclaim then
+	if enemyUnitDef.canReclaim and not enemyUnitDef.isFactory then
 		return true
 	end
 
@@ -185,7 +185,7 @@ local function getUnitDefReachAgainstUnit(enemyUnitDef, unitDef)
 	end
 
 	local longestRange = 0
-	if enemyUnitDef.canReclaim then
+	if enemyUnitDef.canReclaim and not enemyUnitDef.isFactory then
 		local buildDistance = enemyUnitDef.buildDistance or 0
 		if buildDistance > longestRange then
 			longestRange = buildDistance
