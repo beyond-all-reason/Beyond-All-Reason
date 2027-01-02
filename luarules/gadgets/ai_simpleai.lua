@@ -396,17 +396,9 @@ function gadget:Shutdown()
 	gadgetHandler:RemoveChatAction("simpleai")
 end
 
--- One line in the log for each faction that SimpleAI plays, about the commander that it starts with. Each walks some 200
--- types, so they wait for a frame each from FROM on, after the first ones and not at the start of a turn.
-local FACTION_LINES = { FROM = 35, UNTIL = 60 }
-local factionsToDescribe, isListed = {}, {} ---@type integer[], table<integer, true?> unitDefIDs
-
 function gadget:GameFrame(n)
 	if next(needsCount) then
 		CountUnits()
-	end
-	if factionsToDescribe[1] and n >= FACTION_LINES.FROM then
-		Spring.Echo("[SimpleAI] " .. (ai.DescribeTypes(table.remove(factionsToDescribe, 1))))
 	end
 	firstOrders.left = firstOrders.UNITS_PER_FRAME
 	ai.queriesLeft, ai.armyOrdersLeft = n == 0 and BUDGET.FIRST_FRAME or BUDGET.QUERIES, BUDGET.ARMY_ORDERS
@@ -488,19 +480,8 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 	StartPlan(builderID, unitDefID)
 end
 
--- For the log: the commanders that SimpleAI starts with.
-local function NoticeFaction(unitDefID)
-	if not isListed[unitDefID] and Spring.GetGameFrame() < FACTION_LINES.UNTIL then
-		isListed[unitDefID] = true
-		factionsToDescribe[#factionsToDescribe + 1] = unitDefID
-	end
-end
-
 function gadget:MetaUnitAdded(unitID, unitDefID, unitTeam)
 	AddUnit(unitID, unitDefID, unitTeam)
-	if SimpleCommanderDefs[unitDefID] and SimpleFactories[unitTeam] then
-		NoticeFaction(unitDefID)
-	end
 	if SimpleExtractorDefs[unitDefID] then
 		ForgetSpotsNear(unitID)
 	end

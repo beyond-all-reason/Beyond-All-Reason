@@ -1440,16 +1440,8 @@ function CreatePlayer(playerID)
 end
 
 function GetAIName(teamID)
-	local _, _, _, name, _, options = sp.GetAIInfo(teamID)
-	local niceName = Spring.GetGameRulesParam("ainame_" .. teamID)
-
-	if niceName then
-		name = niceName
-
-		if BAR.Utilities.ShowDevUI() and options.profile then
-			name = name .. " [" .. options.profile .. "]"
-		end
-	end
+	local _, _, _, name = sp.GetAIInfo(teamID)
+	name = Spring.GetGameRulesParam("ainame_" .. teamID) or name
 
 	return BAR.I18N("ui.playersList.aiName", { name = name })
 end
