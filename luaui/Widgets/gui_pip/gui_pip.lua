@@ -724,11 +724,14 @@ local miscState = {
 ---@field [string] any
 ---@type PipHistState
 miscState.hist = {
+	---@type boolean
 	mode = false,
 	viewFrame = 0,
+	---@type boolean
 	playing = false,
 	speed = 4,
 	speeds = { 1, 4, 8, 16, 24, 40, 80 },
+	---@type boolean
 	dragging = false,
 	ready = false,
 	jumped = false,
@@ -738,6 +741,7 @@ miscState.hist = {
 	markList = {},
 	lineList = {},
 	featureEntries = {},
+	---@type boolean
 	shown = false, -- the timeline strip below the map content
 }
 
@@ -2748,7 +2752,9 @@ do
 	mapInfo = {
 		rad2deg = 180 / math.pi,
 		atan2 = math.atan2,
+		---@type integer
 		mapSizeX = Game.mapSizeX,
+		---@type integer
 		mapSizeZ = Game.mapSizeZ,
 		minGroundHeight = nil,
 		maxGroundHeight = nil,
