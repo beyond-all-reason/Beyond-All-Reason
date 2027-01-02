@@ -724,11 +724,14 @@ local miscState = {
 ---@field [string] any
 ---@type PipHistState
 miscState.hist = {
+	---@type boolean
 	mode = false,
 	viewFrame = 0,
+	---@type boolean
 	playing = false,
 	speed = 4,
 	speeds = { 1, 4, 8, 16, 24, 40, 80 },
+	---@type boolean
 	dragging = false,
 	ready = false,
 	jumped = false,
@@ -738,6 +741,7 @@ miscState.hist = {
 	markList = {},
 	lineList = {},
 	featureEntries = {},
+	---@type boolean
 	shown = false, -- the timeline strip below the map content
 }
 
@@ -2748,7 +2752,9 @@ do
 	mapInfo = {
 		rad2deg = 180 / math.pi,
 		atan2 = math.atan2,
+		---@type integer
 		mapSizeX = Game.mapSizeX,
+		---@type integer
 		mapSizeZ = Game.mapSizeZ,
 		minGroundHeight = nil,
 		maxGroundHeight = nil,
@@ -15172,7 +15178,7 @@ function miscState.hist.Relayout(delta)
 	UpdateGuishaderBlur()
 end
 
-function miscState.hist.ToggleStrip(show)
+function miscState.hist.ToggleStrip(show, keepHistory)
 	local hist = miscState.hist
 	if show == nil then
 		show = not hist.shown
@@ -15182,7 +15188,7 @@ function miscState.hist.ToggleStrip(show)
 	end
 	local before = hist.StripH()
 	hist.shown = show
-	if not show and hist.mode then
+	if not show and hist.mode and not keepHistory then
 		hist.Exit()
 	end
 	hist.Relayout(hist.StripH() - before)
@@ -16775,8 +16781,9 @@ miscState.hist.api = {
 	getHistoryStats = function()
 		return miscState.hist.store and miscState.hist.store:GetStats() or nil
 	end,
-	historySeek = function(frame)
-		miscState.hist.Seek(frame)
+	-- External timelines can pass false to seek without displaying a second strip.
+	historySeek = function(frame, showStrip)
+		miscState.hist.Seek(frame, showStrip)
 	end,
 	historyPlay = function(playing)
 		miscState.hist.playing = (playing and miscState.hist.mode) or false
@@ -16845,12 +16852,12 @@ end
 
 -- Mode control ------------------------------------------------------------------------------------
 
-function miscState.hist.Enter(frame)
+function miscState.hist.Enter(frame, showStrip)
 	local hist = miscState.hist
 	if not hist.store then
 		return
 	end
-	hist.ToggleStrip(true)
+	hist.ToggleStrip(showStrip ~= false)
 	hist.ClearTrails()
 	hist.mode = true
 	hist.playing = true
@@ -16903,7 +16910,7 @@ function miscState.hist.ClearFedCommanders()
 	miscState.pipCommandersDirty = true
 end
 
-function miscState.hist.Seek(frame)
+function miscState.hist.Seek(frame, showStrip)
 	local hist = miscState.hist
 	local store = hist.store
 	if not store then
@@ -16924,8 +16931,11 @@ function miscState.hist.Seek(frame)
 	frame = math.max(first, frame)
 	if hist.mode then
 		hist.viewFrame = frame
+		if showStrip ~= nil then
+			hist.ToggleStrip(showStrip, true)
+		end
 	else
-		hist.Enter(frame)
+		hist.Enter(frame, showStrip)
 	end
 	if not hist.dragging then
 		hist.jumped = true
