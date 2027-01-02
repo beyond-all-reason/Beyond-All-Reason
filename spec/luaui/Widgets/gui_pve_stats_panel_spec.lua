@@ -216,6 +216,8 @@ for _, panel in ipairs(PANELS) do
 		---@type any, any
 		local shapes, texture, scale
 		local texts ---@type table<string, string> by translation key, in place of the key
+		local isGUIHidden, readParams
+		local hiddenHealth ---@type table<integer, boolean> by unitID, what the engine does not tell this player
 
 		local names, events = panel.mode.rulesParams, panel.mode.eventTypes
 		local noop = function() end
@@ -262,12 +264,9 @@ for _, panel in ipairs(PANELS) do
 		end
 
 		-- "texture left bottom right top", to a tenth of a pixel
-		local function recordShape(...)
-			local parts = { texture or "plain" }
-			for i = 1, 4 do
-				parts[i + 1] = string.format("%g", math.floor(select(i, ...) * 10 + 0.5) / 10)
-			end
-			shapes[#shapes + 1] = table.concat(parts, " ")
+		local function recordShape(left, bottom, right, top)
+			local shape = ("%s %.1f %.1f %.1f %.1f"):format(texture or "plain", left, bottom, right, top)
+			shapes[#shapes + 1] = shape:gsub("%.0", "")
 		end
 
 		local function newWidget(modOptions)
@@ -341,7 +340,16 @@ for _, panel in ipairs(PANELS) do
 						return modOptions or panel.modOptions
 					end,
 					GetGameRulesParam = function(name)
+						readParams[name] = true
 						return params[name]
+					end,
+					GetUnitHealth = function(unitID)
+						if not hiddenHealth[unitID] then
+							return 1, 1
+						end
+					end,
+					IsGUIHidden = function()
+						return isGUIHidden
 					end,
 					GetGameSeconds = function()
 						return seconds
@@ -424,6 +432,7 @@ for _, panel in ipairs(PANELS) do
 			viewX, viewY, printed, now = 3840, 2160, {}, 0
 			seconds, hordes = 1000, { panel.mode.name == "raptors", panel.mode.name == "scavengers" }
 			shapes, texture, texts = {}, nil, {}
+			isGUIHidden, readParams, hiddenHealth = false, {}, {}
 			unitDefs = { [7] = { translatedHumanName = "Tank" }, [9] = { translatedHumanName = "Spider" } }
 			params = {
 				[names.difficulty] = 1,
@@ -1095,6 +1104,138 @@ for _, panel in ipairs(PANELS) do
 			now = 22
 			widget:DrawScreen()
 			assert.are.equal((row + 1) .. " Tank", rowsAfter(widget)[4])
+		end)
+
+		it("takes only left clicks, and none while the interface is hidden", function()
+			local widget = load()
+			local x, y = panelX, panelY
+			for _, button in ipairs({ 2, 3, 4, 5 }) do
+				assert.is_false(widget:MousePress(x + 10, y + 10, button))
+			end
+			isGUIHidden = true
+			assert.is_false(widget:MousePress(x + 10, y + 10, 1))
+			widget:MouseMove(0, 0, -50, -50, 1)
+			rowsAfter(widget)
+			assert.are.same({ x, y }, { panelX, panelY })
+
+			isGUIHidden = false
+			assert.is_true(widget:MousePress(x + 10, y + 10, 1))
+			widget:MousePress(x + 10, y + 10, 3) -- the handler passes on what is pressed during a drag
+			widget:MouseRelease(0, 0, 3)
+			widget:MouseMove(0, 0, -50, -50, 1)
+			widget:MouseRelease(0, 0, 1)
+			widget:MouseMove(0, 0, -50, -50, 1)
+			rowsAfter(widget)
+			assert.are.same({ x - 50, y - 50 }, { panelX, panelY })
+		end)
+
+		-- publishes bosses with these percentages of health, by unitID; 0 is a dead one
+		local function publishBosses(healths, resistances)
+			local statuses = {}
+			for unitID, health in pairs(healths) do
+				statuses[tostring(unitID)] = { health = health * 50, maxHealth = 5000, isDead = health == 0 or nil }
+			end
+			params[names.bossInfo] =
+				Json.encode({ statuses = statuses, resistances = resistances or {}, playerDamages = { ["0"] = 5 } })
+		end
+
+		-- the percentages on the bars of the bosses, in the order they are drawn
+		local function barTexts()
+			local result = {}
+			for _, print in ipairs(printed) do
+				if print.text:find("^%d+%%$") then
+					result[#result + 1] = print.text
+				end
+			end
+			return result
+		end
+
+		it("draws the health of all bosses as one bar once there is one", function()
+			local widget = load()
+			publishBosses({})
+			rowsAfter(widget, { bossHealth = 0 })
+			assert.are.same({}, shapes)
+			publishBosses({ [11] = 50 })
+			rowsAfter(widget, { bossHealth = 50 })
+			assert.are.equal(2, #shapes)
+			assert.are.same({}, barTexts())
+			local back, fill = {}, {}
+			for number in shapes[1]:gmatch("%S+") do
+				back[#back + 1] = tonumber(number)
+			end
+			for number in shapes[2]:gmatch("%S+") do
+				fill[#fill + 1] = tonumber(number)
+			end
+			assert.are.near((back[3] - back[1]) / 2, fill[3] - fill[1], 1.5)
+			rowsAfter(widget, { bossAnger = 0 })
+			assert.are.same({}, shapes)
+		end)
+
+		it("gives each of several bosses a bar on whole pixels, the weakest first", function()
+			local options = { [panel.mode.modOptions.difficulty] = "easy", [panel.mode.modOptions.bossCount] = 12 }
+			for _, view in ipairs({ { 3840, 2160 }, { 1366, 768 } }) do
+				viewX, viewY = view[1], view[2]
+				hiddenHealth = {}
+				publishBosses(
+					{ [11] = 80, [12] = 0, [13] = 20.4, [14] = 100 },
+					{ ["7"] = { notify = 1, percent = 0.6 } }
+				)
+				local widget = load(nil, options)
+				local text = table.concat(rowsAfter(widget, { bossAnger = 100 }), "|")
+				assert.are.same({ "20%", "80%", "100%" }, barTexts())
+				-- the resistances make room for two rows of bars
+				local list = (panel.resistanceRow + 2) .. " " .. panel.resistances.list
+				assert.is_truthy(text:find(list, 1, true))
+				assert.are.equal(8, #shapes)
+				for _, shape in ipairs(shapes) do
+					for number in shape:gmatch(" (%S+)") do
+						local pixel = tonumber(number) * scale
+						assert.are.near(math.floor(pixel + 0.5), pixel, 0.06 * scale) -- shapes hold a tenth
+					end
+				end
+
+				hiddenHealth = { [11] = true, [13] = true, [14] = true }
+				rowsAfter(widget)
+				assert.are.same({}, barTexts())
+				assert.are.equal(2, #shapes)
+				hiddenHealth = {}
+
+				local many = {}
+				for unitID = 1, 12 do
+					many[unitID] = 5 * unitID
+				end
+				publishBosses(many)
+				rowsAfter(widget)
+				assert.are.same({ "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%" }, barTexts())
+			end
+		end)
+
+		it("reads the boss info only in a boss fight", function()
+			publishBosses({ [11] = 50 })
+			local widget = load()
+			readParams = {}
+			rowsAfter(widget, { bossAnger = 99 })
+			assert.is_nil(readParams[names.bossInfo])
+			rowsAfter(widget, { bossAnger = 100 })
+			assert.is_true(readParams[names.bossInfo])
+		end)
+
+		it("restores what the boss resists after a reload, without a toast", function()
+			publishBosses({ [11] = 50 }, {
+				["7"] = { damage = 5, notify = 1, percent = 0.6 },
+				["8"] = { damage = 1, notify = 0, percent = 0.1 },
+				["9"] = { damage = 9, notify = 1, percent = 0.9 },
+			})
+			local widget = load()
+			local row = panel.resistanceRow
+			widget[panel.mode.event](widget, { type = events.bossResistance, number = 7 })
+			for _ = 1, 2 do
+				local text = table.concat(rowsAfter(widget), "|")
+				local list = ("%d %s count=1|%d Spider|%d Tank"):format(row, panel.resistances.list, row + 1, row + 2)
+				assert.is_truthy(text:find(list, 1, true))
+				assert.is_nil(text:find(panel.resistances.toast, 1, true))
+				publishBosses({ [11] = 40 }, { ["7"] = { damage = 5, notify = 1, percent = 0.7 } })
+			end
 		end)
 
 		it("rebuilds a resistance toast in the new language", function()

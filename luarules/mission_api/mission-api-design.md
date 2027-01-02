@@ -40,8 +40,9 @@ The Mission API does not implement responsibilities that belong to other systems
 A trigger activates when its condition becomes true and then runs its actions. Each condition type
 is an event or a metric.
 
-- An event is an occurrence. It can be a simple event (with count=1) or tallied. A trigger counts
-  tallied occurrences even while it cannot activate, and activates if possible once it is enabled.
+- An event condition counts occurrences. It can be a simple event (with count=1) or tallied. A
+  trigger counts tallied occurrences even while it cannot activate, and activates if possible once
+  it is enabled.
 - A metric is a quantity that can increase or decrease. The trigger activates when the quantity
   enters the range that the author set.
 
@@ -102,8 +103,8 @@ action changes that state until every condition has received the callin.
   activated triggers run their actions afterward.
 - Actions can produce further callins and activations. The runtime runs these in later rounds of
   the same batch and bounds the number of rounds, so a cycle of triggers ends.
-- A condition on a quantity uses only the quantity's value at the end of the batch, because the
-  intermediate values depend on callin order.
+- A condition on a quantity uses the quantity's value at the start of a round, never a value
+  between two actions, because the intermediate values depend on callin order.
 - A condition responds to the callins that report the change it tests. When no callin reports that
   change, the condition polls at a low rate instead of every frame, because every poll runs the full
   test whether or not the game changed.
@@ -122,7 +123,7 @@ Conditions and actions receive the value, never the reference.
   references before it processes parameters.
 - When an action writes a variable, the runtime recomputes every value that depends on the
   variable, from the authored value rather than from the previous result. The runtime notifies
-  conditions of a write once per variable per batch. FIXME: The notify is per-round in a batch.
+  conditions of every write, and evaluates each condition on a variable once per round.
 - Conditions read variables, and actions write them. Variables need no other mechanism.
 - Thresholds and objective fields are the exception: they read their variables once, when the
   mission starts.

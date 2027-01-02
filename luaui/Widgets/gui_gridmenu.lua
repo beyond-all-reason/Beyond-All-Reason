@@ -434,6 +434,7 @@ local function resetHovered()
 
 	for _, rect in pairs(cellRects) do
 		rect.opts.hovered = false
+		rect.opts.clicked = nil
 	end
 
 	WG.buildmenu.hoverID = nil
@@ -448,16 +449,7 @@ end
 local function setHoveredRect(rect, clicked)
 	clicked = clicked or nil
 
-	if rect.opts.clicked ~= clicked then
-		for _, cellRect in pairs(cellRects) do
-			cellRect.opts.clicked = nil
-		end
-
-		rect.opts.clicked = clicked
-		redraw = true
-	end
-
-	if rect.opts.hovered and hoveredRect then
+	if rect.opts.hovered and hoveredRect and rect.opts.clicked == clicked then
 		return
 	end
 
@@ -465,6 +457,7 @@ local function setHoveredRect(rect, clicked)
 
 	hoveredRect = true
 	rect.opts.hovered = true
+	rect.opts.clicked = clicked
 end
 
 local function setHoveredRectTooltip(rect, text, title, clicked)
@@ -3302,11 +3295,11 @@ function widget:SelectionChanged(newSel)
 	currentPage = 1
 
 	if #newSel == 0 then
+		resetHovered()
+
 		-- If no selection, we still have to draw empty cells
 		if alwaysShow then
 			refreshCommands()
-		else
-			WG.buildmenu.hoverID = nil
 		end
 
 		return
@@ -3328,11 +3321,11 @@ function widget:SelectionChanged(newSel)
 
 	-- if no builders are selected, there's nothing to do
 	if selectedBuildersCount == 0 then
+		resetHovered()
+
 		-- If no selection, we still have to draw empty cells
 		if alwaysShow then
 			refreshCommands()
-		else
-			WG.buildmenu.hoverID = nil
 		end
 
 		return

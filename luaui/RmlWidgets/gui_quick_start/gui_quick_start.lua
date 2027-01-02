@@ -76,6 +76,7 @@ local UNOCCUPIED = quickStart.UNOCCUPIED
 local overlapLines = require("common/overlap_lines")
 local traversabilityGrid = require("common/traversability_grid")
 local windFunctions = require("common/wind_functions")
+local unitBlocking = require("common/unitBlocking")
 local calculateBudgetCost = quickStart.calculateBudgetCost
 local lastCommanderX = nil
 local lastCommanderZ = nil
@@ -465,11 +466,12 @@ local function calculateCheapestFactoryBudgetCost(startDefID, gameRules)
 		return 0
 	end
 
+	local myTeamID = spGetMyTeamID()
 	local cheapestFactoryBudgetCost = math.huge
 	for buildOptionIndex = 1, #commanderDef.buildOptions do
 		local unitDefID = commanderDef.buildOptions[buildOptionIndex]
 		local unitDef = UnitDefs[unitDefID]
-		if unitDef and unitDef.isFactory then
+		if unitDef and unitDef.isFactory and not unitBlocking.isUnitBlocked(myTeamID, unitDefID, startDefID) then
 			local factoryBudgetCost = calculateBudgetWithDiscount(
 				unitDefID,
 				gameRules.factoryDiscountAmount,
@@ -591,6 +593,7 @@ local function createPreloadedBuildQueue(startDefID, commanderX, commanderZ, pla
 	local budgetRemaining, factoryAlreadyPlaced =
 		getBuildQueueBudgetRemaining(buildQueue, gameRules, commanderX, commanderZ)
 	local factoryBudgetReserve = factoryAlreadyPlaced and 0 or calculateCheapestFactoryBudgetCost(startDefID, gameRules)
+	local myTeamID = spGetMyTeamID()
 	local buildIndex = 1
 	local attempts = 0
 
@@ -598,27 +601,28 @@ local function createPreloadedBuildQueue(startDefID, commanderX, commanderZ, pla
 		attempts = attempts + 1
 		local buildType = buildSequence[buildIndex]
 		local unitDefID = buildDefs[buildType]
-		local unitDef = unitDefID and UnitDefs[unitDefID]
-		local buildCost = unitDef
-				and calculateBudgetCost(unitDef.metalCost or 0, unitDef.energyCost or 0, unitDef.buildTime or 0)
-			or math.huge
+		if unitDefID and not unitBlocking.isUnitBlocked(myTeamID, unitDefID, startDefID) then
+			local unitDef = UnitDefs[unitDefID]
+			local buildCost =
+				calculateBudgetCost(unitDef.metalCost or 0, unitDef.energyCost or 0, unitDef.buildTime or 0)
 
-		if buildCost > budgetRemaining - factoryBudgetReserve then
-			break
-		end
+			if buildCost > budgetRemaining - factoryBudgetReserve then
+				break
+			end
 
-		local buildX, buildY, buildZ = getBuildSpace(context, buildQueue, buildType)
-		if buildX then
-			local generatedBuildData = {
-				unitDefID,
-				buildX,
-				buildY,
-				buildZ,
-				context.defaultFacing,
-				[QUICK_START_GENERATED_KEY] = true,
-			}
-			buildQueue[#buildQueue + 1] = generatedBuildData
-			budgetRemaining = budgetRemaining - buildCost
+			local buildX, buildY, buildZ = getBuildSpace(context, buildQueue, buildType)
+			if buildX then
+				local generatedBuildData = {
+					unitDefID,
+					buildX,
+					buildY,
+					buildZ,
+					context.defaultFacing,
+					[QUICK_START_GENERATED_KEY] = true,
+				}
+				buildQueue[#buildQueue + 1] = generatedBuildData
+				budgetRemaining = budgetRemaining - buildCost
+			end
 		end
 
 		buildIndex = buildIndex % #buildSequence + 1

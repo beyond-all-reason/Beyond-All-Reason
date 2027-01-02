@@ -1747,6 +1747,10 @@ end
 -------------------------------------------------------------------------------
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
+
 	pressedFac = hoveredFac
 	pressedBOpt = hoveredBOpt
 

@@ -26,6 +26,25 @@ describe("Replay buttons", function()
 			widget = widget,
 			widgetHandler = { RemoveWidget = noop },
 			WG = {
+				buildmenu = {
+					getIsShowing = function()
+						return state.buildmenu ~= nil
+					end,
+					getBottomPosition = function()
+						return state.buildmenu == "bottom"
+					end,
+					getAlwaysShow = function()
+						return state.alwaysShow == true
+					end,
+				},
+				ordermenu = {
+					getIsShowing = function()
+						return state.ordermenuTop ~= nil
+					end,
+					getPosition = function()
+						return 0, state.ordermenuTop, 0.2, 0.14
+					end,
+				},
 				fonts = { getFont = nilOr(font) },
 				FlowUI = {
 					elementPadding = 4,
@@ -56,7 +75,9 @@ describe("Replay buttons", function()
 				GetMouseState = function()
 					return 10, 150, true
 				end,
-				GetSelectedUnits = nilOr({}),
+				GetSelectedUnitsCount = function()
+					return state.selected or 0
+				end,
 				IsGUIHidden = function()
 					return state.hidden
 				end,
@@ -102,6 +123,25 @@ describe("Replay buttons", function()
 		assert.are.equal("  skip", pauseLabel())
 		assert.is_true(widget:MousePress(10, 150, 1))
 		assert.are.same({ "skip 1" }, commands)
+	end)
+
+	it("makes room only for a menu standing on the same spot", function()
+		load()
+		for _, case in ipairs({
+			{ shown = true },
+			{ buildmenu = "bottom", shown = true },
+			{ buildmenu = "side", shown = false },
+			{ buildmenu = "side", alwaysShow = true, shown = true },
+			{ buildmenu = "side", alwaysShow = true, selected = 1, shown = false },
+			{ ordermenuTop = 0.14, shown = true },
+			{ ordermenuTop = 0.29, shown = false },
+			{ ordermenuTop = 0.7, shown = true },
+		}) do
+			state.buildmenu, state.ordermenuTop = case.buildmenu, case.ordermenuTop
+			state.alwaysShow, state.selected = case.alwaysShow, case.selected
+			widget:Update(0.1)
+			assert.are.equal(case.shown, widget:MousePress(10, 150, 1) == true)
+		end
 	end)
 
 	it("takes no clicks while the interface is hidden", function()

@@ -168,8 +168,8 @@ describe("pve raptor mode", function()
 				local tolerance = (range[2] - range[1]) * 0.05
 				table.sort(values[i])
 				local lowest, highest = values[i][1], values[i][500]
-				assert.is_true(lowest > range[1] - 0.001 and lowest < range[1] + tolerance, i)
-				assert.is_true(highest < range[2] + 0.001 and highest > range[2] - tolerance, i)
+				assert.is_true(lowest >= range[1] - 0.001 and lowest < range[1] + tolerance, i)
+				assert.is_true(highest <= range[2] + 0.001 and highest > range[2] - tolerance, i)
 			end
 		end)
 

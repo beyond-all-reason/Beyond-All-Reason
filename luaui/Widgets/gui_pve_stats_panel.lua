@@ -129,6 +129,8 @@ local mathMin = math.min
 -- Localized Spring API for performance
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetGameRulesParam = Spring.GetGameRulesParam
+local spGetUnitHealth = Spring.GetUnitHealth
+local spIsGUIHidden = Spring.IsGUIHidden
 
 local params = mode.rulesParams
 local eventTypes = mode.eventTypes
@@ -161,8 +163,11 @@ local panelMarginY = panel.marginY
 local panelSpacingY = 5
 local waveSpacingY = 7
 local marqueeGap = 10 -- between the messages and a panel they have to pass
+local maxBossBars = 8 -- the weakest bosses
+local bossBarColumns = 2
+local bossBarGap = 5
+local bossBarHeight = 17
 local moving
-local capture
 local waveSpeed = 0.1
 local waveCount = 0
 local waveTime
@@ -172,6 +177,9 @@ local enabled
 local resistancesTable = {}
 local currentlyResistantTo = {}
 local currentlyResistantToList = {} -- unitDefIDs, in the order they were announced
+local bossInfo -- the JSON that livingBosses was read from
+local livingBosses = {} -- { unitID, health from 0 to 1 }, the weakest first
+local areResistancesRestored = false
 
 local guiPanel --// a displayList
 local updatePanel
@@ -258,6 +266,59 @@ local function drawHungerBar(hunger, meal, row)
 	gl.Color(1, 1, 1, 1)
 end
 
+-- The bosses with a bar of their own: with several, those whose health the engine lets this player see.
+local function getBossBars()
+	local bars = {}
+	if nBosses > 1 then
+		for _, boss in ipairs(livingBosses) do
+			if #bars < maxBossBars and spGetUnitHealth(boss.unitID) then
+				bars[#bars + 1] = boss
+			end
+		end
+	end
+	return bars
+end
+
+-- to a whole pixel, as the panel stands on one
+local function snap(length)
+	return mathFloor(length * widgetScale + 0.5) / widgetScale
+end
+
+local function drawHealthBar(health, left, right, row)
+	local bottom = PanelRow(row) - 4
+	local top, pixel = snap(bottom + bossBarHeight), 1 / widgetScale
+	left, right, bottom = snap(left), snap(right), snap(bottom)
+	gl.Color(0, 0, 0, 0.6)
+	gl.Rect(left, bottom, right, top)
+	gl.Color(0.7 * mathMin(1, 2 - 2 * health), 0.7 * mathMin(1, 2 * health), 0, 0.8)
+	gl.Rect(left + pixel, bottom + pixel, snap(left + pixel + (right - left - 2 * pixel) * health), top - pixel)
+end
+
+-- left edge, right edge and row of the bar of a boss, below the panel
+local function getBossBarPlace(i)
+	local column = (i - 1) % bossBarColumns
+	local width = (panel.right - panelMarginX + bossBarGap) / bossBarColumns
+	local left = panelMarginX + column * width
+	return left, left + width - bossBarGap, panel.resistanceRow + mathFloor((i - 1) / bossBarColumns)
+end
+
+local function drawBossHealth(bossBars)
+	gl.Texture(false)
+	drawHealthBar(mathMin(1, gameInfo.bossHealth / 100), panelMarginX - 3, panel.right, 1)
+	for i, boss in ipairs(bossBars) do
+		drawHealthBar(boss.health, getBossBarPlace(i))
+	end
+	gl.Color(1, 1, 1, 1)
+end
+
+local function printBossBars(bossBars)
+	for i, boss in ipairs(bossBars) do
+		local left, right, row = getBossBarPlace(i)
+		local percentage = mathFloor(boss.health * 100 + 0.5) .. "%"
+		font:Print(textColor .. percentage, (left + right) / 2, PanelRow(row), panelFontSize, "c")
+	end
+end
+
 local function printHunger(hunger, meal, row)
 	if meal < 0 and hunger >= 100 then
 		huntingFont:SetOutlineColor(hungerBar.huntingOutline)
@@ -267,14 +328,18 @@ local function printHunger(hunger, meal, row)
 	end
 end
 
+-- The engine prints every digit of a 32-bit float, with %g too: 1.111 as 1.11100006
+local function formatGain(gain)
+	return (("%.3f"):format(gain):gsub("%.?0+$", ""))
+end
+
 local function printBossProgress()
 	local gain = 0
 	if spGetGameRulesParam(params.bossAngerGainBase) then
 		local base = math.round(spGetGameRulesParam(params.bossAngerGainBase), 3)
 		local aggression = math.round(spGetGameRulesParam(params.bossAngerGainAggression), 3)
-		-- %g: the rounded number is a 32-bit float, 1.111 would be printed as 1.11100006
-		printRow(3, BAR.I18N(text.angerBase, { value = ("%g"):format(base) }), 5)
-		printRow(4, BAR.I18N(text.angerAggression, { value = ("%g"):format(aggression) }), 5)
+		printRow(3, BAR.I18N(text.angerBase, { value = formatGain(base) }), 5)
+		printRow(4, BAR.I18N(text.angerAggression, { value = formatGain(aggression) }), 5)
 		gain = base + aggression + math.round(spGetGameRulesParam(params.bossAngerGainEco), 3)
 	end
 	printRow(
@@ -323,13 +388,13 @@ local function printBossFight()
 	end
 end
 
-local function printResistances()
+local function printResistances(row)
 	if #currentlyResistantToList == 0 then
 		return
 	end
-	printRow(panel.resistanceRow, BAR.I18N(text.resistantToList, { count = nBosses }))
+	printRow(row, BAR.I18N(text.resistantToList, { count = nBosses }))
 	for i, unitDefID in ipairs(currentlyResistantToList) do
-		printRow(panel.resistanceRow + i, UnitDefs[unitDefID].translatedHumanName, 20)
+		printRow(row + i, UnitDefs[unitDefID].translatedHumanName, 20)
 	end
 end
 
@@ -346,6 +411,12 @@ local function CreatePanelDisplayList()
 	gl.Translate(x1, y1, 0)
 	gl.Scale(widgetScale, widgetScale, 1)
 	gl.CallList(displayList)
+
+	local bossBars
+	if gameInfo.bossAnger >= 100 and #livingBosses > 0 then
+		bossBars = getBossBars()
+		drawBossHealth(bossBars)
+	end
 
 	local hunger, meal, hungerRow = -1, -1, nil
 	if hungerBar and gameInfo.bossAnger >= 100 then
@@ -371,7 +442,12 @@ local function CreatePanelDisplayList()
 		if hunger >= 0 then
 			printHunger(hunger, meal, hungerRow)
 		end
-		printResistances()
+		local resistanceRow = panel.resistanceRow
+		if bossBars then
+			printBossBars(bossBars)
+			resistanceRow = resistanceRow + mathCeil(#bossBars / bossBarColumns)
+		end
+		printResistances(resistanceRow)
 	end
 
 	local burrowCount = getBurrowCount()
@@ -505,6 +581,53 @@ local function Draw()
 	end
 end
 
+-- One table of the published JSON. Decoding all of it takes ten times as long: it holds every unit that hit a boss.
+local function decodeBossInfo(name)
+	local json = bossInfo:match('"' .. name .. '":(%b{})') -- an empty one is written as []
+	return json and Json.decode(json) or {}
+end
+
+local function restoreResistances()
+	areResistancesRestored = true
+	local resisted = {}
+	for key, resistance in pairs(decodeBossInfo("resistances")) do
+		local unitDefID = tonumber(key)
+		if resistance.notify == 1 and not currentlyResistantTo[unitDefID] then
+			currentlyResistantTo[unitDefID] = true
+			resisted[#resisted + 1] = { unitDefID = unitDefID, percent = resistance.percent }
+		end
+	end
+	table.sort(resisted, function(a, b)
+		return a.percent > b.percent
+	end)
+	for _, resistance in ipairs(resisted) do
+		currentlyResistantToList[#currentlyResistantToList + 1] = resistance.unitDefID
+	end
+end
+
+local function updateBossInfo()
+	local published = spGetGameRulesParam(params.bossInfo)
+	if not published or published == bossInfo then
+		return
+	end
+	bossInfo = published
+	livingBosses = {}
+	for unitID, status in pairs(decodeBossInfo("statuses")) do
+		if status.health and not status.isDead then
+			livingBosses[#livingBosses + 1] = {
+				unitID = tonumber(unitID),
+				health = mathMin(1, status.health / status.maxHealth),
+			}
+		end
+	end
+	table.sort(livingBosses, function(a, b)
+		return a.health < b.health
+	end)
+	if not areResistancesRestored then -- after that the events tell
+		restoreResistances()
+	end
+end
+
 local function UpdateRules()
 	gameInfo = gameInfo or {}
 	for _, name in ipairs(gameInfoNames) do
@@ -513,6 +636,9 @@ local function UpdateRules()
 	end
 	if gameInfo.bossesTotal > 0 then
 		nBosses = gameInfo.bossesTotal
+	end
+	if gameInfo.bossAnger >= 100 then
+		updateBossInfo()
 	end
 
 	updatePanel = true
@@ -586,20 +712,20 @@ function widget:MouseMove(x, y, dx, dy, button)
 end
 
 function widget:MousePress(x, y, button)
-	if enabled and x > x1 and x < x1 + (w * widgetScale) and y > y1 and y < y1 + (h * widgetScale) then
-		capture = true
-		moving = true
+	if button ~= 1 or not enabled or spIsGUIHidden() then
+		return false
 	end
-	return capture
+	if x > x1 and x < x1 + (w * widgetScale) and y > y1 and y < y1 + (h * widgetScale) then
+		moving = true
+		return true
+	end
+	return false
 end
 
 function widget:MouseRelease(x, y, button)
-	if not enabled then
-		return
+	if button == 1 then
+		moving = nil
 	end
-	capture = nil
-	moving = nil
-	return capture
 end
 
 function widget:ViewResize()

@@ -7,17 +7,19 @@ function gadget:GetInfo()
 		author = "bruno-dasilva",
 		date = "2026-04",
 		license = "GNU GPL, v2 or later",
-		layer = -5, -- claims its frequent messages before the layer 0 gadgets test them
+		layer = 0,
 		enabled = true,
 	}
 end
 
+local MESSAGE_TYPE = "#ft"
+
 if gadgetHandler:IsSyncedCode() then
 	-- Only demo parsers read these messages
-	function gadget:RecvLuaMsg(msg)
-		if msg:sub(1, 3) == "#ft" then
-			return true
-		end
+	local function ignoreFrameTimes() end
+
+	function gadget:Initialize()
+		gadgetHandler:RegisterLuaMsg(MESSAGE_TYPE, ignoreFrameTimes)
 	end
 	return
 end
@@ -66,7 +68,8 @@ function gadget:Update()
 	if updateTimer > sendPacketEverySeconds then
 		local avgSim = simN > 0 and (simSum / simN) or 0
 		local avgDraw = drawN > 0 and (drawSum / drawN) or 0
-		SendLuaRulesMsg(string.format("#ft%d/%d/%.1f/%.1f/%.1f/%.1f", simN, drawN, avgSim, simPeak, avgDraw, drawPeak))
+		local payload = string.format("%d/%d/%.1f/%.1f/%.1f/%.1f", simN, drawN, avgSim, simPeak, avgDraw, drawPeak)
+		SendLuaRulesMsg(MESSAGE_TYPE .. ":" .. payload)
 		updateTimer = 0
 		simN, simSum, simPeak = 0, 0, 0
 		drawN, drawSum, drawPeak = 0, 0, 0

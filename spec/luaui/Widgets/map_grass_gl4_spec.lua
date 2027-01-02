@@ -11,6 +11,8 @@ describe("Map grass", function()
 	local env
 	---@type table<string, boolean>
 	local callins
+	---@type table<string, function>
+	local actions
 	---@type table<integer, number>
 	local gpuSizes
 	---@type table[]
@@ -48,7 +50,7 @@ describe("Map grass", function()
 	local function start()
 		local noop = function() end
 		grass = {}
-		callins, gpuSizes, draws = {}, {}, {}
+		callins, actions, gpuSizes, draws = {}, {}, {}, {}
 		clock = 0
 		unitScans, heightQueries, instanceUploads, instanceDefines = 0, 0, 0, 0
 		env = SpecEnv.new({
@@ -77,7 +79,9 @@ describe("Map grass", function()
 			},
 			tracy = { LuaTracyPlot = noop },
 			widgetHandler = {
-				AddAction = noop,
+				AddAction = function(_, name, action)
+					actions[name] = action
+				end,
 				RemoveCallIn = function(_, name)
 					callins[name] = false
 				end,
@@ -283,6 +287,55 @@ describe("Map grass", function()
 		checkAllGrassDrawn()
 		api.clearGrass()
 		assert.equal(0, #draw())
+	end)
+
+	it("saves and loads under the map's name when the command gives none", function()
+		start()
+		local saved, loaded = {}, {}
+		env.BAR = {
+			Utilities = {
+				NewTGA = function(width, height)
+					local texture = { width = width, height = height, channels = 1 }
+					for y = 1, height do
+						texture[y] = {}
+					end
+					return texture
+				end,
+				SaveTGA = function(texture, filename)
+					saved[#saved + 1] = filename
+					saved.texture = texture
+				end,
+				LoadTGA = function(filename)
+					loaded[#loaded + 1] = filename
+					return saved.texture
+				end,
+			},
+		}
+		actions.savegrass(nil, nil, {})
+		actions.savegrass(nil, nil, { "mine.tga" })
+		assert.same({ "spec_grassDist.tga", "mine.tga" }, { saved[1], saved[2] })
+		env.WG.grassgl4.clearGrass()
+		assert.equal(0, #draw())
+		actions.loadgrass(nil, nil, {})
+		assert.same({ "spec_grassDist.tga" }, loaded)
+		checkAllGrassDrawn()
+		assert(#draw() > 0)
+	end)
+
+	it("tells the open map project about edits, and only about real ones", function()
+		start()
+		local marks = 0
+		env.WG.MapProject = {
+			markDirty = function()
+				marks = marks + 1
+			end,
+		}
+		local api = env.WG.grassgl4
+		api.setDensityAt(100, 100, 0, true)
+		assert.equal(1, marks)
+		api.setDensityAt(100, 100, 0, true)
+		api.removeGrass(300, 300, 64) -- a building or an explosion, not the mapper
+		assert.equal(1, marks)
 	end)
 
 	describe("below rising lava", function()

@@ -75,6 +75,7 @@ local topic = { -- Message topic
 
 local signal = { -- Trigger signal
 	PREFIX = "ai_", -- signal message prefix
+	MESSAGE_TYPE = "ChaiSignal",
 	BASE_PLAN_FINISHED = 101,
 	SQUAD_FINISHED = 201,
 	SQUAD_DISBANDED = 202,

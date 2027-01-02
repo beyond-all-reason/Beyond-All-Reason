@@ -227,7 +227,9 @@
 				"zoom": "Zoom",
 				"moveCamera": "Move the game camera there",
 				"moveCameraZoomedOut": "The same, while fully zoomed out",
+				"dragCameraZoomedOut": "Drag the game camera, while fully zoomed out",
 				"pan": "Pan the view",
+				"panZoomedIn": "Pan the view, while zoomed in",
 				"zoomNote": "Settings: 'require ALT to zoom' sets the zoom key.",
 				"leftClickNote": "Zoom in to select units and give orders,\nor switch off 'left click moves camera' in Settings.",
 				"keys": {
@@ -235,6 +237,7 @@
 					"altScroll": "Alt + Scroll",
 					"middleClick": "Middle-click",
 					"leftClick": "Left-click",
+					"middleDragOnly": "Middle-drag",
 					"middleDrag": "Middle-drag\nAlt + Left-drag"
 				}
 			},
@@ -1348,8 +1351,8 @@
 				"other" : "Bosses Stagger: %{value}%%"
 			},
 			"gracePeriod": "Grace Period: %{time}",
-			"burrowCount": "Burrows: %{count}",
-			"burrowKillCount": "Burrows Killed: %{count}",
+			"burrowCount": "Active Beacons: %{count}",
+			"burrowKillCount": "Beacons Destroyed: %{count}",
 			"mode": "Mode: %{mode}",
 			"score": "Your Score: %{score}",
 			"difficulty": {
@@ -1458,6 +1461,12 @@
 			"unitAdded": "Added %{unit} to autogroup #%{groupNumber}.",
 			"unitRemoved": "Removed %{unit} from autogroups.",
 			"presetSelected": "Selected autogroup preset #%{presetNum}."
+		},
+		"statePrefs": {
+			"saved": "Saved for new units: %{unit}, %{state}: %{value}",
+			"removed": "No longer saved: %{unit}, %{state}",
+			"cleared": "Removed all saved states: %{unit}",
+			"stockpile": "Stockpile"
 		},
 		"autoquit": {
 			"countdown": "Automatically exiting in %{delay} seconds. Any mouse or keyboard input postpones it for %{postponedDelay} seconds.",

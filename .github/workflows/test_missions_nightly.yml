@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  ENGINE_TAG: '2026.11.11'
+  ENGINE_TAG: '2026.11.13'
   MAPS: Quicksilver Remake 1.24
   SHARD_COUNT: 3
 

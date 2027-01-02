@@ -240,19 +240,24 @@ local function initPredicateCountFunction(name, predicate)
 	-- create a function to count predicate successes
 	local counts = callinState.counts
 
-	local countFunc = function(_, ...)
-		local res = predicate(...)
-		if res then
+	local count = function(...)
+		if predicate(...) then
 			counts[name] = counts[name] + 1
 		end
 	end
 
 	-- load recorded data
 	for _, args in pairs(callinState.buffer[name]) do
-		countFunc(nil, unpack(args))
+		count(unpack(args))
 	end
 	callinState.buffer[name] = {}
-	return countFunc
+	return function(_, ...)
+		-- an error in a callin removes its widget, which here is the test runner
+		local ok, err = pcall(count, ...)
+		if not ok then
+			Spring.Log("Test Runner", LOG.ERROR, "[" .. name .. "] predicate: " .. tostring(err))
+		end
+	end
 end
 
 local function initCallinCounters(name)
