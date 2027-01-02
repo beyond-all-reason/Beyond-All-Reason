@@ -264,8 +264,7 @@ describe("Command insert", function()
 			selection = { 1, 2 }
 			local area = { 500, 0, 0, 300 }
 			assert.is_true(walls:CommandNotify(CMD.ATTACK, area, {}))
-			assert.same({ CMD.STOP, {}, {} }, sent[1][3][1])
-			assert.equal(3, #sent[1][3])
+			assert.same({ { CMD.ATTACK, { 60 }, 0 }, { CMD.ATTACK, { 61 }, CMD.OPT_SHIFT } }, sent[1][3])
 			sent = {}
 			hold("prepend_between")
 			assert.is_true(walls:CommandNotify(CMD.ATTACK, area, SPACE))
