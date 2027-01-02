@@ -115,6 +115,7 @@ return {
 			paralyzemultiplier = 0.025,
 			subfolder = "",
 			tombstone = "corstone",
+			shield_absorbs_damage = true,
 			shield_color_mult = 0.8,
 			shield_power = 43700,
 			shield_radius = 100,
