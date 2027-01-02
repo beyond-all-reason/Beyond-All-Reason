@@ -266,7 +266,8 @@ local function removeUnit(unitID, unitDefID, unitTeam)
 		if factoryID and builtUnits[factoryID] and builtUnits[factoryID][unitDefID] then
 			builtUnits[factoryID][unitDefID][unitID] = nil
 			unitToFactoryID[unitID] = nil
-		elseif builtUnits[unitID] then
+		end
+		if factoryDefIDs[unitDefID] then -- the factory itself is gone, even if it never finished a unit
 			builtUnits[unitID] = nil
 			quotas[unitID] = nil
 			quotaOrderTags[unitID] = nil
@@ -282,7 +283,9 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	removeUnit(unitID, unitDefID, unitTeam)
 end
 
-function widget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+-- UnitTaken, not UnitGiven: UnitGiven fires after the unit has changed allyteam, so it never
+-- reaches us when a unit is captured by an enemy (or scavengers/raptors); UnitTaken fires before.
+function widget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
 	if myTeam == oldTeam and myTeam ~= newTeam then
 		removeUnit(unitID, unitDefID, myTeam)
 	end
