@@ -183,9 +183,16 @@ else
 	local SendMessageToTeam = Spring.SendMessageToTeam
 	local GetTeamInfo = Spring.GetTeamInfo
 	local GetPlayerInfo = Spring.GetPlayerInfo
+	local GetSpectatingState = Spring.GetSpectatingState
+	local IsGameOver = Spring.IsGameOver
+
+	local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode ~= "disabled"
 
 	-- Dynamic alliances are not supported for AI teams
 	local function getTeamLeaderName(teamID)
+		if anonymousMode and not GetSpectatingState() and not IsGameOver() then
+			return "?????"
+		end
 		local leaderPlayerID = select(2, GetTeamInfo(teamID, false))
 		return GetPlayerInfo(leaderPlayerID, false)
 	end

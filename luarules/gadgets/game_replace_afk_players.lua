@@ -247,6 +247,7 @@ else
 	local spec, _ = Spring.GetSpectatingState()
 	local isReplay = Spring.IsReplay()
 	local ColorString = BAR.Utilities.Color.ToString
+	local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode ~= "disabled"
 
 	local revealed = false
 
@@ -256,8 +257,11 @@ else
 	end
 
 	local function MarkStartPoint(_, x, y, z, name, teamID)
-		local _, _, spec = Spring.GetPlayerInfo(myPlayerID, false)
+		local myName, _, spec = Spring.GetPlayerInfo(myPlayerID, false)
 		if not spec then
+			if anonymousMode and name ~= myName then
+				name = "?????"
+			end
 			Spring.MarkerAddPoint(x, y, z, colourNames(teamID) .. name, true)
 			revealed = true
 		end

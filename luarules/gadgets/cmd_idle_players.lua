@@ -476,6 +476,8 @@ else -- UNSYNCED
 	local mx, my = GetMouseState()
 	local authToken = SYNCED.authTokenIdle
 	local warningGiven = false
+
+	local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode ~= "disabled"
 	local myTeamID = Spring.GetLocalTeamID()
 	local myAllyTeamID = Spring.GetLocalAllyTeamID()
 	local gaiaTeamID = Spring.GetGaiaTeamID()
@@ -530,15 +532,32 @@ else -- UNSYNCED
 		end
 	end
 
+	local function getDisplayName(playerName)
+		if
+			anonymousMode
+			and playerName ~= Spring.GetPlayerInfo(Spring.GetLocalPlayerID(), false)
+			and not Spring.GetSpectatingState()
+			and not Spring.IsGameOver()
+		then
+			return "?????"
+		else
+			return playerName
+		end
+	end
+
 	local function playerLagging(_, playerName)
 		if Script.LuaUI("GadgetMessageProxy") then
-			Spring.Echo(Script.LuaUI.GadgetMessageProxy("ui.idlePlayers.lagging", { name = playerName }))
+			Spring.Echo(
+				Script.LuaUI.GadgetMessageProxy("ui.idlePlayers.lagging", { name = getDisplayName(playerName) })
+			)
 		end
 	end
 
 	local function playerResumed(_, playerName)
 		if Script.LuaUI("GadgetMessageProxy") then
-			Spring.Echo(Script.LuaUI.GadgetMessageProxy("ui.idlePlayers.resumed", { name = playerName }))
+			Spring.Echo(
+				Script.LuaUI.GadgetMessageProxy("ui.idlePlayers.resumed", { name = getDisplayName(playerName) })
+			)
 		end
 	end
 
@@ -583,14 +602,15 @@ else -- UNSYNCED
 
 	local function playerAFK(_, allyTeamID, playerName)
 		if Script.LuaUI("GadgetMessageProxy") then
-			local message = Script.LuaUI.GadgetMessageProxy("ui.idlePlayers.afk", { name = playerName })
+			local message = Script.LuaUI.GadgetMessageProxy("ui.idlePlayers.afk", { name = getDisplayName(playerName) })
 			Spring.SendMessageToAllyTeam(allyTeamID, message)
 		end
 	end
 
 	local function playerReturned(_, allyTeamID, playerName)
 		if Script.LuaUI("GadgetMessageProxy") then
-			local message = Script.LuaUI.GadgetMessageProxy("ui.idlePlayers.returned", { name = playerName })
+			local message =
+				Script.LuaUI.GadgetMessageProxy("ui.idlePlayers.returned", { name = getDisplayName(playerName) })
 			Spring.SendMessageToAllyTeam(allyTeamID, message)
 		end
 	end
