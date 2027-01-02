@@ -119,4 +119,35 @@ describe("weapons", function()
 			assert.near(1000 * 30 / 55, long, EPS)
 		end)
 	end)
+
+	describe("GetBurstTime", function()
+		local function assertBurstTime(seconds, overrides)
+			assert.near(seconds, Weapons.GetBurstTime(weaponDef(overrides)), EPS)
+		end
+
+		it("includes the delay after the last shot", function()
+			assertBurstTime(0.4, { salvoSize = 4 })
+			assertBurstTime(0.1, {})
+		end)
+
+		it("ignores the reload and stockpile times", function()
+			assertBurstTime(0.4, { salvoSize = 4, reload = 2, stockpile = true, stockpileTime = 2250 })
+		end)
+
+		it("uses the beam time of a continuous beam", function()
+			assertBurstTime(0.5, { type = "BeamLaser", beamtime = 0.5 })
+		end)
+
+		it("counts a beamburst as a salvo", function()
+			assertBurstTime(0.4, { type = "BeamLaser", beamburst = true, salvoSize = 4 })
+		end)
+
+		it("uses the sweepfire reload time", function()
+			assertBurstTime(3, {
+				type = "BeamLaser",
+				beamtime = 0.1,
+				customParams = { sweepfire_firetime = "1", sweepfire_reloadtime = "3" },
+			})
+		end)
+	end)
 end)

@@ -3,13 +3,14 @@
 
 piece  flare1, flare2, base, gun, turret, exhaust;
 
-static-var  gun_1, restore_delay, fired, aiming;
+static-var  gun_1, reload_time_max, reload_time_1, reload_time_2, fired, aiming;
 
 // Signal definitions
 #define SIGNAL_MOVE 1
 #define SIGNAL_AIM1 256
 #define SIGNAL_AIM2 512
 
+#define REAIM_TIME 500 // the engine reaim time
 
 #define BASEPIECE base
 #define HITSPEED <75.0>
@@ -36,22 +37,50 @@ Create()
 	call-script TB_Init();
 }
 
-ResetFire()
+SetMaxReloadTime(reloadMS)
+{
+	reload_time_max = reloadMS;
+	if (!reload_time_1)
+	{
+		reload_time_1 = reloadMS;
+	}
+	if (!reload_time_2)
+	{
+		reload_time_2 = reloadMS;
+	}
+}
+
+SetReloadTime1(reloadMS)
+{
+	reload_time_1 = reloadMS;
+}
+
+SetReloadTime2(reloadMS)
+{
+	reload_time_2 = reloadMS;
+}
+
+ScriptReload(weapon)
 {
 	signal SIGNAL_SHOOT1;
 	set-signal-mask SIGNAL_SHOOT1;
-	fired = 1;
-	sleep 2000;
+	if (weapon == 1)
+	{
+		sleep reload_time_1;
+	}
+	else if (weapon == 2)
+	{
+		sleep reload_time_2;
+	}
 	fired = 0;
 }
-
 
 ResetAiming()
 {
 	signal SIGNAL_IDLE;
 	set-signal-mask SIGNAL_IDLE;
 	aiming = 1;
-	sleep 500;
+	sleep REAIM_TIME;
 	aiming = 0;
 }
 
@@ -76,11 +105,6 @@ Deactivate()
 {
 }
 
-SetMaxReloadTime(reloadMS)
-{
-	restore_delay = reloadMS * 2;
-}
-
 static-var  Stunned;
 ExecuteRestoreAfterDelay()
 {
@@ -101,7 +125,7 @@ SetStunned(State)
 }
 RestoreAfterDelay()
 {
-	sleep restore_delay;
+	sleep reload_time_max * 2;
 	start-script ExecuteRestoreAfterDelay();
 }
 
@@ -115,16 +139,18 @@ AimWeapon1(heading, pitch)
 	wait-for-turn turret around y-axis;
 	wait-for-turn gun around x-axis;
 	start-script RestoreAfterDelay();
-	if(fired == 1)
-	{
-		return (0);
-	}
 	return (1);
+}
+
+BlockShot1(targetID, block, userTarget)
+{
+	block = (fired == 2);
 }
 
 FireWeapon1()
 {
-	start-script ResetFire();
+	fired = 1;
+	start-script ScriptReload(1);
 	emit-sfx 1024 + 0 from exhaust;
 	gun_1 = !gun_1;
 }
@@ -153,16 +179,18 @@ AimWeapon2(heading, pitch)
 	wait-for-turn gun around x-axis;
 	start-script RestoreAfterDelay();
 	sleep 33;
-	if(fired == 1)
-	{
-		return (0);
-	}
 	return (1);
+}
+
+BlockShot2(targetID, block, userTarget)
+{
+	block = (fired == 1);
 }
 
 FireWeapon2()
 {
-	start-script ResetFire();
+	fired = 2;
+	start-script ScriptReload(2);
 	emit-sfx 1024 + 0 from exhaust;
 }
 

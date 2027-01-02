@@ -27,6 +27,7 @@ local definitions = attributeDefinitions.AttributeDefinitions
 ---`definitions[attribute]` may be nil. This is an unguarded error from consumer code.
 ---@cast definitions table<string, UnitAttributeDefinition|WeaponAttributeDefinition>
 
+local math_floor = math.floor
 local math_max = math.max
 local math_round = math.round
 local sameArray = table.sameArray
@@ -65,6 +66,7 @@ local spCallLuaScript = unitScript.CallAsUnitNoReturn
 
 local gameSpeed = Game.gameSpeed ---@as integer
 local armorTypeMin, armorTypeMax = 0, #Game.armorTypes
+local engineScalesHealth = not Spring.GetModOptions().veterancy_upgrades -- see modrules
 
 ---@class AttributeFactor
 ---@field kind AttributeFactorKind
@@ -229,7 +231,7 @@ local baseFieldByAttribute = {
 	seismicSignature = "seismicSignature",
 }
 
-local reloadScaleByDef = table.map(UnitDefs, function(unitDef, unitDefID)
+local weaponScaleByDef = table.map(UnitDefs, function(unitDef, unitDefID)
 	---@cast unitDef table
 	return unitDef.weapons[1] ~= nil and 1.0 or false, unitDefID
 end) ---@as table<UnitDefID, 1|false>
@@ -248,7 +250,10 @@ end) ---@as table<UnitDefID, number|false>
 ---Computed at load for unit attributes that have no unitDef property.
 ---@type table<string, table<UnitDefID, (false|number)?>?>
 local derivedBaseByAttribute = {
-	reloadTime = reloadScaleByDef,
+	reloadTime = weaponScaleByDef,
+	burstRate = weaponScaleByDef,
+	accuracy = weaponScaleByDef,
+	sprayAngle = weaponScaleByDef,
 	shieldMaxPower = shieldPowerByDef,
 }
 
@@ -286,12 +291,26 @@ end
 ---@class WeaponBaseline
 ---@field range number
 ---@field reload number
+---@field burstRate number
+---@field accuracy number
+---@field sprayAngle number
 
 ---@type table<string, string?>
 local weaponFieldByAttribute = {
 	maxWeaponRange = "range",
 	reloadTime = "reload",
+	burstRate = "burstRate",
+	accuracy = "accuracy",
+	sprayAngle = "sprayAngle",
 }
+
+---@return number seconds The engine's initial value, which can differ from the weapondef's.
+local function getInitialBurstRate(weaponDef)
+	if weaponDef.type == "BeamLaser" and not weaponDef.beamburst then
+		return 0.0
+	end
+	return math_floor((weaponDef.salvoDelay or 0.0) * gameSpeed) / gameSpeed
+end
 
 ---@return WeaponBaseline[]
 local function getWeaponBaselines(unitDefID)
@@ -303,6 +322,9 @@ local function getWeaponBaselines(unitDefID)
 			weapons[index] = {
 				range = weaponDef.range or 1.0,
 				reload = weaponDef.reload or 1.0,
+				burstRate = getInitialBurstRate(weaponDef),
+				accuracy = weaponDef.accuracy or 0.0,
+				sprayAngle = weaponDef.sprayAngle or 0.0,
 			}
 		end
 		baseWeapons[unitDefID] = weapons
@@ -606,6 +628,18 @@ local function setReloadTime(unitID, times, previous)
 	end
 end
 
+---@param toStateValue (fun(value: number): number)?
+local function getWeaponStateSetter(stateKey, toStateValue)
+	return function(unitID, values, previous)
+		for weaponNum, weapon in ipairs(getWeaponBaselines(spGetUnitDefID(unitID))) do
+			local value = values[weaponNum]
+			if value ~= (previous and previous[weaponNum] or weapon[stateKey]) then
+				spSetUnitWeaponState(unitID, weaponNum, stateKey, toStateValue and toStateValue(value) or value)
+			end
+		end
+	end
+end
+
 local function setBuildSpeed(unitID, value)
 	local unitDefID = spGetUnitDefID(unitID)
 	local speeds = builderSpeedsByDef[unitDefID]
@@ -700,6 +734,9 @@ local applyUnitAttribute = {
 
 	maxWeaponRange = setMaxWeaponRange,
 	reloadTime = setReloadTime,
+	burstRate = getWeaponStateSetter("burstRate", toFrameTime),
+	accuracy = getWeaponStateSetter("accuracy"),
+	sprayAngle = getWeaponStateSetter("sprayAngle"),
 	damage = setDamage,
 	impulse = setImpulse,
 	cratering = setCratering,
@@ -1492,13 +1529,17 @@ local function applyOnCreated(unitID, unitDefID)
 	end
 end
 
----@param unitID UnitID
-function applyOnExperience(unitID)
-	local applied = appliedValues[unitID]
-	if applied and applied.maxHealth ~= nil then
-		setApplied(unitID, "maxHealth", nil) -- `CUnit::AddExperience` recomputes `maxHealth`
-		markUnitDirty(unitID, "maxHealth") -- so refresh
+if engineScalesHealth then
+	---@param unitID UnitID
+	function applyOnExperience(unitID)
+		local applied = appliedValues[unitID]
+		if applied and applied.maxHealth ~= nil then
+			setApplied(unitID, "maxHealth", nil) -- `CUnit::AddExperience` recomputes `maxHealth`
+			markUnitDirty(unitID, "maxHealth") -- so refresh
+		end
 	end
+else
+	applyOnExperience = function(unitID) end
 end
 
 ---@param unitID UnitID

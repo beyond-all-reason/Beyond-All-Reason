@@ -161,6 +161,7 @@ local spGetUnitExperience = Spring.GetUnitExperience
 local spGetUnitSensorRadius = Spring.GetUnitSensorRadius
 local spGetUnitWeaponState = Spring.GetUnitWeaponState
 local spGetUnitWeaponDamages = Spring.GetUnitWeaponDamages
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
 
 local uDefs = UnitDefs
 local wDefs = WeaponDefs
@@ -714,7 +715,12 @@ local function computeContent(uDefID, uID, shiftBool)
 
 	local healthBonus = maxHP and maxHP / uDef.health - 1 or 0
 	if uID and (uExp or healthBonus) > 0 then -- an enemy's experience is unknown, its maximum health is not
-		DrawText(texts.exp .. ":", format("+%d%% " .. texts.health, healthBonus * 100))
+		local bonusText = format("+%d%% " .. texts.health, healthBonus * 100)
+		local autoHealBonus = spGetUnitRulesParam(uID, "veterancy_autoheal") or 0
+		if autoHealBonus > 0 then
+			bonusText = bonusText .. format(", +%.1f " .. texts.autoheal, autoHealBonus)
+		end
+		DrawText(texts.exp .. ":", bonusText)
 	end
 	if paralyzeMult < 1 then
 		if paralyzeMult == 0 then
@@ -941,23 +947,24 @@ local function computeContent(uDefID, uID, shiftBool)
 				-- how much of the error is gone: experience can take it to zero
 				local accuracyBonus = baseWep.accuracy > 0 and (1 - accuracy / baseWep.accuracy) or 0
 				local moveErrorBonus = baseWep.targetMoveError > 0 and (1 - moveError / baseWep.targetMoveError) or 0
-				DrawText(
-					texts.exp .. ":",
-					format(
-						"+%d%% "
-							.. texts.accuracy
-							.. ", +%d%% "
-							.. texts.aim
-							.. ", +%d%% "
-							.. texts.firerate
-							.. ", +%d%% "
-							.. texts.range,
-						accuracyBonus * 100,
-						moveErrorBonus * 100,
-						reloadBonus * 100,
-						rangeBonus * 100
-					)
+				local bonusText = format(
+					"+%d%% "
+						.. texts.accuracy
+						.. ", +%d%% "
+						.. texts.aim
+						.. ", +%d%% "
+						.. texts.firerate
+						.. ", +%d%% "
+						.. texts.range,
+					accuracyBonus * 100,
+					moveErrorBonus * 100,
+					reloadBonus * 100,
+					rangeBonus * 100
 				)
+				if damageFactor > 1 then
+					bonusText = bonusText .. format(", +%d%% " .. texts.damages, (damageFactor - 1) * 100)
+				end
+				DrawText(texts.exp .. ":", bonusText)
 			end
 
 			local infoText = ""

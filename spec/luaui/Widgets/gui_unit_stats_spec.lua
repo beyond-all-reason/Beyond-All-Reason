@@ -214,6 +214,7 @@ describe("Unit Stats", function()
 					return weaponState[key]
 				end,
 				GetUnitWeaponDamages = noop,
+				GetUnitRulesParam = noop,
 				GetUnitIsBeingBuilt = function()
 					return false, 1
 				end,
