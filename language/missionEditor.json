@@ -1405,19 +1405,19 @@
 					}
 				}
 			},
-			"SetAiMilitaryQuota": {
+			"SetAiMilitaryTasks": {
 				"name": "",
 				"description": "",
 				"parameters": {
-					"attackPower": {
+					"canAttack": {
 						"name": "",
 						"description": ""
 					},
-					"raidPower": {
+					"canRaid": {
 						"name": "",
 						"description": ""
 					},
-					"scouts": {
+					"canScout": {
 						"name": "",
 						"description": ""
 					},

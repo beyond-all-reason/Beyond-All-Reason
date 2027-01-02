@@ -4,8 +4,8 @@ local function setAiMexCap(teamID, share, countsAllies)
 	GG["CampaignAI"].SetMexCap(share, countsAllies or false, teamID)
 end
 
-local function setAiMilitaryQuota(teamID, scouts, attackPower, raidPower)
-	GG["CampaignAI"].SetMilitaryQuota(scouts, attackPower, raidPower, teamID)
+local function setAiMilitaryTasks(teamID, canScout, canRaid, canAttack)
+	GG["CampaignAI"].SetMilitaryTasks(canScout, canRaid, canAttack, teamID)
 end
 
 local function setUnitDefRetreatThreshold(unitDefName, teamID, threshold)
@@ -23,15 +23,15 @@ return {
 		actionFunction = setAiMexCap,
 	},
 	{
-		type = "SetAiMilitaryQuota",
+		type = "SetAiMilitaryTasks",
 		parameters = {
 			{ name = "teamName", required = true, type = ParameterTypes.AiTeamName },
-			{ name = "scouts", required = false, type = ParameterTypes.Quantity }, -- the most at once
-			{ name = "attackPower", required = false, type = ParameterTypes.Quantity }, -- the least an attack group sets out with
-			{ name = "raidPower", required = false, type = ParameterTypes.Quantity }, -- the least a raid sets out with
-			requiresOneOf = { "scouts", "attackPower", "raidPower" },
+			{ name = "canScout", required = false, type = ParameterTypes.Boolean },
+			{ name = "canRaid", required = false, type = ParameterTypes.Boolean },
+			{ name = "canAttack", required = false, type = ParameterTypes.Boolean },
+			requiresOneOf = { "canScout", "canRaid", "canAttack" },
 		},
-		actionFunction = setAiMilitaryQuota,
+		actionFunction = setAiMilitaryTasks,
 	},
 	{
 		type = "SetUnitDefRetreatThreshold",

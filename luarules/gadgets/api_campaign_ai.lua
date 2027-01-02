@@ -57,13 +57,17 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message)
 	end
 
-	local function setMilitaryQuota(scouts, attackPower, raidPower, teamID)
-		local quotas = {
-			[militaryParams.SCOUTS_COUNT] = scouts,
-			[militaryParams.ATTACK_POWER] = attackPower,
-			[militaryParams.RAID_POWER] = raidPower,
+	local function setMilitaryTasks(canScout, canRaid, canAttack, teamID)
+		local enabledByParam = {
+			[militaryParams.CAN_SCOUT] = canScout,
+			[militaryParams.CAN_RAID] = canRaid,
+			[militaryParams.CAN_ATTACK] = canAttack,
 		}
-		SendToUnsynced(SYNC_ACTION, teamID, newMessage():cmdDict(topics.AI_MILITARY_PARAMS, quotas):toString())
+		local params = {}
+		for param, isEnabled in pairs(enabledByParam) do
+			params[param] = isEnabled and 1 or 0
+		end
+		SendToUnsynced(SYNC_ACTION, teamID, newMessage():cmdDict(topics.AI_MILITARY_PARAMS, params):toString())
 	end
 
 	local function setUnitDefRetreat(unitDefID, retreat, teamID)
@@ -263,7 +267,7 @@ if gadgetHandler:IsSyncedCode() then
 		UpdateCeasefires = updateCeasefires,
 		SetProductionEnabled = setProductionEnabled,
 		SetMexCap = setMexCap,
-		SetMilitaryQuota = setMilitaryQuota,
+		SetMilitaryTasks = setMilitaryTasks,
 		SetUnitDefRetreat = setUnitDefRetreat,
 		DefineSquad = defineSquad,
 		AssembleSquad = assembleSquad,

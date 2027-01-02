@@ -150,9 +150,12 @@ local plan = { -- Build plan params
 }
 
 local military = {
-	SCOUTS_COUNT = 1,
-	ATTACK_POWER = 2,
-	RAID_POWER = 3,
+	CAN_SCOUT = 1,
+	CAN_RAID = 2,
+	CAN_ATTACK = 3,
+	SCOUTS_COUNT = 4,
+	ATTACK_POWER = 5,
+	RAID_POWER = 6,
 }
 
 local squad = { -- Squad params

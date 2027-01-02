@@ -76,10 +76,10 @@ local actions = {
 	},
 
 	noScouts = {
-		type = actionTypes.SetAiMilitaryQuota,
+		type = actionTypes.SetAiMilitaryTasks,
 		parameters = {
 			teamName = 'enemy',
-			scouts = 0,
+			canScout = false,
 		},
 	},
 
