@@ -182,7 +182,7 @@ describe("luaui.Widgets.gui_projectile_target_aoe", function()
 
 	local function addUnit(unitID, unitDefID, teamID)
 		unitTeams[unitID], unitDefIDs[unitID] = teamID, unitDefID
-		widget:UnitCreated(unitID, unitDefID, teamID)
+		widget:MetaUnitAdded(unitID, unitDefID, teamID)
 	end
 
 	it("scans only while a launcher exists or a missile is tracked", function()
@@ -199,7 +199,7 @@ describe("luaui.Widgets.gui_projectile_target_aoe", function()
 		assert.are.equal(1, scan())
 
 		projectiles[1] = { defID = NUKE, teamID = ALLY_TEAM }
-		widget:UnitDestroyed(13)
+		widget:MetaUnitRemoved(13)
 		assert.are.equal(1, scan())
 		assert.are.equal(1, scan()) -- the missile outlives its silo
 		projectiles[1] = nil
@@ -213,12 +213,12 @@ describe("luaui.Widgets.gui_projectile_target_aoe", function()
 		addUnit(10, ROCKET_TRUCK, MY_TEAM)
 		assert.are.equal(1, scan())
 		unitTeams[10] = ENEMY_TEAM
-		widget:UnitTaken(10, ROCKET_TRUCK, MY_TEAM, ENEMY_TEAM)
-		widget:UnitGiven(10, ROCKET_TRUCK, ENEMY_TEAM, MY_TEAM)
+		widget:MetaUnitRemoved(10, ROCKET_TRUCK, MY_TEAM)
+		widget:MetaUnitAdded(10, ROCKET_TRUCK, ENEMY_TEAM)
 		scan()
 		assert.are.equal(0, scan())
 		unitTeams[10] = MY_TEAM
-		widget:UnitGiven(10, ROCKET_TRUCK, MY_TEAM, ENEMY_TEAM)
+		widget:MetaUnitAdded(10, ROCKET_TRUCK, MY_TEAM)
 		assert.are.equal(1, scan())
 	end)
 

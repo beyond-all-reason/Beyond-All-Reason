@@ -53,7 +53,7 @@ describe("Builder Priority widget", function()
 	end)
 
 	it("applies the default to a new unit once", function()
-		widget:UnitCreated(9, LAB, 0)
+		widget:MetaUnitAdded(9, LAB, 0)
 		if widget.UnitFinished then
 			widget:UnitFinished(9, LAB, 0)
 		end
