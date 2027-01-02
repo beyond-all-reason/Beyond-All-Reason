@@ -1,3 +1,6 @@
+# January
+- [Ruins] The Pawn Launcher no longer appears in ruins.
+
 # December
 - [Visibility] Seeing a unit under construction reveals its factory. The factory stays visible between orders while the build platform is in sight.
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
