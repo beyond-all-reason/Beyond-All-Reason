@@ -70,8 +70,9 @@ describe("game_dynamic_maxunits", function()
 
 		assert.are.same({
 			SimpleAI = false,
+			SimpleAIEasy = false,
+			SimpleAIHard = false,
 			SimpleDefenderAI = false,
-			SimpleConstructorAI = false,
 			ScavengersAI = true,
 			RaptorsAI = true,
 		}, fixedShare)
