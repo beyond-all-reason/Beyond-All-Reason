@@ -29,6 +29,8 @@ local spIsPosInLos = Spring.IsPosInLos
 
 -- The low four bits are the LOS state, the upper four are masks owned by the engine or other gadgets.
 local FIRST_MASK_BIT = 16
+-- Reveals are event-driven. Only dropping a mask is polled, so a factory can stay visible this many frames too long.
+local RELEASE_INTERVAL = 15
 local VISIBLE = { los = true, radar = true, prevLos = true, contRadar = true }
 
 ---@class (private) FactoryWatch
@@ -108,6 +110,9 @@ function gadget:UnitLeftLos(unitID, _unitTeam, allyTeamID)
 end
 
 function gadget:GameFramePost()
+	if not pending[1] then
+		return
+	end
 	for i, entry in ipairs(pending) do
 		local factoryID, allyTeamID, watch = entry[1], entry[2], entry[3]
 		if watches[factoryID] == watch then
@@ -117,7 +122,10 @@ function gadget:GameFramePost()
 	end
 end
 
-function gadget:GameFrame()
+function gadget:GameFrame(frame)
+	if frame % RELEASE_INTERVAL ~= 0 then
+		return
+	end
 	for factoryID, watch in pairs(watches) do
 		for allyTeamID, masked in pairs(watch.masked) do
 			if masked then

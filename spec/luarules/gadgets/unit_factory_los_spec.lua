@@ -3,6 +3,7 @@ local GADGET_PATH = "luarules/gadgets/unit_factory_los.lua"
 local FACTORY, BOT, BUILDER = 100, 101, 102
 local FACTORY_DEF, BOT_DEF = 1, 2
 local OWNER, SCOUT, OTHER = 0, 1, 2
+local RELEASE_INTERVAL = 15
 local VISIBLE = { los = true, radar = true, prevLos = true, contRadar = true }
 
 describe("unit_factory_los", function()
@@ -104,7 +105,7 @@ describe("unit_factory_los", function()
 	it("checks only observers of the build and keeps the mask between orders", function()
 		pad[SCOUT], pad[OTHER] = true, true
 		gadget:Initialize()
-		gadget:GameFrame(1)
+		gadget:GameFrame(1 * RELEASE_INTERVAL)
 		assert.same({}, checks)
 		startBuild()
 		gadget:UnitEnteredLos(BOT, OWNER, SCOUT)
@@ -112,20 +113,23 @@ describe("unit_factory_los", function()
 		states, checks = {}, {}
 		building = false
 		gadget:UnitFinished(BOT, BOT_DEF, OWNER)
-		gadget:GameFrame(2)
+		gadget:GameFrame(2 * RELEASE_INTERVAL)
 		assert.same({ [SCOUT] = 1 }, checks)
 		startBuild()
 		gadget:UnitEnteredLos(BOT, OWNER, SCOUT)
 		gadget:UnitDestroyed(BOT, BOT_DEF, OWNER)
 		building = false
-		gadget:GameFrame(3)
+		gadget:GameFrame(3 * RELEASE_INTERVAL)
 		assert.same({}, states)
 		assert.same(VISIBLE, masks[SCOUT])
-		pad[SCOUT] = false
-		gadget:GameFrame(4)
+		pad[SCOUT], checks = false, {}
+		gadget:GameFrame(4 * RELEASE_INTERVAL - 1)
+		assert.same({}, checks)
+		assert.same(VISIBLE, masks[SCOUT])
+		gadget:GameFrame(4 * RELEASE_INTERVAL)
 		assert.equal(0, masks[SCOUT])
 		checks, pad[SCOUT] = {}, true
-		gadget:GameFrame(5)
+		gadget:GameFrame(5 * RELEASE_INTERVAL)
 		assert.same({}, checks)
 		assert.equal(0, masks[SCOUT])
 	end)
@@ -134,7 +138,7 @@ describe("unit_factory_los", function()
 		startBuild()
 		center[SCOUT], pad[SCOUT] = true, true
 		gadget:UnitEnteredLos(BOT, OWNER, SCOUT)
-		gadget:GameFrame(1)
+		gadget:GameFrame(1 * RELEASE_INTERVAL)
 		assert.same({}, checks)
 		assert.is_nil(masks[SCOUT])
 		center[SCOUT] = false
@@ -143,10 +147,10 @@ describe("unit_factory_los", function()
 		gadget:GameFramePost(1)
 		assert.same(VISIBLE, masks[SCOUT])
 		center[SCOUT] = true
-		gadget:GameFrame(2)
+		gadget:GameFrame(2 * RELEASE_INTERVAL)
 		assert.equal(0, masks[SCOUT])
 		checks = {}
-		gadget:GameFrame(3)
+		gadget:GameFrame(3 * RELEASE_INTERVAL)
 		assert.same({}, checks)
 	end)
 
@@ -154,10 +158,10 @@ describe("unit_factory_los", function()
 		startBuild()
 		air[SCOUT] = true
 		gadget:UnitEnteredLos(BOT, OWNER, SCOUT)
-		gadget:GameFrame(1)
+		gadget:GameFrame(1 * RELEASE_INTERVAL)
 		assert.same(VISIBLE, masks[SCOUT])
 		air[SCOUT] = false
-		gadget:GameFrame(2)
+		gadget:GameFrame(2 * RELEASE_INTERVAL)
 		assert.equal(0, masks[SCOUT])
 	end)
 
@@ -184,7 +188,7 @@ describe("unit_factory_los", function()
 		gadget:UnitDestroyed(FACTORY, FACTORY_DEF, OWNER)
 		checks = {}
 		gadget:GameFramePost(1)
-		gadget:GameFrame(2)
+		gadget:GameFrame(2 * RELEASE_INTERVAL)
 		assert.same({}, checks)
 		assert.is_nil(masks[OTHER])
 	end)
