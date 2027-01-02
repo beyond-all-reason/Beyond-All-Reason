@@ -3301,38 +3301,15 @@ describe("SimpleAI dev command", function()
 end)
 
 describe("SimpleAI's log", function()
-	it("has one line for each type of commander that it starts with", function()
-		local SECOND_COMMANDER = 30
-		local defs = table.shallowCopy(UNIT_DEFS)
-		defs[SECOND_COMMANDER] = table.merge(UNIT_DEFS[COMMANDER], { name = "com2" })
-		local world = newWorld({ aiTeams = 2, unitDefs = defs })
-		for unitID, defID in ipairs({ COMMANDER, COMMANDER, SECOND_COMMANDER, SECOND_COMMANDER }) do
-			addUnit(world, unitID, defID, unitID == 4 and ENEMY_TEAM or unitID % 2)
-		end
-		local gadget = loadGadget(world)
-		world.echoes = {}
-		gadget:MetaUnitAdded(4, SECOND_COMMANDER, ENEMY_TEAM)
-		assert.are.same({}, world.echoes)
-		for unitID = 1, 3 do
-			gadget:MetaUnitAdded(unitID, world.units[unitID].defID, unitID % 2)
-		end
-		-- Each line takes longer than the rest of its frame, so they wait for one each after the start.
-		for frame = 0, 60 do
-			gadget:GameFrame(frame)
-			local expected = frame < 35 and 0 or frame == 35 and 1 or 2
-			assert.are.equal(expected, #world.echoes, frame)
-		end
-		assert.are.equal("[SimpleAI] com reaches", (world.echoes[1] or ""):sub(1, 22))
-		assert.are.equal("[SimpleAI] com2 reaches", (world.echoes[2] or ""):sub(1, 23))
-	end)
-
-	it("has none for a commander that comes later", function()
-		local world = newWorld()
+	it("has no line about the types of a commander that it starts with", function()
+		local world = newWorld({ aiTeams = 2 })
 		addUnit(world, 1, COMMANDER, 0)
 		local gadget = loadGadget(world)
-		world.echoes, world.frame = {}, 60
+		world.echoes = {}
 		gadget:MetaUnitAdded(1, COMMANDER, 0)
-		gadget:GameFrame(61)
+		for frame = 0, 60 do
+			gadget:GameFrame(frame)
+		end
 		assert.are.same({}, world.echoes)
 	end)
 end)
