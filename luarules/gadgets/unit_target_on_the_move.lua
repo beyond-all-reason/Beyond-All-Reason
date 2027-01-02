@@ -1230,6 +1230,35 @@ else -- UNSYNCED
 	local targetList = {}
 	local targetListCount = 0 -- units in targetList
 
+	-- Set Target is consumed in AllowCommand, so LuaUI cannot read it from the command queue.
+	function gadget:Update()
+		if targetListCount == 0 or not Script.LuaUI("GroundTargetRequest") then
+			return
+		end
+		local units, depth = Script.LuaUI.GroundTargetRequest()
+		if type(units) ~= "table" or type(depth) ~= "number" or not Script.LuaUI("GroundTargetSnapshot") then
+			return
+		end
+		local snapshot = {}
+		for _, unitID in ipairs(units) do
+			local data = targetList[unitID]
+			if data and (fullview or spGetUnitAllyTeam(unitID) == myAllyTeam) then
+				local positions = {}
+				for index, entry in ipairs(data.targets) do
+					if entry.userTarget and type(entry.target) == "table" then
+						if data.targetActive and index == data.targetIndex then
+							positions.active = entry.target
+						elseif #positions < depth then
+							positions[#positions + 1] = entry.target
+						end
+					end
+				end
+				snapshot[unitID] = positions
+			end
+		end
+		Script.LuaUI.GroundTargetSnapshot(snapshot)
+	end
+
 	function gadget:Initialize()
 		gadgetHandler:AddChatAction(
 			"targetdrawteam",
