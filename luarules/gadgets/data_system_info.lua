@@ -12,18 +12,23 @@ function gadget:GetInfo()
 	}
 end
 
-local MESSAGE_TYPE = "$y$"
+-- SPADS and the demo parser read "$y$<2 char token><system info>" at fixed offsets, so this can't be a
+-- RegisterLuaMsg type: its ":" separator makes SPADS miss the first line (CPU).
+local MESSAGE_PREFIX = "$y$"
 
 if gadgetHandler:IsSyncedCode() then
 	local authToken = string.randomString(2)
 	_G.authTokenSys = authToken
 
-	local function onSystemInfo(payload, playerID)
-		SendToUnsynced("systemBroadcast", playerID, payload)
-	end
+	local expectedPrefix = MESSAGE_PREFIX .. authToken
+	local prefixLength = #expectedPrefix
 
-	function gadget:Initialize()
-		gadgetHandler:RegisterLuaMsg(MESSAGE_TYPE, onSystemInfo, authToken)
+	function gadget:RecvLuaMsg(msg, playerID)
+		if string.sub(msg, 1, prefixLength) ~= expectedPrefix then
+			return
+		end
+		SendToUnsynced("systemBroadcast", playerID, string.sub(msg, prefixLength + 1))
+		return true
 	end
 else
 	local chobbyLoaded = (Spring.GetMenuName and string.find(string.lower(Spring.GetMenuName()), "chobby") ~= nil)
@@ -234,7 +239,7 @@ else
 
 		system = string.sub(system, 2)
 		if system ~= "" then
-			SendLuaRulesMsg(MESSAGE_TYPE .. authToken .. ":" .. system)
+			SendLuaRulesMsg(MESSAGE_PREFIX .. authToken .. system)
 		end
 	end
 
