@@ -199,7 +199,18 @@ for _, unitDef in pairs(UnitDefs) do
 	end
 end
 
-local function spawnFeature(featureDefName, x, y, z, heading, facing, featureName)
+local function applyFeatureResources(featureID, feature)
+	if feature.metal or feature.energy or feature.reclaimTime then
+		local _, maxMetal, _, maxEnergy, reclaimLeft, defReclaimTime = Spring.GetFeatureResources(featureID)
+		local metal = feature.metal or maxMetal
+		local energy = feature.energy or maxEnergy
+		local reclaimTime = feature.reclaimTime or defReclaimTime
+		Spring.SetFeatureResources(featureID, metal, energy, reclaimTime, reclaimLeft, metal, energy)
+	end
+end
+
+local function spawnFeature(feature, x, y, z, heading, facing)
+	local featureDefName, featureName = feature.featureDefName, feature.featureName
 	-- A trigger in FeatureCreated can create features inside this CreateFeature.
 	local mapi = GG.MissionAPI
 	local inProgressSpawnName = mapi.nameOfFeatureBeingSpawned
@@ -211,8 +222,11 @@ local function spawnFeature(featureDefName, x, y, z, heading, facing, featureNam
 	mapi.defIDOfFeatureBeingSpawned = inProgressSpawnDefID
 	local unitDefName = corpseToUnitDefName[featureDefName]
 
-	if featureID and unitDefName then
-		Spring.SetFeatureResurrect(featureID, unitDefName, facing)
+	if featureID then
+		if unitDefName then
+			Spring.SetFeatureResurrect(featureID, unitDefName, facing)
+		end
+		applyFeatureResources(featureID, feature)
 	end
 	tracking.TrackFeature(featureName, featureID)
 end
@@ -222,7 +236,7 @@ local function spawnFeatureLoadout(featureLoadout)
 		local x, y, z = feature.position.x, feature.position.y, feature.position.z
 		y = y or Spring.GetGroundHeight(x, z)
 		local heading, facing = orientationOf(feature)
-		spawnFeature(feature.featureDefName, x, y, z, heading, facing, feature.featureName)
+		spawnFeature(feature, x, y, z, heading, facing)
 	end
 end
 
