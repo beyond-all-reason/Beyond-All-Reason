@@ -121,7 +121,7 @@ local dockingQueueOffset = 0
 
 local carrierMetaList = {}
 local droneMetaList = {}
-local droneCarrierIdList = {}
+local droneCarrierIdList = {} ---@type table<UnitID, UnitID?>
 
 local carrierUpdateList = {} -- scratch list of the carriers whose turn it is this frame
 local deferredDroneReleases = {}
@@ -497,6 +497,86 @@ local function dockUnitQueue(unitID, subUnitID)
 	carrierMetaList[unitID].subUnitsList[subUnitID].activeDocking = true
 end
 
+local allyTeams = Spring.GetAllyTeamList()
+-- Natural LOS also sets the radar and history bits, even when only the LOS bit is masked.
+local VISIBLE = { los = true, radar = true, prevLos = true, contRadar = true }
+local RADAR = { los = false, radar = true }
+local HIDDEN = { los = false, radar = false, contRadar = false }
+local FIRST_MASK_BIT = 16
+
+-- Only read current LOS and radar. A drone may have spawned after the carrier left LOS.
+local function carrierSight(carrierID, allyTeamID)
+	local contact = (Spring.GetUnitLosState(carrierID, allyTeamID, true) or 0) % 4
+	if contact % 2 == 1 then
+		return VISIBLE
+	end
+	return contact == 2 and RADAR or HIDDEN
+end
+
+local function shareCarrierSight(carrierID, droneID, droneData)
+	local masked = {}
+	droneData.losMasks = masked
+	for _, allyTeamID in ipairs(allyTeams) do
+		local state = Spring.GetUnitLosState(droneID, allyTeamID, true)
+		-- Leave allied units and existing overrides alone.
+		if state and state < FIRST_MASK_BIT then
+			masked[allyTeamID] = true
+			Spring.SetUnitLosMask(droneID, allyTeamID, VISIBLE)
+			Spring.SetUnitLosState(droneID, allyTeamID, carrierSight(carrierID, allyTeamID))
+		end
+	end
+end
+
+local function getCarrierDrone(carrierID, droneID)
+	local carrier = carrierMetaList[carrierID]
+	return carrier and carrier.subUnitsList[droneID]
+end
+
+-- Both newly spawned and returning drones attach here. Detachment can be deferred until GameFramePost.
+function gadget:UnitLoaded(unitID, _unitDefID, _unitTeam, transportID)
+	local drone = getCarrierDrone(transportID, unitID)
+	if drone then
+		shareCarrierSight(transportID, unitID, drone)
+	end
+end
+
+local function restoreDroneSight(unitID, drone)
+	if not drone.losMasks then
+		return
+	end
+	-- Removing the mask immediately recalculates the drone's own LOS.
+	spSetUnitUseAirLos(unitID, drone.isAirUnit)
+	for allyTeamID in pairsNext, drone.losMasks do
+		Spring.SetUnitLosMask(unitID, allyTeamID, 0)
+	end
+	drone.losMasks = nil
+end
+
+function gadget:UnitUnloaded(unitID, _unitDefID, _unitTeam, transportID)
+	local drone = getCarrierDrone(transportID, unitID)
+	if drone then
+		restoreDroneSight(unitID, drone)
+	end
+end
+
+local function updateDroneSight(_self, carrierID, _unitTeam, allyTeamID)
+	local carrier = carrierMetaList[carrierID]
+	if not carrier then
+		return
+	end
+	local sight = carrierSight(carrierID, allyTeamID)
+	for droneID, drone in pairsNext, carrier.subUnitsList do
+		if drone.losMasks and drone.losMasks[allyTeamID] then
+			Spring.SetUnitLosState(droneID, allyTeamID, sight)
+		end
+	end
+end
+
+gadget.UnitEnteredLos = updateDroneSight
+gadget.UnitLeftLos = updateDroneSight
+gadget.UnitEnteredRadar = updateDroneSight
+gadget.UnitLeftRadar = updateDroneSight
+
 local RemoveDrone ---@type function
 
 local function releaseDrone(carrierID, subUnitID)
@@ -537,7 +617,6 @@ local function undockUnit(unitID, subUnitID)
 			else
 				deferredDroneReleases[subUnitID] = unitID
 			end
-			spSetUnitUseAirLos(subUnitID, droneMetaData.isAirUnit)
 			droneMetaData.docked = false
 			carrierMetaList[unitID].activeDocking = false
 			droneMetaData.activeDocking = false
@@ -550,6 +629,7 @@ local function undockUnit(unitID, subUnitID)
 			end
 
 			if dronetype == "printer" then
+				restoreDroneSight(subUnitID, droneMetaData)
 				setDroneNoSelect(subUnitID, false)
 				spSetUnitRulesParam(subUnitID, "carrier_host_unit_id", nil, PRIVATE)
 				RemoveDrone(unitID, subUnitID)
@@ -843,7 +923,6 @@ local function spawnUnit(spawnData)
 							if not carrierData.manualDrones then
 								setDroneNoSelect(subUnitID, true)
 							end
-							spSetUnitUseAirLos(subUnitID, carrierData.isAirUnit)
 
 							droneMetaData.docked = true
 							droneMetaData.activeDocking = false
@@ -1091,7 +1170,6 @@ local function releaseCapturedDrone(carrierID, subUnitID)
 	if spGetUnitTransporter(subUnitID) == carrierID then
 		releaseDrone(carrierID, subUnitID)
 		spSetUnitCOBValue(subUnitID, COB.ACTIVATION, 1)
-		spSetUnitUseAirLos(subUnitID, droneMetaData.isAirUnit)
 		droneMetaData.lastLiftOff = spGetGameFrame()
 		if carrierData.dockArmor then
 			spSetUnitArmored(subUnitID, false, 1)
@@ -1115,8 +1193,6 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 	if not carrierDef or carrierMetaList[unitID] then
 		return
 	end
-	local unitDef = UnitDefs[unitDefID]
-	local isAirUnit = unitDef.isAirUnit
 	local i = carrierDef.weaponIndex
 	local spawnDef = spawnDefs[carrierDef.weaponDefID]
 
@@ -1218,7 +1294,6 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 		droneAirTime = {},
 		droneDockTime = {},
 		droneAmmo = {},
-		isAirUnit = isAirUnit,
 	}
 	for dronetypeIndex, _ in pairs(carrierData.dronenames) do
 		carrierData.subUnitCount[dronetypeIndex] = 0
@@ -1274,7 +1349,13 @@ function gadget:UnitGiven(unitID, unitDefID, unitTeam, oldTeam)
 			end
 		end
 	end
-	if droneCarrierIdList[unitID] then
+	local carrierID = droneCarrierIdList[unitID]
+	if carrierID then
+		-- Recoil resets the drone's LOS masks even on an allied share.
+		local drone = getCarrierDrone(carrierID, unitID)
+		if drone and drone.losMasks then
+			shareCarrierSight(carrierID, unitID, drone)
+		end
 		givenDrones[unitID] = true
 	end
 end
@@ -1459,6 +1540,8 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		if carrierMetaList[unitID].subUnitsList then
 			for subUnitID, droneMetaData in pairsNext, safe(carrierMetaList[unitID].subUnitsList) do
 				if carrierMetaList[unitID].subUnitsList[subUnitID] then
+					-- Carrier death can detach a drone without UnitUnloaded.
+					restoreDroneSight(subUnitID, droneMetaData)
 					if evolvedCarrierID then
 						undockSequence(unitID, subUnitID)
 						attachToNewCarrier(evolvedCarrierID, subUnitID, droneMetaData.dronetypeIndex)
@@ -1645,7 +1728,6 @@ local function updateCarrier(carrierID, carrierMetaData, frame)
 
 			if droneDocked and droneData.maxAmmo > 0 and droneData.remainingAmmo ~= droneData.maxAmmo then
 				droneData.remainingAmmo = droneData.maxAmmo
-				spSetUnitUseAirLos(subUnitID, carrierMetaData.isAirUnit)
 			end
 
 			if droneCurrentHealth then
@@ -2133,7 +2215,6 @@ local function landLoop(unitID, subUnitID, droneMetaData)
 			if not carrierMetaData.manualDrones then
 				setDroneNoSelect(subUnitID, true)
 			end
-			spSetUnitUseAirLos(subUnitID, carrierMetaData.isAirUnit)
 			droneDocked = true
 			droneMetaData.docked = true
 			local frame = spGetGameFrame()
