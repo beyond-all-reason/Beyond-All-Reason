@@ -7,3 +7,15 @@ describe("alldefs_post with tractor beams on", function()
 		assert.is_true(table.contains(defs.armap.buildoptions, "armfify"))
 	end)
 end)
+
+describe("alldefs_post ground LOS", function()
+	it("uses the full footprint for ground LOS only on buildings at least 6 by 6", function()
+		local unitDefs = RealUnitDefs.byName()
+
+		assert.same({ 96, 96 }, unitDefs.corlab.losboxscales)
+		assert.same({ 144, 96 }, unitDefs.armap.losboxscales)
+		assert.same({ 192, 192 }, unitDefs.corgant.losboxscales)
+		assert.is_nil(unitDefs.armfus.losboxscales) -- 6 by 5
+		assert.is_nil(unitDefs.corjugg.losboxscales) -- mobile, 7 by 7
+	end)
+end)

@@ -825,6 +825,15 @@ local function unitDef_Post(name, uDef)
 		end
 	end
 
+	-- Reveal large buildings when ground LOS reaches their footprint. An explicit
+	-- box takes precedence, including zero dimensions to keep point visibility.
+	if uDef.yardmap and categories.NOTMOBILE(uDef) and uDef.losboxscales == nil then
+		if uDef.footprintx >= 6 and uDef.footprintz >= 6 then
+			local scale = Game.footprintScale * Game.squareSize
+			uDef.losboxscales = { uDef.footprintx * scale, uDef.footprintz * scale }
+		end
+	end
+
 	-- Sensors range
 	if uDef.sightdistance then
 		local x = modOptions.multiplier_losrange

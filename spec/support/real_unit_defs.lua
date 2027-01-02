@@ -166,6 +166,8 @@ local function newDefsEnv(modOptions, holidays, gametypes)
 			FeatureSupport = {},
 		},
 		Game = {
+			footprintScale = 2,
+			squareSize = 8,
 			speedModClasses = { Tank = 0, KBot = 1, Hover = 2, Boat = 3, Ship = 3 },
 		},
 		math = {
