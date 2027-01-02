@@ -1,3 +1,6 @@
+# January
+- [Line of sight] Buildings 6 by 6 or larger become visible as soon as ground vision reaches any part of their footprint.
+
 # December
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
