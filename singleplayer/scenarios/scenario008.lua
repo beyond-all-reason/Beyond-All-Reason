@@ -1,7 +1,7 @@
 local scenariodata = {
 	index = 8, --  integer, sort order, MUST BE EQUAL TO FILENAME NUMBER
 	scenarioid = "Fallendellheadstart008", -- no spaces, lowercase, this will be used to save the score and can be used gadget side
-	version = "1", -- increment this to reset the score when changing a mission, as scores are keyed by (scenarioid,version,difficulty)
+	version = "2", -- increment this to reset the score when changing a mission, as scores are keyed by (scenarioid,version,difficulty)
 	title = "A Head Start", -- can be anything
 	author = "Beherith", -- your name here
 	imagepath = "scenario008.jpg", -- placed next to lua file, should be 3:1 ratio banner style
@@ -38,11 +38,11 @@ Scoring:
 	difficulties = { -- Array for sortedness, Keys are text that appears in selector (as well as in scoring!), values are handicap levels
 		-- handicap values range [-100 - +100], with 0 being regular resources
 		-- Currently difficulty modifier only affects the resource bonuses
-		{ name = "Beginner", playerhandicap = 50, enemyhandicap = 0 },
-		{ name = "Novice", playerhandicap = 25, enemyhandicap = 0 },
+		{ name = "Beginner", playerhandicap = 50, enemyhandicap = -35 },
+		{ name = "Novice", playerhandicap = 25, enemyhandicap = -20 },
 		{ name = "Normal", playerhandicap = 0, enemyhandicap = 0 },
-		{ name = "Hard", playerhandicap = 0, enemyhandicap = 25 },
-		{ name = "Brutal", playerhandicap = 0, enemyhandicap = 50 },
+		{ name = "Hard", playerhandicap = 0, enemyhandicap = 30 },
+		{ name = "Brutal", playerhandicap = 0, enemyhandicap = 60 },
 	},
 	allowedsides = { "Armada" }, --these are the permitted factions for this mission, ch0ose from {"Armada", "Cortex", "Random"}
 	victorycondition = "Kill all enemy construction units", -- This is plaintext, but should be reflected in startscript
@@ -192,6 +192,7 @@ Scoring:
 	{
 		Side = Cortex;
         Handicap = __ENEMYHANDICAP__;
+		simpleai_level = normal;
 		RgbColor = 0.63758504 0.35682863 0.61179775;
 		AllyTeam = 1;
 		TeamLeader = 0;

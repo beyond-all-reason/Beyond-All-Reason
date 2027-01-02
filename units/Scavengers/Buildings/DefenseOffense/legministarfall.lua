@@ -136,7 +136,7 @@ return {
 				--},
 				damage = {
 					default = 125,
-					shields = 110,
+					shields = 30,
 					subs = 10,
 				},
 			},

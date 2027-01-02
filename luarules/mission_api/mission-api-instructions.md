@@ -57,7 +57,8 @@ Much of the advice below is from prior code review and may save you significant 
   definitions, and never stores, sends, or hard-codes a type number.
 - The loaders run before the difficulty resolution, while a value that varies by difficulty is
   still a table of values, so a loader does not read parameter values. A parameter value varies by
-  difficulty when the value is a table with a non-nil `difficulties` field.
+  difficulty when the value is a table with a non-nil `difficulties` field. Only the cutscenes are
+  resolved first, because `cutscenes_loader` builds triggers from the steps of the chosen script.
 
 ## Runtime structure
 
@@ -86,8 +87,8 @@ Much of the advice below is from prior code review and may save you significant 
   The receiver is a mission widget or another system's public interface, such as the
   `playerInputLock` param. It decides how to present the request and supplies its default values.
 - Gadgets send the player input, and the campaign AI sends replies, to synced code as Lua rules
-  messages. `RecvLuaMsg` in `api_missions_triggers.lua` receives these messages and passes each
-  message to the module that it addresses.
+  messages. The module that reads a message exports its `MessageType`, which
+  `api_missions_triggers.lua` registers with `gadgetHandler:RegisterLuaMsg`.
 - Interface timers measure real time in seconds, never game frames, because a player reads at the
   same speed at every game speed.
 - The camera is unsynced too. `camera_areas.lua` publishes the shapes of the areas
@@ -159,8 +160,9 @@ return {
 - Prefer a callin to a poll. When no callin reports the change, poll at a low rate, as
   `seismic_contacts.lua` does, not every frame.
 - `objectives_loader` converts each objective's condition into a raw trigger, so a new condition
-  type works in objectives without more code. These triggers use IDs that start with `__`, so a
-  mission's trigger IDs never start with `__`.
+  type works in objectives without more code. `cutscenes_loader` does the same for the steps of a
+  cutscene script. These triggers use IDs that start with `__`, so a mission's trigger IDs never
+  start with `__`.
 - A condition that can already be true when its trigger becomes valid, as `CameraShowsArea` is while
   its area is in view, asks `context.IsTriggerValid(condition)` before it fires.
 

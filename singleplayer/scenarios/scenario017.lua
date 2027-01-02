@@ -1,7 +1,7 @@
 local scenariodata = {
 	index = 17, --  integer, sort order, MUST BE EQUAL TO FILENAME NUMBER
 	scenarioid = "archsimkatshelpers017", -- no spaces, lowercase, this will be used to save the score
-	version = "1.0", -- increment this to keep the score when changing a mission
+	version = "1.1", -- increment this to keep the score when changing a mission
 	title = "A Helping Hand", -- can be anything
 	author = "Beherith", -- your name here
 	isnew = true,
@@ -21,11 +21,11 @@ Scoring:
  - Resources spent to destroy all enemy units.
  
 The difficulty modifier will change the amount of resources you and the enemy receive from metal and energy structures:
- - Beginner: You +50%, enemy -50%
- - Novice: You +25%, enemy -25%
- - Normal: Regular resources for both sides
- - Hard: Regular resources for you, +50% for the enemy
- - Brutal: Regular resources for you, +100% for the enemy
+ - Beginner: You +50%, enemy -5%
+ - Novice: You +25%, enemy -5%
+ - Normal: Regular resources for you, -5% for the enemy
+ - Hard: Regular resources for you, +10% for the enemy
+ - Brutal: Regular resources for you, +25% for the enemy
     ]],
 
 	mapfilename = "Archsimkats_Valley_V1", -- the name of the map to be displayed here
@@ -36,11 +36,11 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	difficulty = 1, -- Perceived difficulty at 'normal' level: integer 1-10
 	defaultdifficulty = "Normal", -- an entry of the difficulty table
 	difficulties = { -- Array for sortedness, Keys are text that appears in selector (as well as in scoring!), values are handicap levels
-		{ name = "Beginner", playerhandicap = 50, enemyhandicap = -50 },
-		{ name = "Novice", playerhandicap = 25, enemyhandicap = -25 },
-		{ name = "Normal", playerhandicap = 0, enemyhandicap = 0 },
-		{ name = "Hard", playerhandicap = 0, enemyhandicap = 50 },
-		{ name = "Brutal", playerhandicap = 0, enemyhandicap = 100 },
+		{ name = "Beginner", playerhandicap = 50, enemyhandicap = -5 },
+		{ name = "Novice", playerhandicap = 25, enemyhandicap = -5 },
+		{ name = "Normal", playerhandicap = 0, enemyhandicap = -5 },
+		{ name = "Hard", playerhandicap = 0, enemyhandicap = 10 },
+		{ name = "Brutal", playerhandicap = 0, enemyhandicap = 25 },
 	},
 	allowedsides = { "Armada", "Cortex", "Random" }, --these are the permitted factions for this mission
 	victorycondition = "Kill all enemy Commanders", -- This is plaintext, but should be reflected in startscript
@@ -85,6 +85,7 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	{
 		Side = Cortex;
 		Handicap = __PLAYERHANDICAP__;
+		simpleai_level = normal;
 		RgbColor = 0.67000002 1 0.75999999;
 		AllyTeam = 0;
 		TeamLeader = 0;
@@ -94,6 +95,7 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	{
 		Side = Cortex;
 		Handicap = __ENEMYHANDICAP__;
+		simpleai_level = normal;
 		RgbColor = 1 0.07 0.02;
 		AllyTeam = 1;
 		TeamLeader = 0;
@@ -121,6 +123,7 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	{
 		Side = Armada;
 		Handicap = __ENEMYHANDICAP__;
+		simpleai_level = normal;
 		RgbColor = 0.88884443 0.13659751 0.49673188;
 		AllyTeam = 1;
 		TeamLeader = 0;
@@ -130,6 +133,7 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	{
 		Side = Armada;
 		Handicap = __PLAYERHANDICAP__;
+		simpleai_level = normal;
 		RgbColor = 0.27959639 0.94332623 0.44443226;
 		AllyTeam = 0;
 		TeamLeader = 0;
@@ -139,6 +143,7 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	{
 		Side = Random;
 		Handicap = __ENEMYHANDICAP__;
+		simpleai_level = normal;
 		RgbColor = 0.52105546 0.41664141 0.00789964;
 		AllyTeam = 1;
 		TeamLeader = 0;

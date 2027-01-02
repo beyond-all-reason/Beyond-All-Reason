@@ -1,16 +1,40 @@
 ---
 --- Scripted cutscene test mission, for teams 'player' and 'enemy' of the mission API test start script.
 ---
---- At 4 s a skippable scene locks input for 8 s and hides the three radar dots to the east.
---- At 16 s a second one locks input for 4 s and keeps the dots (showRadar).
+--- A radar station sees three enemy tanks out of sight. At 4 s a skippable 8 s scene locks input
+--- and hides the dots; its steps speak at 0, 3 and 6 s, and Esc ends it early and drops the lines left.
+--- At 16 s a 4 s scene with showRadar locks input again, but the dots stay.
 ---
 
 local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
+local TEST_VARIABLE = 'test.cutsceneSteps'
+
+local variables = {
+	[TEST_VARIABLE] = '',
+}
+
 local cutscenes = {
-	scene = { script = { duration = 8 } },
-	briefing = { script = { duration = 4, showRadar = true } },
+	scene = {
+		script = {
+			duration = 8,
+			steps = {
+				{ timeElapsed = 0, actions = { 'messageSceneStart' } },
+				{ timeElapsed = 3, actions = { 'messageScene3' } },
+				{ timeElapsed = 6, actions = { 'messageScene6', 'passSteps' } },
+			},
+		},
+	},
+	briefing = {
+		script = {
+			duration = 4,
+			showRadar = true,
+			steps = {
+				{ timeElapsed = 0, actions = { 'messageBriefing' } },
+			},
+		},
+	},
 }
 
 local triggers = {
@@ -100,6 +124,31 @@ local actions = {
 		parameters = { cutsceneID = 'briefing' },
 	},
 
+	messageSceneStart = {
+		type = actionTypes.SendMessage,
+		parameters = { messageKey = "Scene step at 0 s: input is locked and the radar dots are gone." },
+	},
+
+	messageScene3 = {
+		type = actionTypes.SendMessage,
+		parameters = { messageKey = "Scene step at 3 s." },
+	},
+
+	messageScene6 = {
+		type = actionTypes.SendMessage,
+		parameters = { messageKey = "Scene step at 6 s: Esc before now skips this line." },
+	},
+
+	passSteps = {
+		type = actionTypes.WriteVariable,
+		parameters = { key = TEST_VARIABLE, value = 'pass' },
+	},
+
+	messageBriefing = {
+		type = actionTypes.SendMessage,
+		parameters = { messageKey = "Briefing step at 0 s: input is locked, the radar dots stay." },
+	},
+
 	messageEnded = {
 		type = actionTypes.SendMessage,
 		parameters = {
@@ -109,6 +158,7 @@ local actions = {
 }
 
 return {
+	Variables = variables,
 	Cutscenes = cutscenes,
 	Triggers = triggers,
 	Actions = actions,

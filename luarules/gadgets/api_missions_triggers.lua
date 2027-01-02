@@ -350,11 +350,47 @@ local function onCutsceneChanged(cutsceneID, started)
 	dispatchCallin("CutsceneChanged", cutsceneID, started)
 end
 
-local function dispatchAiSignal(callinName, ...)
-	if callinName then
-		dispatchCallin(callinName, ...)
-		return true
+local function onCutsceneTick(cutsceneID, framesElapsed)
+	dispatchCallin("CutsceneTick", cutsceneID, framesElapsed)
+end
+
+local function listenToCutscenes(cutscenes)
+	cutscenes.CutsceneChanged(onCutsceneChanged)
+	cutscenes.CutsceneTicked(onCutsceneTick)
+end
+
+local function registerMessageTypes()
+	local function onCameraActionEnded(payload, playerID)
+		local cameraActionID = camera.ReadCameraActionEnded(payload, playerID)
+		if cameraActionID then
+			handleEvent(camera.OnCameraActionEnded, cameraActionID)
+			if not camera.IsCameraActionPlaying() then
+				handleEvent(camera.EndCameraControl)
+			end
+		end
 	end
+
+	local function onInterfaceEvent(payload, playerID)
+		local callinName, eventID = interface.ReadEvent(payload, playerID)
+		if callinName then
+			dispatchCallin(callinName, eventID, playerID)
+		end
+	end
+
+	local function dispatchAiSignal(callinName, ...)
+		if callinName then
+			dispatchCallin(callinName, ...)
+		end
+	end
+
+	local function onAiSignal(payload, playerID)
+		dispatchAiSignal(aiSignals.ReadSignal(payload, playerID))
+	end
+
+	gadgetHandler:RegisterLuaMsg(camera.MessageType, onCameraActionEnded)
+	gadgetHandler:RegisterLuaMsg(cameraAreas.MessageType, cameraAreas.Receive)
+	gadgetHandler:RegisterLuaMsg(interface.MessageType, onInterfaceEvent)
+	gadgetHandler:RegisterLuaMsg(aiSignals.MessageType, onAiSignal)
 end
 
 ----------------------------------------------------------------
@@ -747,29 +783,6 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 	untrackFeatureID(featureID)
 end
 
-function gadget:RecvLuaMsg(message, playerID)
-	local interfaceEventCallin, eventID = interface.ReadEvent(message, playerID)
-	if interfaceEventCallin then
-		dispatchCallin(interfaceEventCallin, eventID, playerID)
-		return true
-	end
-
-	local cameraActionID = camera.ReadCameraActionEnded(message, playerID)
-	if cameraActionID then
-		handleEvent(camera.OnCameraActionEnded, cameraActionID)
-		if not camera.IsCameraActionPlaying() then
-			handleEvent(camera.EndCameraControl)
-		end
-		return true
-	end
-
-	if cameraAreas.Receive(message, playerID) then
-		return true
-	end
-
-	return dispatchAiSignal(aiSignals.ReadSignal(message, playerID))
-end
-
 function gadget:Initialize()
 	if not Spring.GetGameRulesParam("inMission") then
 		gadgetHandler:RemoveGadget()
@@ -834,8 +847,9 @@ function gadget:Initialize()
 
 	camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
-	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
+	listenToCutscenes(GG["MissionAPI"].Modules.Cutscenes)
 	interface.PublishAwaitedKinds(callins)
+	registerMessageTypes()
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,

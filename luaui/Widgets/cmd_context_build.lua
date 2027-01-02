@@ -17,6 +17,8 @@ function widget:GetInfo()
 	}
 end
 
+local unitBlocking = require("common/unitBlocking")
+
 -- Localized functions for performance
 local tableInsert = table.insert
 
@@ -157,7 +159,7 @@ local function canSelectPreGameDef(uDefID)
 	end
 	for _, opt in ipairs(UnitDefs[startDefID].buildOptions) do
 		if opt == uDefID then
-			return true
+			return not unitBlocking.isUnitBlocked(myTeamID, uDefID, startDefID)
 		end
 	end
 	return false

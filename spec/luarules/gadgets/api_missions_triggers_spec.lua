@@ -17,6 +17,7 @@ local unitDefNames = { outpost = unitDefs[OUTPOST], turret = unitDefs[TURRET] } 
 local attachments = { [OUTPOST] = TURRET } ---@type table<UnitDefID, UnitDefID?>
 
 local gadget ---@type Gadget
+local luaMsgReceivers = {} ---@type table<string, fun(payload: string, playerID: integer)>
 local lastUnitID = 0
 
 -- gadgetHandler:UnitCreated, which runs MetaUnitAdded first.
@@ -40,6 +41,9 @@ local env = MissionSpecEnv.new({
 		end,
 		RemoveCallIn = function() end,
 		RemoveGadget = function() end,
+		RegisterLuaMsg = function(_, messageType, onMessage)
+			luaMsgReceivers[messageType] = onMessage
+		end,
 	},
 	Game = { squareSize = 8, footprintScale = 2 },
 	Spring = {
@@ -101,9 +105,14 @@ describe("api_missions_triggers loadout names", function()
 			:WithTrigger("oneOutpost", unitsOwned("outpost", 1))
 			:WithTrigger("twoOutposts", unitsOwned("outpost", 2))
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
-			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
-			:WithModule("Interface", { PublishAwaitedKinds = function() end })
+			:WithModule("Camera", {
+				MessageType = "MissionCameraActionEnded",
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
+			:WithModule("Interface", { MessageType = "MissionInterfaceEvent", PublishAwaitedKinds = function() end })
+			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 			:Install(env)
 
 		---@diagnostic disable -- return_overload doesn't work here, emmylua has no idea what our lua builtins are
@@ -172,9 +181,9 @@ describe("api_missions_triggers interface events", function()
 			:WithModule("Camera", {
 				CameraControlChanged = function() end,
 				CameraActionChanged = function() end,
-				ReadCameraActionEnded = function() end,
+				MessageType = "MissionCameraActionEnded",
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for triggerID, trigger in pairs(triggers) do
@@ -201,8 +210,8 @@ describe("api_missions_triggers interface events", function()
 			return "player", true, playerID == SPECTATOR_ID
 		end
 		GG.CampaignAI = {
-			ReadSignal = function(message)
-				signalsRead[#signalsRead + 1] = message
+			ReadSignal = function(payload)
+				signalsRead[#signalsRead + 1] = payload
 			end,
 		}
 	end)
@@ -238,7 +247,7 @@ describe("api_missions_triggers interface events", function()
 			mex = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }),
 			solar = waitsFor(CLICKED, { elementID = "buildmenu.unit.armsolar" }),
 		})
-		assert.is_true(gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", PLAYER_ID))
+		luaMsgReceivers.MissionInterfaceEvent("click:buildmenu.unit.armmex", PLAYER_ID)
 		assert.are.same({ "mex" }, firedTriggerIDs())
 	end)
 
@@ -247,26 +256,26 @@ describe("api_missions_triggers interface events", function()
 			group = waitsFor(HOTKEY_USED, { action = "group set 1" }),
 			attack = waitsFor(HOTKEY_USED, { action = "attack" }),
 		})
-		assert.is_true(gadget:RecvLuaMsg("MissionInterfaceEvent:hotkey:group set 1", PLAYER_ID))
+		luaMsgReceivers.MissionInterfaceEvent("hotkey:group set 1", PLAYER_ID)
 		assert.are.same({ "group" }, firedTriggerIDs())
 	end)
 
 	it("keeps a click from firing a hotkey trigger of the same name", function()
 		startMission({ attack = waitsFor(HOTKEY_USED, { action = "attack" }) })
-		gadget:RecvLuaMsg("MissionInterfaceEvent:click:attack", PLAYER_ID)
+		luaMsgReceivers.MissionInterfaceEvent("click:attack", PLAYER_ID)
 		assert.are.same({}, firedTriggerIDs())
 	end)
 
 	it("fires nothing for a spectator's event", function()
 		startMission({ mex = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }) })
-		gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", SPECTATOR_ID)
+		luaMsgReceivers.MissionInterfaceEvent("click:buildmenu.unit.armmex", SPECTATOR_ID)
 		assert.are.same({}, firedTriggerIDs())
 	end)
 
-	it("leaves every other message to the campaign AI's signals", function()
+	it("fires nothing for a campaign AI signal", function()
 		startMission({ mex = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }) })
-		gadget:RecvLuaMsg("CampaignAISignal:1:201:3", PLAYER_ID)
-		assert.are.same({ "CampaignAISignal:1:201:3" }, signalsRead)
+		luaMsgReceivers.ChaiSignal("1:201:3", PLAYER_ID)
+		assert.are.same({ "1:201:3" }, signalsRead)
 		assert.are.same({}, firedTriggerIDs())
 	end)
 end)
@@ -290,9 +299,14 @@ describe("api_missions_triggers area tracking", function()
 			})
 			:WithActionDefinitions({ Functions = {}, Parameters = {} })
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
-			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
-			:WithModule("Interface", { PublishAwaitedKinds = function() end })
+			:WithModule("Camera", {
+				MessageType = "MissionCameraActionEnded",
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
+			:WithModule("Interface", { MessageType = "MissionInterfaceEvent", PublishAwaitedKinds = function() end })
+			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 			:WithModule("AreaTracking", {
 				TrackUnitsInArea = function(area, teamName, key, onUnitsEntered)
 					onUnitsEnteredByArea[area] = function(unitIDs)
@@ -370,9 +384,9 @@ describe("api_missions_triggers campaign AI signals", function()
 			:WithModule("Camera", {
 				CameraControlChanged = function() end,
 				CameraActionChanged = function() end,
-				ReadCameraActionEnded = function() end,
+				MessageType = "MissionCameraActionEnded",
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
 			:WithModule("BasePlans", basePlans)
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
@@ -402,7 +416,7 @@ describe("api_missions_triggers campaign AI signals", function()
 				return TEAM_ID, signal, id
 			end,
 		}
-		return gadget:RecvLuaMsg("CampaignAISignal", AI_HOST_PLAYER_ID)
+		luaMsgReceivers.ChaiSignal("", AI_HOST_PLAYER_ID)
 	end
 
 	before_each(function()
@@ -420,7 +434,7 @@ describe("api_missions_triggers campaign AI signals", function()
 		startMission({ "north", "south" })
 		basePlans.GetOrStart("north", TEAM_ID)
 		local basePlanID = basePlans.GetOrStart("south", TEAM_ID)
-		assert.is_true(receiveSignal(BASE_PLAN_FINISHED_SIGNAL, basePlanID))
+		receiveSignal(BASE_PLAN_FINISHED_SIGNAL, basePlanID)
 		assert.are.same({ "south" }, activatedTriggerIDs())
 	end)
 
@@ -440,12 +454,15 @@ describe("api_missions_triggers campaign AI signals", function()
 		assert.are.same({ "[Mission API] Unknown campaign AI signal: " .. UNKNOWN_SIGNAL }, logged)
 	end)
 
-	it("leaves a message that is not a signal to other gadgets", function()
-		startMission({})
+	it("activates nothing for a message that carries no signal", function()
+		startMission({ "north" })
+		basePlans.GetOrStart("north", TEAM_ID)
 		GG.CampaignAI = {
 			ReadSignal = function() end,
 		}
-		assert.is_nil(gadget:RecvLuaMsg("someOtherMessage", AI_HOST_PLAYER_ID))
+		luaMsgReceivers.ChaiSignal("", AI_HOST_PLAYER_ID)
+		assert.are.same({}, activatedTriggerIDs())
+		assert.are.same({}, logged)
 	end)
 end)
 
@@ -565,9 +582,14 @@ describe("api_missions_triggers event system", function()
 			})
 			:WithModule("Scheduler", scheduler)
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
-			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
-			:WithModule("Interface", { PublishAwaitedKinds = function() end })
+			:WithModule("Camera", {
+				MessageType = "MissionCameraActionEnded",
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
+			:WithModule("Interface", { MessageType = "MissionInterfaceEvent", PublishAwaitedKinds = function() end })
+			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for triggerID, rawTrigger in pairs(rawTriggers) do
 			builder:WithTrigger(triggerID, rawTrigger)
 		end
@@ -1440,10 +1462,11 @@ describe("api_missions_triggers camera areas", function()
 			:WithModule("Camera", {
 				CameraControlChanged = function() end,
 				CameraActionChanged = function() end,
-				ReadCameraActionEnded = function() end,
+				MessageType = "MissionCameraActionEnded",
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
+			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for triggerID, trigger in pairs(triggers) do
 			builder:WithTrigger(triggerID, trigger)
 		end
@@ -1467,7 +1490,7 @@ describe("api_missions_triggers camera areas", function()
 	end
 
 	local function sendInView(playerID, inView)
-		return gadget:RecvLuaMsg("MissionCameraArea:1:" .. (inView and "1" or "0"), playerID)
+		luaMsgReceivers.MissionCameraArea("1:" .. (inView and "1" or "0"), playerID)
 	end
 
 	before_each(function()
@@ -1521,7 +1544,7 @@ describe("api_missions_triggers camera areas", function()
 	it("fires when a player's camera has the area in view", function()
 		startMission({ zoomOut = showsArea({ area = BASE }) })
 		runFrames(15)
-		assert.is_true(sendInView(PLAYER_ID, true))
+		sendInView(PLAYER_ID, true)
 		runFrames(16)
 		assert.are.same({ "zoomOut" }, firedTriggerIDs())
 	end)
@@ -1529,7 +1552,7 @@ describe("api_missions_triggers camera areas", function()
 	it("takes a spectator's camera and fires nothing for it", function()
 		startMission({ zoomOut = showsArea({ area = BASE }) })
 		runFrames(15)
-		assert.is_true(sendInView(SPECTATOR_ID, true))
+		sendInView(SPECTATOR_ID, true)
 		runFrames(60)
 		assert.are.same({}, firedTriggerIDs())
 	end)
@@ -1594,7 +1617,7 @@ describe("api_missions_triggers camera areas", function()
 	it("takes a message about an area it does not watch and fires nothing for it", function()
 		startMission({ zoomOut = showsArea({ area = BASE }) })
 		runFrames(15)
-		assert.is_true(gadget:RecvLuaMsg("MissionCameraArea:2:1", PLAYER_ID))
+		luaMsgReceivers.MissionCameraArea("2:1", PLAYER_ID)
 		runFrames(30)
 		assert.are.same({}, firedTriggerIDs())
 	end)
@@ -1683,9 +1706,14 @@ describe("api_missions_triggers reclaim income", function()
 					return {}, {}
 				end,
 			})
-			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
-			:WithModule("Interface", { PublishAwaitedKinds = function() end })
+			:WithModule("Camera", {
+				MessageType = "MissionCameraActionEnded",
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
+			:WithModule("Interface", { MessageType = "MissionInterfaceEvent", PublishAwaitedKinds = function() end })
+			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 			:Install(env)
 
 		---@diagnostic disable -- as above

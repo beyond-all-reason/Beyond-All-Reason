@@ -40,8 +40,9 @@ local function installMissionApi(currentStageID)
 			Variables = { VariableWritten = function() end },
 			CameraAreas = { UpdateIntervalFrames = 15, Watch = function() end, Update = function() end },
 			Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end },
-			Cutscenes = { CutsceneChanged = function() end },
+			Cutscenes = { CutsceneChanged = function() end, CutsceneTicked = function() end },
 			Interface = { PublishAwaitedKinds = function() end },
+			AiSignals = {},
 			Stages = {
 				GetCurrentStageID = function()
 					return GG["MissionAPI"].CurrentStageID
@@ -78,6 +79,7 @@ local function loadGadget()
 			RemoveGadget = function() end,
 			RemoveCallIn = function() end,
 			UpdateCallIn = function() end,
+			RegisterLuaMsg = function() end,
 		},
 		includes = {
 			-- The real action invoker needs loaded action definitions, and no action fires here.

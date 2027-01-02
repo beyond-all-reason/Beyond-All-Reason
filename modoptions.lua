@@ -389,6 +389,31 @@ local options = {
 		def = false,
 	},
 
+	-- NOTE: update language/en/interface.json when you change name or desc
+	{
+		key = "simpleai_level",
+		name = "SimpleAI Level",
+		desc = "How well SimpleAI and SimpleDefenderAI play. An AI with a level in its name ignores this.",
+		type = "list",
+		def = "normal",
+		section = "options_main",
+		items = {
+			{ key = "easy", name = "Easy", desc = "Builds up slowly and makes more mistakes" },
+			{ key = "normal", name = "Normal", desc = "Builds up at a normal pace and makes few mistakes" },
+			{ key = "hard", name = "Hard", desc = "Builds up as fast as it can and makes the fewest mistakes" },
+		},
+	},
+
+	-- NOTE: update language/en/interface.json when you change name or desc
+	{
+		key = "simpleai_fullsight",
+		name = "SimpleAI Sees Everything",
+		desc = "SimpleAI and SimpleDefenderAI know where all enemy units are, also those that they cannot see.",
+		type = "bool",
+		section = "options_main",
+		def = false,
+	},
+
 	{
 		key = "sub_header",
 		section = "options_main",

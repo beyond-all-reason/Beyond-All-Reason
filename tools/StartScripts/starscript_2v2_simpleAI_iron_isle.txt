@@ -82,8 +82,8 @@
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleConstructorAI(1);
-		ShortName = SimpleConstructorAI;
+		Name = SimpleAI(3);
+		ShortName = SimpleAI;
 		Team = 2;
 		Version = <not-versioned>;
 	}

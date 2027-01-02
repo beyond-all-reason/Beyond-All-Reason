@@ -1,7 +1,7 @@
 local scenariodata = {
 	index = 15, --  integer, sort order, MUST BE EQUAL TO FILENAME NUMBER
 	scenarioid = "thronekoth015", -- no spaces, lowercase, this will be used to save the score
-	version = "1.0", -- increment this to keep the score when changing a mission
+	version = "1.1", -- increment this to keep the score when changing a mission
 	title = "King of the Hill", -- can be anything
 	author = "Beherith", -- your name here
 	isnew = true,
@@ -30,11 +30,11 @@ Scoring:
  
 The difficulty modifier will change the amount of resources you and the enemy can use:
  
- ‣  Beginner: You +50%, enemy -50%
- ‣  Novice: You +25%, enemy -25%
+ ‣  Beginner: You +50%, enemy -25%
+ ‣  Novice: You +25%, enemy -15%
  ‣  Normal: Regular resources for both sides
- ‣  Hard: Regular resources for you, +50% for the enemy
- ‣  Brutal: Regular resources for you, +100% for the enemy
+ ‣  Hard: Regular resources for you, +35% for the enemy
+ ‣  Brutal: Regular resources for you, +75% for the enemy
 
     ]],
 
@@ -46,11 +46,11 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 	difficulty = 3, -- Perceived difficulty at 'normal' level: integer 1-10
 	defaultdifficulty = "Normal", -- an entry of the difficulty table
 	difficulties = { -- Array for sortedness, Keys are text that appears in selector (as well as in scoring!), values are handicap levels
-		{ name = "Beginner", playerhandicap = 50, enemyhandicap = -50 },
-		{ name = "Novice", playerhandicap = 25, enemyhandicap = -25 },
+		{ name = "Beginner", playerhandicap = 50, enemyhandicap = -25 },
+		{ name = "Novice", playerhandicap = 25, enemyhandicap = -15 },
 		{ name = "Normal", playerhandicap = 0, enemyhandicap = 0 },
-		{ name = "Hard", playerhandicap = 0, enemyhandicap = 50 },
-		{ name = "Brutal", playerhandicap = 0, enemyhandicap = 100 },
+		{ name = "Hard", playerhandicap = 0, enemyhandicap = 35 },
+		{ name = "Brutal", playerhandicap = 0, enemyhandicap = 75 },
 	},
 	allowedsides = { "Cortex" }, --these are the permitted factions for this mission
 	victorycondition = "Kill all enemy Commanders", -- This is plaintext, but should be reflected in startscript
@@ -130,6 +130,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=11133;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=normal;
 	}
 	[team4]
 	{
@@ -140,6 +141,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=7791;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=normal;
 	}
 	[team7]
 	{
@@ -172,6 +174,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=10887;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=normal;
 	}
 	[allyteam0]
 	{
@@ -231,6 +234,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=2777;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=normal;
 	}
 	[team2]
 	{
@@ -241,6 +245,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=909;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=normal;
 	}
 	[team0]
 	{
@@ -251,6 +256,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=6660;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=normal;
 	}
 	[ai1]
 	{
@@ -273,6 +279,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=2089;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=normal;
 	}
 	
 	[modoptions]
