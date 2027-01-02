@@ -166,10 +166,12 @@ return {
 				turret = true,
 				weapontype = "Cannon",
 				weaponvelocity = 3000,
-				customparams = {},
+				customparams = {
+					precision_damage = 1500,
+				},
 				damage = {
-					commanders = 1025,
-					default = 2500,
+					commanders = 410,
+					default = 1000,
 				},
 			},
 		},

@@ -1462,6 +1462,9 @@ local function weaponDef_Post(name, wDef)
 				damage[damageClass] = damage[damageClass] * damageMult
 			end
 		end
+		if customparams.precision_damage then
+			customparams.precision_damage = customparams.precision_damage * damageMult
+		end
 	end
 
 	-- ExplosionSpeed is calculated same way engine does it, and then doubled
